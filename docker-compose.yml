@@ -1,0 +1,37 @@
+services:
+  bist-web:
+    build: .
+    container_name: bist-quant-web
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+    environment:
+      - DB_PATH=data/bist_bot.db
+    restart: unless-stopped
+
+  bist-watcher:
+    build: .
+    container_name: bist-quant-watcher
+    command: ["python", "run.py", "watch", "--universe", "bist30", "--timeframe", "1d", "--interval", "60"]
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+    environment:
+      - DB_PATH=data/bist_bot.db
+    restart: unless-stopped
+
+  bist-telegram-bot:
+    build: .
+    container_name: bist-quant-telegram-bot
+    command: ["python", "run.py", "telegram-bot"]
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+    environment:
+      - DB_PATH=data/bist_bot.db
+    restart: unless-stopped

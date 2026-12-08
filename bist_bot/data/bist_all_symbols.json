@@ -1,0 +1,6492 @@
+[
+  {
+    "symbol": "ASELS",
+    "name": "ASELSAN ELEKTRONİK SANAYİ VE TİCARET A.Ş.",
+    "sector": "Savunma & Elektronik",
+    "market_cap": 1521900000000.0,
+    "rank": 1,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "QNBTR",
+    "name": "QNB Bank AS",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 747449966431.0,
+    "rank": 2,
+    "submarket": "PMTP",
+    "submarket_tr": "PÖİP",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TUPRS",
+    "name": "TÜPRAŞ-TÜRKİYE PETROL RAFİNERİLERİ A.Ş.",
+    "sector": "Enerji & Rafineri",
+    "market_cap": 640659555054.0,
+    "rank": 3,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GARAN",
+    "name": "TÜRKİYE GARANTİ BANKASI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 575820025635.0,
+    "rank": 4,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KCHOL",
+    "name": "KOÇ HOLDİNG A.Ş.",
+    "sector": "Enerji & Rafineri",
+    "market_cap": 467112414193.0,
+    "rank": 5,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ENKAI",
+    "name": "ENKA İNŞAAT VE SANAYİ A.Ş.",
+    "sector": "İnşaat & Sanayi Hizmet",
+    "market_cap": 452244569296.0,
+    "rank": 6,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BIMAS",
+    "name": "BİM BİRLEŞİK MAĞAZALAR A.Ş.",
+    "sector": "Perakende",
+    "market_cap": 433699045715.0,
+    "rank": 7,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "THYAO",
+    "name": "TÜRK HAVA YOLLARI A.O.",
+    "sector": "Ulaştırma & Havacılık",
+    "market_cap": 428490000000.0,
+    "rank": 8,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ISCTR",
+    "name": "TÜRKİYE İŞ BANKASI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 304973197931.0,
+    "rank": 9,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ISBTR",
+    "name": "TÜRKİYE İŞ BANKASI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 304973197931.0,
+    "rank": 10,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AKBNK",
+    "name": "AKBANK T.A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 293019992065.0,
+    "rank": 11,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "VAKBN",
+    "name": "TÜRKİYE VAKIFLAR BANKASI T.A.O.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 290536503372.0,
+    "rank": 12,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "YKBNK",
+    "name": "YAPI VE KREDİ BANKASI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 261013865918.0,
+    "rank": 13,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "HALKB",
+    "name": "TÜRKİYE HALK BANKASI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 256927643214.0,
+    "rank": 14,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "CCOLA",
+    "name": "COCA-COLA İÇECEK A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 228323210574.0,
+    "rank": 15,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "FROTO",
+    "name": "FORD OTOMOTİV SANAYİ A.Ş.",
+    "sector": "Otomotiv & Dayanıklı",
+    "market_cap": 228091506348.0,
+    "rank": 16,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EREGL",
+    "name": "EREĞLİ DEMİR VE ÇELİK FABRİKALARI T.A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 207178418682.0,
+    "rank": 17,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TCELL",
+    "name": "TURKCELL İLETİŞİM HİZMETLERİ A.Ş.",
+    "sector": "Telekomünikasyon",
+    "market_cap": 177268216873.0,
+    "rank": 18,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ASTOR",
+    "name": "ASTOR ENERJİ A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 155288806091.0,
+    "rank": 19,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SAHOL",
+    "name": "HACI ÖMER SABANCI HOLDİNG A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 155181938200.0,
+    "rank": 20,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TTKOM",
+    "name": "TÜRK TELEKOMÜNİKASYON A.Ş.",
+    "sector": "Telekomünikasyon",
+    "market_cap": 145320001602.0,
+    "rank": 21,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DOCO",
+    "name": "DO & CO AKTIENGESELLSCHAFT",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 144888961234.0,
+    "rank": 22,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ISDMR",
+    "name": "İSKENDERUN DEMİR VE ÇELİK A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 137111996460.0,
+    "rank": 23,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ENERY",
+    "name": "Enerya Enerji A.S.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 133949849746.0,
+    "rank": 24,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "INVES",
+    "name": "INVESTCO HOLDİNG A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 133781250000.0,
+    "rank": 25,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ENJSA",
+    "name": "ENERJİSA ENERJİ A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 126964901123.0,
+    "rank": 26,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TOASO",
+    "name": "TOFAŞ TÜRK OTOMOBİL FABRİKASI A.Ş.",
+    "sector": "Otomotiv & Dayanıklı",
+    "market_cap": 123699996948.0,
+    "rank": 27,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AHGAZ",
+    "name": "AHLATCI DOĞAL GAZ DAĞITIM ENERJİ VE YATIRIM A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 119495997620.0,
+    "rank": 28,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TRALT",
+    "name": "Turk Altin Isletmeleri A.S.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 107493729674.0,
+    "rank": 29,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TAVHL",
+    "name": "TAV HAVALİMANLARI HOLDİNG A.Ş.",
+    "sector": "Ulaştırma & Havacılık",
+    "market_cap": 103312900330.0,
+    "rank": 30,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GUBRF",
+    "name": "GÜBRE FABRİKALARI T.A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 92434500000.0,
+    "rank": 31,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BRSAN",
+    "name": "BORUSAN MANNESMANN BORU SANAYİ VE TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 91797095413.0,
+    "rank": 32,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SISE",
+    "name": "TÜRKİYE ŞİŞE VE CAM FABRİKALARI A.Ş.",
+    "sector": "Otomotiv & Dayanıklı",
+    "market_cap": 90265469406.0,
+    "rank": 33,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AEFES",
+    "name": "ANADOLU EFES BİRACILIK VE MALT SANAYİİ A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 88934214781.0,
+    "rank": 34,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ZRGYO",
+    "name": "ZİRAAT GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 85376952438.0,
+    "rank": 35,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "OYAKC",
+    "name": "OYAK ÇİMENTO FABRİKALARI A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 80363173079.0,
+    "rank": 36,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "RYGYO",
+    "name": "REYSAŞ GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 79220912328.0,
+    "rank": 37,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "QNBFK",
+    "name": "QNB Finansal Kiralama A.S.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 78750000000.0,
+    "rank": 38,
+    "submarket": "PMTP",
+    "submarket_tr": "PÖİP",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TRGYO",
+    "name": "TORUNLAR GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 78703859737.0,
+    "rank": 39,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MPARK",
+    "name": "MLP SAĞLIK HİZMETLERİ A.Ş.",
+    "sector": "Sağlık",
+    "market_cap": 78506017090.0,
+    "rank": 40,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KTLEV",
+    "name": "KATILIMEVIM TASARRUF FINANSMAN A.S.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 77420002937.0,
+    "rank": 41,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KENT",
+    "name": "KENT GIDA MADDELERİ SANAYİİ VE TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 77319001007.0,
+    "rank": 42,
+    "submarket": "PMTP",
+    "submarket_tr": "PÖİP",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AKSEN",
+    "name": "AKSA ENERJİ ÜRETİM A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 75358486818.0,
+    "rank": 43,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PGSUS",
+    "name": "PEGASUS HAVA TAŞIMACILIĞI A.Ş.",
+    "sector": "Ulaştırma & Havacılık",
+    "market_cap": 73300003052.0,
+    "rank": 44,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SASA",
+    "name": "SASA POLYESTER SANAYİ A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 69282753996.0,
+    "rank": 45,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MGROS",
+    "name": "MİGROS TİCARET A.Ş.",
+    "sector": "Perakende",
+    "market_cap": 69144311939.0,
+    "rank": 46,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TKFEN",
+    "name": "TEKFEN HOLDİNG A.Ş.",
+    "sector": "İnşaat & Sanayi Hizmet",
+    "market_cap": 65965451355.0,
+    "rank": 47,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KLNMA",
+    "name": "TÜRKİYE KALKINMA VE YATIRIM BANKASI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 65599999428.0,
+    "rank": 48,
+    "submarket": "PMTP",
+    "submarket_tr": "PÖİP",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AKFIS",
+    "name": "Akfen insaat Turizm ve Ticaret AS",
+    "sector": "İnşaat & Sanayi Hizmet",
+    "market_cap": 61650462850.0,
+    "rank": 49,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AGHOL",
+    "name": "AG ANADOLU GRUBU HOLDİNG A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 55623285079.0,
+    "rank": 50,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EKGYO",
+    "name": "EMLAK KONUT GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 55209694770.0,
+    "rank": 51,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DMLKT",
+    "name": "Emlak Konut Gayrimenkul Yatirim Ortakligi A.S. 0 % Certificates 2025-31.12.2199",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 55209694770.0,
+    "rank": 52,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AYGAZ",
+    "name": "AYGAZ A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 53015944086.0,
+    "rank": 53,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SELEC",
+    "name": "SELÇUK ECZA DEPOSU TİCARET VE SANAYİ A.Ş.",
+    "sector": "Dağıtım & Ticaret",
+    "market_cap": 52971301895.0,
+    "rank": 54,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TURSG",
+    "name": "TÜRKİYE SİGORTA A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 51999998093.0,
+    "rank": 55,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "RGYAS",
+    "name": "RÖNESANS GAYRİMENKUL YATIRIM A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 48988000000.0,
+    "rank": 56,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TABGD",
+    "name": "TAB Gida Sanayi ve Ticaret A.S.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 45464806641.0,
+    "rank": 57,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "RYSAS",
+    "name": "REYSAŞ TAŞIMACILIK VE LOJİSTİK TİCARET A.Ş.",
+    "sector": "Ulaştırma & Havacılık",
+    "market_cap": 44871003862.0,
+    "rank": 58,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ALARK",
+    "name": "ALARKO HOLDİNG A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 44190203930.0,
+    "rank": 59,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "YGGYO",
+    "name": "YENİ GİMAT GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 43398385476.0,
+    "rank": 60,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "CVKMD",
+    "name": "CVK MADEN İŞLETMELERİ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 42487199135.0,
+    "rank": 61,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ANSGR",
+    "name": "ANADOLU ANONİM TÜRK SİGORTA ŞİRKETİ",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 40560001373.0,
+    "rank": 62,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TRMET",
+    "name": "TR Anadolu Metal Madencilik Isletmeleri Anonim Sirketi",
+    "sector": "Metal & Madencilik",
+    "market_cap": 40399126010.0,
+    "rank": 63,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ARCLK",
+    "name": "ARÇELİK A.Ş.",
+    "sector": "Otomotiv & Dayanıklı",
+    "market_cap": 39563886206.0,
+    "rank": 64,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "VEYAS",
+    "name": "Turker Vangolu Enerji Yatirim A.S.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 38687835754.0,
+    "rank": 65,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AKSA",
+    "name": "AKSA AKRİLİK KİMYA SANAYİİ A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 38461498518.0,
+    "rank": 66,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TBORG",
+    "name": "TÜRK TUBORG BİRA VE MALT SANAYİİ A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 36701438667.0,
+    "rank": 67,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KRDMA",
+    "name": "KARDEMİR KARABÜK DEMİR ÇELİK SANAYİ VE TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 36172566271.0,
+    "rank": 68,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KRDMD",
+    "name": "KARDEMİR KARABÜK DEMİR ÇELİK SANAYİ VE TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 36172566271.0,
+    "rank": 69,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KRDMB",
+    "name": "KARDEMİR KARABÜK DEMİR ÇELİK SANAYİ VE TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 36172566271.0,
+    "rank": 70,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PETKM",
+    "name": "PETKİM PETROKİMYA HOLDİNG A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 36013822709.0,
+    "rank": 71,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ISMEN",
+    "name": "İŞ YATIRIM MENKUL DEĞERLER A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 36000000000.0,
+    "rank": 72,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "CIMSA",
+    "name": "ÇİMSA ÇİMENTO SANAYİ VE TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 35856813747.0,
+    "rank": 73,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AGESA",
+    "name": "AGESA HAYAT VE EMEKLİLİK A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 35820000000.0,
+    "rank": 74,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "OTKAR",
+    "name": "OTOKAR OTOMOTİV VE SAVUNMA SANAYİ A.Ş.",
+    "sector": "Otomotiv & Dayanıklı",
+    "market_cap": 35160000000.0,
+    "rank": 75,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DOHOL",
+    "name": "DOĞAN ŞİRKETLER GRUBU HOLDİNG A.Ş.",
+    "sector": "Perakende",
+    "market_cap": 34993841820.0,
+    "rank": 76,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ANHYT",
+    "name": "ANADOLU HAYAT EMEKLİLİK A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 34529001312.0,
+    "rank": 77,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GLRMK",
+    "name": "Gulermak Agir Sanayi Insaat Ve Taahhut A.S.",
+    "sector": "İnşaat & Sanayi Hizmet",
+    "market_cap": 34453681636.0,
+    "rank": 78,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KARCL",
+    "name": "Kardemir Celik Sanayi AS",
+    "sector": "Metal & Madencilik",
+    "market_cap": 34030000000.0,
+    "rank": 79,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "VERUS",
+    "name": "VERUSA HOLDİNG A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 33775000000.0,
+    "rank": 80,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DSTKF",
+    "name": "DESTEK FAKTORİNG A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 32966668181.0,
+    "rank": 81,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BRYAT",
+    "name": "BORUSAN YATIRIM VE PAZARLAMA A.Ş.",
+    "sector": "Holding & Çeşitli",
+    "market_cap": 30503738211.0,
+    "rank": 82,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AKCNS",
+    "name": "AKÇANSA ÇİMENTO SANAYİ VE TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 30363508456.0,
+    "rank": 83,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ECILC",
+    "name": "EİS ECZACIBAŞI İLAÇ SINAİ VE FİNANSAL YATIRIMLAR SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sağlık Teknolojisi",
+    "market_cap": 30288495652.0,
+    "rank": 84,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TTRAK",
+    "name": "TÜRK TRAKTÖR VE ZİRAAT MAKİNELERİ A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 30095111647.0,
+    "rank": 85,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "CLEBI",
+    "name": "ÇELEBİ HAVA SERVİSİ A.Ş.",
+    "sector": "Ulaştırma & Havacılık",
+    "market_cap": 27750599129.0,
+    "rank": 86,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GLYHO",
+    "name": "GLOBAL YATIRIM HOLDİNG A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 27133261230.0,
+    "rank": 87,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KLRHO",
+    "name": "KİLER HOLDİNG A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 26675999665.0,
+    "rank": 88,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "NUHCM",
+    "name": "NUH ÇİMENTO SANAYİ A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 25025585432.0,
+    "rank": 89,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ADGYO",
+    "name": "Adra Gayrimenkul Yatirim Ortakligi A.S.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 24563449402.0,
+    "rank": 90,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TSKB",
+    "name": "TÜRKİYE SINAİ KALKINMA BANKASI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 24304000854.0,
+    "rank": 91,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "QUICK",
+    "name": "Quick Sigorta AS",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 23464183295.0,
+    "rank": 92,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MAVI",
+    "name": "MAVİ GİYİM SANAYİ VE TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 23273928023.0,
+    "rank": 93,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EFOR",
+    "name": "Efor Yatirim Sanayi Ticaret A.S.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 22803660582.0,
+    "rank": 94,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BASGZ",
+    "name": "BAŞKENT DOĞALGAZ DAĞITIM GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 22105999947.0,
+    "rank": 95,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ULKER",
+    "name": "ÜLKER BİSKÜVİ SANAYİ A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 22082695452.0,
+    "rank": 96,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GRSEL",
+    "name": "GÜR-SEL TURİZM TAŞIMACILIK VE SERVİS TİCARET A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 21552600311.0,
+    "rank": 97,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DOAS",
+    "name": "DOĞUŞ OTOMOTİV SERVİS VE TİCARET A.Ş.",
+    "sector": "Perakende",
+    "market_cap": 21463200302.0,
+    "rank": 98,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SOKM",
+    "name": "ŞOK MARKETLER TİCARET A.Ş.",
+    "sector": "Perakende",
+    "market_cap": 21049928149.0,
+    "rank": 99,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KLYPV",
+    "name": "Kalyon Gunes Teknolojileri Uretim Anonim Sirketi",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 20887558661.0,
+    "rank": 100,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EUPWR",
+    "name": "EUROPOWER ENERJİ VE OTOMASYON TEKNOLOJİLERİ SANAYİ TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 20684400101.0,
+    "rank": 101,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BRISA",
+    "name": "BRİSA BRIDGESTONE SABANCI LASTİK SANAYİ VE TİCARET A.Ş.",
+    "sector": "Otomotiv & Dayanıklı",
+    "market_cap": 20320783897.0,
+    "rank": 102,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MIATK",
+    "name": "MİA TEKNOLOJİ A.Ş.",
+    "sector": "Yazılım & Teknoloji",
+    "market_cap": 19730272217.0,
+    "rank": 103,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AKSGY",
+    "name": "AKİŞ GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 19489049263.0,
+    "rank": 104,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TCKRC",
+    "name": "Kirac Galvaniz Telekominikasyon Metal Makine Insaat Elektrik Sanayi Ve Ticaret AS",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 19370754061.0,
+    "rank": 105,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "CMENT",
+    "name": "ÇİMENTAŞ İZMİR ÇİMENTO FABRİKASI T.A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 19223470367.0,
+    "rank": 106,
+    "submarket": "PMTP",
+    "submarket_tr": "PÖİP",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "YEOTK",
+    "name": "YEO TEKNOLOJİ ENERJİ VE ENDÜSTRİ A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 19222799873.0,
+    "rank": 107,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AKFYE",
+    "name": "AKFEN YENİLENEBİLİR ENERJİ A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 18888067531.0,
+    "rank": 108,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AVPGY",
+    "name": "Avrupakent Gayrimenkul Yatirim Ortakligi SA",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 18839861141.0,
+    "rank": 109,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TRENJ",
+    "name": "TR Dogal Enerji Kaynaklari Arastirma ve Uretim Anonim Sirketi",
+    "sector": "Enerji & Rafineri",
+    "market_cap": 18691569744.0,
+    "rank": 110,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KCAER",
+    "name": "KOCAER ÇELİK SANAYİ VE TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 18594650073.0,
+    "rank": 111,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "CITAS",
+    "name": "Citlekci Magazacilik Gida AS",
+    "sector": "Perakende",
+    "market_cap": 18540000000.0,
+    "rank": 112,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "CWENE",
+    "name": "CW ENERJİ MÜHENDİSLİK TİCARET VE SANAYİ A.Ş.",
+    "sector": "Savunma & Elektronik",
+    "market_cap": 18503456906.0,
+    "rank": 113,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ENTRA",
+    "name": "IC Enterra Yenilenebilir Enerji AS",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 18020853372.0,
+    "rank": 114,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MOGAN",
+    "name": "Mogan Enerji Yatirim Holding",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 17739584460.0,
+    "rank": 115,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "CRFSA",
+    "name": "CARREFOURSA CARREFOUR SABANCI TİCARET MERKEZİ A.Ş.",
+    "sector": "Perakende",
+    "market_cap": 17377232117.0,
+    "rank": 116,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GENIL",
+    "name": "GEN İLAÇ VE SAĞLIK ÜRÜNLERİ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sağlık Teknolojisi",
+    "market_cap": 17370000601.0,
+    "rank": 117,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SARAE",
+    "name": "SA-RA Enerji Insaat Ticaret ve Sanayi A.S.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 17042130068.0,
+    "rank": 118,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ALBRK",
+    "name": "ALBARAKA TÜRK KATILIM BANKASI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 16974999905.0,
+    "rank": 119,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PASEU",
+    "name": "Pasifik Eurasia Lojistik dis Ticaret AS",
+    "sector": "Ulaştırma & Havacılık",
+    "market_cap": 16800000000.0,
+    "rank": 120,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EGPRO",
+    "name": "EGE PROFİL TİCARET VE SANAYİ A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 16284599543.0,
+    "rank": 121,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ARMGD",
+    "name": "Armada Gida Ticaret ve Sanayi Anonim Sirketi",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 15838850098.0,
+    "rank": 122,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MASFN",
+    "name": "Masfen Enerji AS",
+    "sector": "İnşaat & Sanayi Hizmet",
+    "market_cap": 15806399746.0,
+    "rank": 123,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "OZKGY",
+    "name": "ÖZAK GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 15672124680.0,
+    "rank": 124,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "CEMZY",
+    "name": "CEM ZEYTIN ANONIM SIRKETI",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 15409999561.0,
+    "rank": 125,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BMSTL",
+    "name": "BMS BİRLEŞİK METAL SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 14902718440.0,
+    "rank": 126,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ISGYO",
+    "name": "İŞ GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 14716812866.0,
+    "rank": 127,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BIGEN",
+    "name": "Birlesim Grup Enerji Yatirimlari AS",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 14401919472.0,
+    "rank": 128,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "NTHOL",
+    "name": "NET HOLDİNG A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 14292654093.0,
+    "rank": 129,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "RAYSG",
+    "name": "RAY SİGORTA A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 13999546780.0,
+    "rank": 130,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GMTAS",
+    "name": "GİMAT MAĞAZACILIK SANAYİ VE TİCARET A.Ş.",
+    "sector": "Perakende",
+    "market_cap": 13877999496.0,
+    "rank": 131,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PAHOL",
+    "name": "PASIFIK HOLDING A.S",
+    "sector": "Holding & Çeşitli",
+    "market_cap": 13799999952.0,
+    "rank": 132,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ECZYT",
+    "name": "ECZACIBAŞI YATIRIM HOLDİNG ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 13755000000.0,
+    "rank": 133,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SARKY",
+    "name": "SARKUYSAN ELEKTROLİTİK BAKIR SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 13720000267.0,
+    "rank": 134,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "POLHO",
+    "name": "POLİSAN HOLDİNG A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 13311674421.0,
+    "rank": 135,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SSAAT",
+    "name": "Saat ve Saat Sanayi ve Ticaret A.S.",
+    "sector": "Otomotiv & Dayanıklı",
+    "market_cap": 13135136350.0,
+    "rank": 136,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GESAN",
+    "name": "GİRİŞİM ELEKTRİK SANAYİ TAAHHÜT VE TİCARET A.Ş.",
+    "sector": "Savunma & Elektronik",
+    "market_cap": 12990399895.0,
+    "rank": 137,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KONYA",
+    "name": "KONYA ÇİMENTO SANAYİİ A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 12987717037.0,
+    "rank": 138,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "HEKTS",
+    "name": "HEKTAŞ TİCARET T.A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 12967532518.0,
+    "rank": 139,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ARDYZ",
+    "name": "ARD GRUP BİLİŞİM TEKNOLOJİLERİ A.Ş.",
+    "sector": "Yazılım & Teknoloji",
+    "market_cap": 12839400547.0,
+    "rank": 140,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DEVA",
+    "name": "DEVA HOLDİNG A.Ş.",
+    "sector": "Sağlık Teknolojisi",
+    "market_cap": 12769388830.0,
+    "rank": 141,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EGEEN",
+    "name": "EGE ENDÜSTRİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 12529125379.0,
+    "rank": 142,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ARASE",
+    "name": "DOĞU ARAS ENERJİ YATIRIMLARI A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 12500000000.0,
+    "rank": 143,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "METEN",
+    "name": "METGUN Enerji Yatirimlari A.S.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 12465049467.0,
+    "rank": 144,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "CELHA",
+    "name": "ÇELİK HALAT VE TEL SANAYİİ A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 12143239426.0,
+    "rank": 145,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BAHKM",
+    "name": "Bahadir Kimya Sanayi Ve Ticaret Anonim Sirketi",
+    "sector": "Kimya & Proses",
+    "market_cap": 11825000000.0,
+    "rank": 146,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "HEDEF",
+    "name": "HEDEF HOLDİNG A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 11730000257.0,
+    "rank": 147,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "HLGYO",
+    "name": "HALK GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 11595841773.0,
+    "rank": 148,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AYDEM",
+    "name": "AYDEM YENİLENEBİLİR ENERJİ A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 11272949839.0,
+    "rank": 149,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MRSHL",
+    "name": "MARSHALL BOYA VE VERNİK SANAYİİ A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 11126063557.0,
+    "rank": 150,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BFREN",
+    "name": "BOSCH FREN SİSTEMLERİ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 11100565879.0,
+    "rank": 151,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "LOGO",
+    "name": "LOGO YAZILIM SANAYİ VE TİCARET A.Ş.",
+    "sector": "Yazılım & Teknoloji",
+    "market_cap": 11032015719.0,
+    "rank": 152,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "HRKET",
+    "name": "Hareket Proje Tasimaciligi ve Yuk Muhendisligi AS",
+    "sector": "Ulaştırma & Havacılık",
+    "market_cap": 10708992109.0,
+    "rank": 153,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "FENER",
+    "name": "FENERBAHÇE FUTBOL A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 10625000298.0,
+    "rank": 154,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EBEBK",
+    "name": "EBEBEK MAGAZACILIK ANONIM SIRKETI",
+    "sector": "Perakende",
+    "market_cap": 10224000244.0,
+    "rank": 155,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SKBNK",
+    "name": "ŞEKERBANK T.A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 10185000300.0,
+    "rank": 156,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "LMKDC",
+    "name": "Limak Dogu Anadolu Cimento Sanayi Ve Ticaret AS",
+    "sector": "Metal & Madencilik",
+    "market_cap": 10080989651.0,
+    "rank": 157,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ALTNY",
+    "name": "Altinay Savunma Teknolojileri A.S.",
+    "sector": "Savunma & Elektronik",
+    "market_cap": 10020000458.0,
+    "rank": 158,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "LILAK",
+    "name": "Lila Kagit Sanayi Ve Ticaret Anonim Sirketi",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 9947400360.0,
+    "rank": 159,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ASUZU",
+    "name": "ANADOLU ISUZU OTOMOTİV SANAYİ VE TİCARET A.Ş.",
+    "sector": "Otomotiv & Dayanıklı",
+    "market_cap": 9792720154.0,
+    "rank": 160,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BANVT",
+    "name": "BANVİT BANDIRMA VİTAMİNLİ YEM SANAYİİ A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 9737294857.0,
+    "rank": 161,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DMRGD",
+    "name": "DMR Unlu Mamuller Uretim Gida Toptan Perakende Ihracat A.S.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 9620775819.0,
+    "rank": 162,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "FZLGY",
+    "name": "FUZUL GAYRIMENKUL YATIRIM ORTAKLIGI A.S.",
+    "sector": "Otomotiv & Dayanıklı",
+    "market_cap": 9599999785.0,
+    "rank": 163,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "NETCD",
+    "name": "Netcad Yazilim A.S.",
+    "sector": "Yazılım & Teknoloji",
+    "market_cap": 9425600000.0,
+    "rank": 164,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ISFIN",
+    "name": "İŞ FİNANSAL KİRALAMA A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 9317054740.0,
+    "rank": 165,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ULUSE",
+    "name": "ULUSOY ELEKTRİK İMALAT TAAHHÜT VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 9304000244.0,
+    "rank": 166,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GWIND",
+    "name": "GALATA WIND ENERJİ A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 9239397197.0,
+    "rank": 167,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BTCIM",
+    "name": "BATIÇİM BATI ANADOLU ÇİMENTO SANAYİİ A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 9201298182.0,
+    "rank": 168,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MOBTL",
+    "name": "MOBİLTEL İLETİŞİM HİZMETLERİ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Dağıtım & Ticaret",
+    "market_cap": 9143000078.0,
+    "rank": 169,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "IZMDC",
+    "name": "İZMİR DEMİR ÇELİK SANAYİ A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 9119999886.0,
+    "rank": 170,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MCARD",
+    "name": "Metropal Kurumsal Hizmetler A.S.",
+    "sector": "Ticari Hizmetler",
+    "market_cap": 9005350000.0,
+    "rank": 171,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GSRAY",
+    "name": "GALATASARAY SPORTİF SINAİ VE TİCARİ YATIRIMLAR A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 8910000354.0,
+    "rank": 172,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ICBCT",
+    "name": "ICBC TURKEY BANK A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 8901000328.0,
+    "rank": 173,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BSOKE",
+    "name": "BATISÖKE SÖKE ÇİMENTO SANAYİİ T.A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 8878939355.0,
+    "rank": 174,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TRCAS",
+    "name": "TURCAS PETROL A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 8759522016.0,
+    "rank": 175,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PAGYO",
+    "name": "PANORA GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 8726100266.0,
+    "rank": 176,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "POLTK",
+    "name": "POLİTEKNİK METAL SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 8381250000.0,
+    "rank": 177,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MAGEN",
+    "name": "MARGÜN ENERJİ ÜRETİM SANAYİ VE TİCARET A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 8248332281.0,
+    "rank": 178,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TUKAS",
+    "name": "TUKAŞ GIDA SANAYİ VE TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 8234999657.0,
+    "rank": 179,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SNGYO",
+    "name": "SİNPAŞ GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 8218974516.0,
+    "rank": 180,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "CANTE",
+    "name": "ÇAN2 TERMİK A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 8199997526.0,
+    "rank": 181,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "OBAMS",
+    "name": "Oba Makarnacilik Sanayi Ve Ticaret A. S.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 8140581145.0,
+    "rank": 182,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KLKIM",
+    "name": "KALEKİM KİMYEVİ MADDELER SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 8036199684.0,
+    "rank": 183,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ECOGR",
+    "name": "Ecogreen Enerji Holding A.S.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 8024400000.0,
+    "rank": 184,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PSGYO",
+    "name": "PASİFİK GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 7987583051.0,
+    "rank": 185,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KORDS",
+    "name": "KORDSA TEKNİK TEKSTİL A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 7983058677.0,
+    "rank": 186,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EGGUB",
+    "name": "EGE GÜBRE SANAYİİ A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 7909999847.0,
+    "rank": 187,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GRTHO",
+    "name": "Grainturk Holding A.S.",
+    "sector": "Dağıtım & Ticaret",
+    "market_cap": 7887499809.0,
+    "rank": 188,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MEGMT",
+    "name": "Mega Metal Sanayi Ve Ticaret A.S.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 7860959782.0,
+    "rank": 189,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "IZENR",
+    "name": "Izdemir Enerji Elektrik Uretim A.S.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 7844437593.0,
+    "rank": 190,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ODINE",
+    "name": "Odine Solutions Teknoloji Ticaret ve Sanayi AS",
+    "sector": "Yazılım & Teknoloji",
+    "market_cap": 7779200169.0,
+    "rank": 191,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ALFAS",
+    "name": "ALFA SOLAR ENERJİ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 7624959747.0,
+    "rank": 192,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GARFA",
+    "name": "GARANTİ FAKTORİNG A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 7437224636.0,
+    "rank": 193,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TNZTP",
+    "name": "TAPDİ OKSİJEN ÖZEL SAĞLIK VE EĞİTİM HİZMETLERİ SANAYİ TİCARET A.Ş.",
+    "sector": "Sağlık",
+    "market_cap": 7408000183.0,
+    "rank": 194,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AKFGY",
+    "name": "AKFEN GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 7370999944.0,
+    "rank": 195,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GEREL",
+    "name": "GERSAN ELEKTRİK TİCARET VE SANAYİ A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 7281893841.0,
+    "rank": 196,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GEDIK",
+    "name": "GEDİK YATIRIM MENKUL DEĞERLER A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 7174374253.0,
+    "rank": 197,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "HTTBT",
+    "name": "HİTİT BİLGİSAYAR HİZMETLERİ A.Ş.",
+    "sector": "Yazılım & Teknoloji",
+    "market_cap": 7104000092.0,
+    "rank": 198,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KLSER",
+    "name": "Kaleseramik Canakkale Kalebodur Seramik A.S.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 7103945972.0,
+    "rank": 199,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DOFRB",
+    "name": "DOF Robotik Sanayi Anonim Sirketi",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 7089700000.0,
+    "rank": 200,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "VAKFA",
+    "name": "VAKIF FAKTORİNG A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 7083000000.0,
+    "rank": 201,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "JANTS",
+    "name": "JANTSA JANT SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 7020999813.0,
+    "rank": 202,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AYCES",
+    "name": "ALTIN YUNUS ÇEŞME TURİSTİK TESİSLER A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 6900000000.0,
+    "rank": 203,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AKHAN",
+    "name": "Akhan Un Fabrikasi Ve Tarim Urunleri Gida Sanayi Ticaret Anonim Sirketi",
+    "sector": "Kimya & Proses",
+    "market_cap": 6839217000.0,
+    "rank": 204,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KARTN",
+    "name": "KARTONSAN KARTON SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 6787500000.0,
+    "rank": 205,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ORGE",
+    "name": "ORGE ENERJİ ELEKTRİK TAAHHÜT A.Ş.",
+    "sector": "İnşaat & Sanayi Hizmet",
+    "market_cap": 6766894343.0,
+    "rank": 206,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DGGYO",
+    "name": "DOĞUŞ GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 6759678644.0,
+    "rank": 207,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KGYO",
+    "name": "KORAY GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 6650000095.0,
+    "rank": 208,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "VAKKO",
+    "name": "VAKKO TEKSTİL VE HAZIR GİYİM SANAYİ İŞLETMELERİ A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 6643200073.0,
+    "rank": 209,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AKGRT",
+    "name": "AKSİGORTA A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 6641439816.0,
+    "rank": 210,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ALCAR",
+    "name": "ALARKO CARRIER SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 6625800117.0,
+    "rank": 211,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "OZATD",
+    "name": "OZATA DENIZCILIK SANAYI VE TICARET AS",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 6607009750.0,
+    "rank": 212,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BALSU",
+    "name": "Balsu Gida Sanayi ve Ticaret Anonim Sirketi",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 6516320148.0,
+    "rank": 213,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SONME",
+    "name": "SÖNMEZ FİLAMENT SENTETİK İPLİK VE ELYAF SANAYİ A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 6430600113.0,
+    "rank": 214,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AKMGY",
+    "name": "AKMERKEZ GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 6387049362.0,
+    "rank": 215,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KOTON",
+    "name": "KOTON MAĞAZACILIK TEKSTİL SANAYİ VE TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 6355119060.0,
+    "rank": 216,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SMRTG",
+    "name": "SMART GÜNEŞ ENERJİSİ TEKNOLOJİLERİ ARAŞTIRMA GELİŞTİRME ÜRETİM SANAYİ VE TİCARET A.Ş.",
+    "sector": "Savunma & Elektronik",
+    "market_cap": 6214550522.0,
+    "rank": 217,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EKDMR",
+    "name": "Ekinciler Demir ve Celik Sanayi AS",
+    "sector": "Metal & Madencilik",
+    "market_cap": 6188800000.0,
+    "rank": 218,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "OYYAT",
+    "name": "OYAK YATIRIM MENKUL DEĞERLER A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 6180000114.0,
+    "rank": 219,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "OZYSR",
+    "name": "Ozyasar Tel ve Galvanizleme Sanayi Anonim Sirketi",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 6169089497.0,
+    "rank": 220,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "VKGYO",
+    "name": "VAKIF GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 6115999937.0,
+    "rank": 221,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BOSSA",
+    "name": "BOSSA TİCARET VE SANAYİ İŞLETMELERİ T.A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 6086817988.0,
+    "rank": 222,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "YYLGD",
+    "name": "YAYLA AGRO GIDA SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 6083168060.0,
+    "rank": 223,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DAPGM",
+    "name": "DAP GAYRİMENKUL GELİŞTİRME A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 6041999924.0,
+    "rank": 224,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BIOEN",
+    "name": "BİOTREND ÇEVRE VE ENERJİ YATIRIMLARI A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 6039999962.0,
+    "rank": 225,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AYEN",
+    "name": "AYEN ENERJİ A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 5999551552.0,
+    "rank": 226,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ISVEA",
+    "name": "Isvea Seramik ve Banyo Urunleri Sanayi A.S.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 5991999893.0,
+    "rank": 227,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BASCM",
+    "name": "BAŞTAŞ BAŞKENT ÇİMENTO SANAYİ VE TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 5940000000.0,
+    "rank": 228,
+    "submarket": "PMTP",
+    "submarket_tr": "PÖİP",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TARKM",
+    "name": "Tarkim Bitki Koruma Sanayi ve Ticaret A.S.",
+    "sector": "Kimya & Proses",
+    "market_cap": 5922000000.0,
+    "rank": 229,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SDTTR",
+    "name": "SDT UZAY VE SAVUNMA TEKNOLOJİLERİ A.Ş.",
+    "sector": "Savunma & Elektronik",
+    "market_cap": 5914260292.0,
+    "rank": 230,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SUNTK",
+    "name": "SUN TEKSTİL SANAYİ VE TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 5905060974.0,
+    "rank": 231,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MAALT",
+    "name": "MARMARİS ALTINYUNUS TURİSTİK TESİSLER A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 5890612450.0,
+    "rank": 232,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AKENR",
+    "name": "AKENERJİ ELEKTRİK ÜRETİM A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 5884353762.0,
+    "rank": 233,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BERA",
+    "name": "BERA HOLDİNG A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 5880402029.0,
+    "rank": 234,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MEYSU",
+    "name": "Meysu Gida Sanayi Ve Ticaret A.S.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 5872500000.0,
+    "rank": 235,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KARSN",
+    "name": "KARSAN OTOMOTİV SANAYİİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 5850000000.0,
+    "rank": 236,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ZOREN",
+    "name": "ZORLU ENERJİ ELEKTRİK ÜRETİM A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 5849999785.0,
+    "rank": 237,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KBORU",
+    "name": "Kuzey Boru A.S.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 5819999886.0,
+    "rank": 238,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KAYSE",
+    "name": "KAYSERİ ŞEKER FABRİKASI A.Ş.",
+    "sector": "Sağlık Teknolojisi",
+    "market_cap": 5815940840.0,
+    "rank": 239,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BUCIM",
+    "name": "BURSA ÇİMENTO FABRİKASI A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 5802197870.0,
+    "rank": 240,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BESLR",
+    "name": "Besler Gida Ve Kimya Sanayi Ve Ticaret AS",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 5746160202.0,
+    "rank": 241,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "INDES",
+    "name": "İNDEKS BİLGİSAYAR SİSTEMLERİ MÜHENDİSLİK SANAYİ VE TİCARET A.Ş.",
+    "sector": "Dağıtım & Ticaret",
+    "market_cap": 5737026149.0,
+    "rank": 242,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SNPAM",
+    "name": "SÖNMEZ PAMUKLU SANAYİİ A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 5655000000.0,
+    "rank": 243,
+    "submarket": "PMTP",
+    "submarket_tr": "PÖİP",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KLSYN",
+    "name": "KOLEKSİYON MOBİLYA SANAYİ A.Ş.",
+    "sector": "Otomotiv & Dayanıklı",
+    "market_cap": 5608457397.0,
+    "rank": 244,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KSTUR",
+    "name": "KUŞTUR KUŞADASI TURİZM ENDÜSTRİ A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 5547673890.0,
+    "rank": 245,
+    "submarket": "PMTP",
+    "submarket_tr": "PÖİP",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "NTGAZ",
+    "name": "NATURELGAZ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 5526900158.0,
+    "rank": 246,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KPEKS",
+    "name": "Kapeks Kimya Sanayi AS",
+    "sector": "Kimya & Proses",
+    "market_cap": 5504399933.0,
+    "rank": 247,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ASGYO",
+    "name": "ASCE GAYRIMENKUL YATIRIM ORTAKLIGI A.S.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 5502662284.0,
+    "rank": 248,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TSPOR",
+    "name": "TRABZONSPOR SPORTİF YATIRIM VE FUTBOL İŞLETMECİLİĞİ TİCARET A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 5475000143.0,
+    "rank": 249,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "OFSYM",
+    "name": "Ofis Yem Gida Sanayi ve Ticaret A.S.",
+    "sector": "Kimya & Proses",
+    "market_cap": 5425874777.0,
+    "rank": 250,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GOZDE",
+    "name": "GÖZDE GİRİŞİM SERMAYESİ YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 5309149985.0,
+    "rank": 251,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ISGSY",
+    "name": "İŞ GİRİŞİM SERMAYESİ YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 5305000000.0,
+    "rank": 252,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "BOBET",
+    "name": "BOĞAZİÇİ BETON SANAYİ VE TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 5293400116.0,
+    "rank": 253,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EMPAE",
+    "name": "Empa Elektronik Sanayi ve Ticaret A.S.",
+    "sector": "Savunma & Elektronik",
+    "market_cap": 5266600000.0,
+    "rank": 254,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ARSAN",
+    "name": "ARSAN TEKSTİL TİCARET VE SANAYİ A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 5194333186.0,
+    "rank": 255,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "FORTE",
+    "name": "FORTE BILGI ILETISIM TEKNOLOJILERI VE SAVUNMA SANAYI A.S.",
+    "sector": "Yazılım & Teknoloji",
+    "market_cap": 5138899796.0,
+    "rank": 256,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KMPUR",
+    "name": "KİMTEKS POLİÜRETAN SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 5134272333.0,
+    "rank": 257,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AHSGY",
+    "name": "Ahes Gayrimenkul Yatirim Ortakligi AS",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 5115435110.0,
+    "rank": 258,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BLUME",
+    "name": "Blume Metal Kimya Anonim Sirketi",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 5110138831.0,
+    "rank": 259,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SRVGY",
+    "name": "SERVET GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 5037499845.0,
+    "rank": 260,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KOCMT",
+    "name": "Koc Metalurji AS",
+    "sector": "Metal & Madencilik",
+    "market_cap": 5030861623.0,
+    "rank": 261,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ESCAR",
+    "name": "ESCAR FİLO KİRALAMA HİZMETLERİ A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 4989999771.0,
+    "rank": 262,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ALGYO",
+    "name": "ALARKO GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 4983318051.0,
+    "rank": 263,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "INTET",
+    "name": "Intetra Teknoloji ve Bilisim Hizmetleri AS",
+    "sector": "Savunma & Elektronik",
+    "market_cap": 4943999939.0,
+    "rank": 264,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "VESBE",
+    "name": "VESTEL BEYAZ EŞYA SANAYİ VE TİCARET A.Ş.",
+    "sector": "Otomotiv & Dayanıklı",
+    "market_cap": 4943999863.0,
+    "rank": 265,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ODAS",
+    "name": "ODAŞ ELEKTRİK ÜRETİM SANAYİ TİCARET A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 4941999960.0,
+    "rank": 266,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ALBTN",
+    "name": "Albayrak Hazir Beton Sanayi ve Ticaret AS",
+    "sector": "Metal & Madencilik",
+    "market_cap": 4927499771.0,
+    "rank": 267,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TMSN",
+    "name": "TÜMOSAN MOTOR VE TRAKTÖR SANAYİ A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 4921999912.0,
+    "rank": 268,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PATEK",
+    "name": "Pasifik Teknoloji AS",
+    "sector": "Yazılım & Teknoloji",
+    "market_cap": 4852778721.0,
+    "rank": 269,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "VAKFN",
+    "name": "VAKIF FİNANSAL KİRALAMA A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 4740000129.0,
+    "rank": 270,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BIENY",
+    "name": "BİEN YAPI ÜRÜNLERİ SANAYİ TURİZM VE TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 4599139917.0,
+    "rank": 271,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "UFUK",
+    "name": "UFUK YATIRIM YÖNETİM VE GAYRİMENKUL A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 4530093334.0,
+    "rank": 272,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ADEL",
+    "name": "ADEL KALEMCİLİK TİCARET VE SANAYİ A.Ş.",
+    "sector": "Otomotiv & Dayanıklı",
+    "market_cap": 4529621329.0,
+    "rank": 273,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DOKTA",
+    "name": "DÖKTAŞ DÖKÜMCÜLÜK TİCARET VE SANAYİ A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 4493879963.0,
+    "rank": 274,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KLGYO",
+    "name": "KİLER GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 4450050080.0,
+    "rank": 275,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ATATP",
+    "name": "ATP YAZILIM VE TEKNOLOJİ A.Ş.",
+    "sector": "Yazılım & Teknoloji",
+    "market_cap": 4444042227.0,
+    "rank": 276,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EUREN",
+    "name": "EUROPEN ENDÜSTRİ İNŞAAT SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 4430999780.0,
+    "rank": 277,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BJKAS",
+    "name": "BEŞİKTAŞ FUTBOL YATIRIMLARI SANAYİ VE TİCARET A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 4408214495.0,
+    "rank": 278,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PEKGY",
+    "name": "PEKER GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 4399999976.0,
+    "rank": 279,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "HATSN",
+    "name": "Hat-San Gemi Insaa Bakim Onarim Deniz Nakliyat Sanayi ve Ticaret A.S.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 4385699831.0,
+    "rank": 280,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ATAKP",
+    "name": "Atakey Patates Gida Sanayi ve Ticaret AS",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 4359820427.0,
+    "rank": 281,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "METRO",
+    "name": "METRO TİCARİ VE MALİ YATIRIMLAR HOLDİNG A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 4344869077.0,
+    "rank": 282,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TUREX",
+    "name": "TUREKS TURİZM TAŞIMACILIK A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 4341599979.0,
+    "rank": 283,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "INGRM",
+    "name": "INGRAM MİCRO BİLİŞİM SİSTEMLERİ A.Ş.",
+    "sector": "Dağıtım & Ticaret",
+    "market_cap": 4339200073.0,
+    "rank": 284,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BORSK",
+    "name": "Bor Seker A.S.",
+    "sector": "Kimya & Proses",
+    "market_cap": 4315927368.0,
+    "rank": 285,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GLCVY",
+    "name": "GELECEK VARLIK YÖNETİMİ A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 4297171938.0,
+    "rank": 286,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TKNKA",
+    "name": "Teknika Plast Teknik Kalip Plastik Sanayi Ve Ticaret Anonim Sirketi",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 4127500000.0,
+    "rank": 287,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "QUAGR",
+    "name": "QUA GRANITE HAYAL YAPI VE ÜRÜNLERİ SANAYİ TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 4113257486.0,
+    "rank": 288,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AFYON",
+    "name": "AFYON ÇİMENTO SANAYİ T.A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 4068000031.0,
+    "rank": 289,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "LIDER",
+    "name": "LDR TURİZM A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 4057389859.0,
+    "rank": 290,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "IEYHO",
+    "name": "IŞIKLAR ENERJİ VE YAPI HOLDİNG A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 4056416338.0,
+    "rank": 291,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KZBGY",
+    "name": "KIZILBÜK GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 4000000000.0,
+    "rank": 292,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BINHO",
+    "name": "1000 Yatirimlar Holding AS",
+    "sector": "Yazılım & Teknoloji",
+    "market_cap": 3999464953.0,
+    "rank": 293,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "LYDYE",
+    "name": "Lydia Yesil Enerji kaynaklari A.S.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 3967462626.0,
+    "rank": 294,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PRKAB",
+    "name": "TÜRK PRYSMİAN KABLO VE SİSTEMLERİ A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 3954397932.0,
+    "rank": 295,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ISKPL",
+    "name": "IŞIK PLASTİK SANAYİ VE DIŞ TİCARET PAZARLAMA A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 3914758699.0,
+    "rank": 296,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "CATES",
+    "name": "Cates Elektrik Uretim Anonim Sirketi",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 3882199928.0,
+    "rank": 297,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "VESTL",
+    "name": "VESTEL ELEKTRONİK SANAYİ VE TİCARET A.Ş.",
+    "sector": "Otomotiv & Dayanıklı",
+    "market_cap": 3840974208.0,
+    "rank": 298,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "LYDHO",
+    "name": "Lydia Holding A.S.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 3819105766.0,
+    "rank": 299,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KUYAS",
+    "name": "KUYAŞ YATIRIM A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 3766023541.0,
+    "rank": 300,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MHRGY",
+    "name": "MHR Gayrimenkul Yatirim Ortakligi Anonim Sirketi",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 3758797957.0,
+    "rank": 301,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EGEGY",
+    "name": "Egeyapi Avrupa Gayrimenkul Yatirim Ortakligi A.S.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 3756000137.0,
+    "rank": 302,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "HUNER",
+    "name": "HUN YENİLENEBİLİR ENERJİ ÜRETİM A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 3750000000.0,
+    "rank": 303,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ULUUN",
+    "name": "ULUSOY UN SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 3744578354.0,
+    "rank": 304,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PARSN",
+    "name": "PARSAN MAKİNA PARÇALARI SANAYİİ A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 3707468579.0,
+    "rank": 305,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GOKNR",
+    "name": "GÖKNUR GIDA MADDELERİ ENERJİ İMALAT İTHALAT İHRACAT TİCARET VE SANAYİ A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 3657499933.0,
+    "rank": 306,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GOLTS",
+    "name": "GÖLTAŞ GÖLLER BÖLGESİ ÇİMENTO SANAYİ VE TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 3650790109.0,
+    "rank": 307,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MOPAS",
+    "name": "Mopas Marketcilik Gida Sanayi Ve Ticaret A.S.",
+    "sector": "Perakende",
+    "market_cap": 3584490031.0,
+    "rank": 308,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BINBN",
+    "name": "Bin Ulasim Ve Akilli Sehir Teknolojileri AS",
+    "sector": "Ticari Hizmetler",
+    "market_cap": 3568320068.0,
+    "rank": 309,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "FONET",
+    "name": "FONET BİLGİ TEKNOLOJİLERİ A.Ş.",
+    "sector": "Yazılım & Teknoloji",
+    "market_cap": 3566159946.0,
+    "rank": 310,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TATEN",
+    "name": "Tatlipinar Enerji Uretim A.S.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 3564954757.0,
+    "rank": 311,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "YIGIT",
+    "name": "Yigit Aku Malzemeleri Nakliyat Turizm Insaat Sanayi Ve Ticaret",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 3551909908.0,
+    "rank": 312,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KERVN",
+    "name": "KERVANSARAY YATIRIM HOLDİNG A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 3546154995.0,
+    "rank": 313,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "CGCAM",
+    "name": "Cagdas Cam Sanayi ve Ticaret AS",
+    "sector": "Otomotiv & Dayanıklı",
+    "market_cap": 3538079910.0,
+    "rank": 314,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GSDHO",
+    "name": "GSD HOLDİNG A.Ş.",
+    "sector": "Ulaştırma & Havacılık",
+    "market_cap": 3514400064.0,
+    "rank": 315,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PENTA",
+    "name": "PENTA TEKNOLOJİ ÜRÜNLERİ DAĞITIM TİCARET A.Ş.",
+    "sector": "Dağıtım & Ticaret",
+    "market_cap": 3364561800.0,
+    "rank": 316,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KRVGD",
+    "name": "KERVAN GIDA SANAYİ VE TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 3347087153.0,
+    "rank": 317,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "NETGL",
+    "name": "Net Global Endustriyel Yatirimlar A.S.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 3343749940.0,
+    "rank": 318,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TATGD",
+    "name": "TAT GIDA SANAYİ A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 3336624070.0,
+    "rank": 319,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KOPOL",
+    "name": "KOZA POLYESTER SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 3320217426.0,
+    "rank": 320,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TEHOL",
+    "name": "Tera Yatirim Teknoloji Holding A.S.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 3293135896.0,
+    "rank": 321,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "INVEO",
+    "name": "INVEO YATIRIM HOLDİNG A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 3259983675.0,
+    "rank": 322,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GENKM",
+    "name": "Gentas Kimya Sanayi ve Ticaret Pazarlama",
+    "sector": "Kimya & Proses",
+    "market_cap": 3252060000.0,
+    "rank": 323,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ATATR",
+    "name": "Ata Turizm Isletmecilik Tasimacilik Madencilik Kuyumculu",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 3251525895.0,
+    "rank": 324,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MERIT",
+    "name": "MERİT TURİZM YATIRIM VE İŞLETME A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 3244824174.0,
+    "rank": 325,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "OZSUB",
+    "name": "ÖZSU BALIK ÜRETİM A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 3230400009.0,
+    "rank": 326,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ANELE",
+    "name": "ANEL ELEKTRİK PROJE TAAHHÜT VE TİCARET A.Ş.",
+    "sector": "İnşaat & Sanayi Hizmet",
+    "market_cap": 3214450030.0,
+    "rank": 327,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KRGYO",
+    "name": "KÖRFEZ GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 3207600009.0,
+    "rank": 328,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AYES",
+    "name": "AYES ÇELİK HASIR VE ÇİT SANAYİ A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 3200000048.0,
+    "rank": 329,
+    "submarket": "PMTP",
+    "submarket_tr": "PÖİP",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ALKIM",
+    "name": "ALKİM ALKALİ KİMYA A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 3194999886.0,
+    "rank": 330,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "VSNMD",
+    "name": "Visne Madencilik Uretim Sanayi ve Ticaret AS",
+    "sector": "Metal & Madencilik",
+    "market_cap": 3188133093.0,
+    "rank": 331,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DESA",
+    "name": "DESA DERİ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 3136000047.0,
+    "rank": 332,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TEZOL",
+    "name": "EUROPAP TEZOL KAĞIT SANAYİ VE TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 3134830650.0,
+    "rank": 333,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KZGYO",
+    "name": "Kuzugrup Gayrimenkul Yatirim Ortakligi AS",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 3121999931.0,
+    "rank": 334,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GUNDG",
+    "name": "Gundogdu Gida Sut Urunleri Sanayi Ve Dis Ticaret AS",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 3106350060.0,
+    "rank": 335,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PLTUR",
+    "name": "PLATFORM TURİZM TAŞIMACILIK GIDA İNŞAAT TEMİZLİK HİZMETLERİ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Ulaştırma & Havacılık",
+    "market_cap": 3096087407.0,
+    "rank": 336,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MARMR",
+    "name": "Marmara Holding AS",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 3076601622.0,
+    "rank": 337,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ALKA",
+    "name": "ALKİM KAĞIT SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 3042899902.0,
+    "rank": 338,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ESEN",
+    "name": "ESENBOĞA ELEKTRİK ÜRETİM A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 3021200156.0,
+    "rank": 339,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ENDAE",
+    "name": "Enda Enerji Holding Anonim Sirketi",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 3007916398.0,
+    "rank": 340,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SVGYO",
+    "name": "Savur Gayrimenkul Yatirim Ortakligi A.S",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 2999910000.0,
+    "rank": 341,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KAREL",
+    "name": "KAREL ELEKTRONİK SANAYİ VE TİCARET A.Ş.",
+    "sector": "Savunma & Elektronik",
+    "market_cap": 2989835228.0,
+    "rank": 342,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ORMA",
+    "name": "ORMA ORMAN MAHSULLERİ İNTEGRE SANAYİ VE TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 2937600082.0,
+    "rank": 343,
+    "submarket": "PMTP",
+    "submarket_tr": "PÖİP",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MNDTR",
+    "name": "MONDİ TURKEY OLUKLU MUKAVVA KAĞIT VE AMBALAJ SANAYİ A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 2874371724.0,
+    "rank": 344,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ALKLC",
+    "name": "Altinkilic Gida ve Sut Sanayi Ticaret AS",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 2874326420.0,
+    "rank": 345,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SAYAS",
+    "name": "SAY YENİLENEBİLİR ENERJİ EKİPMANLARI SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 2869064953.0,
+    "rank": 346,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "CEMTS",
+    "name": "ÇEMTAŞ ÇELİK MAKİNA SANAYİ VE TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 2839999914.0,
+    "rank": 347,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DZGYO",
+    "name": "DENİZ GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 2831999969.0,
+    "rank": 348,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "YUNSA",
+    "name": "YÜNSA YÜNLÜ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 2822400055.0,
+    "rank": 349,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SANKO",
+    "name": "SANKO PAZARLAMA İTHALAT İHRACAT A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 2819999886.0,
+    "rank": 350,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PCILT",
+    "name": "PC İLETİŞİM VE MEDYA HİZMETLERİ SANAYİ TİCARET A.Ş.",
+    "sector": "Ticari Hizmetler",
+    "market_cap": 2807044073.0,
+    "rank": 351,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "YBTAS",
+    "name": "YİBİTAŞ YOZGAT İŞÇİ BİRLİĞİ İNŞAAT MALZEMELERİ TİCARET VE SANAYİ A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 2756999874.0,
+    "rank": 352,
+    "submarket": "PMTP",
+    "submarket_tr": "PÖİP",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "FMIZP",
+    "name": "FEDERAL-MOGUL İZMİT PİSTON VE PİM ÜRETİM TESİSLERİ A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 2748282011.0,
+    "rank": 353,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "NETAS",
+    "name": "NETAŞ TELEKOMÜNİKASYON A.Ş.",
+    "sector": "Yazılım & Teknoloji",
+    "market_cap": 2747672946.0,
+    "rank": 354,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GIPTA",
+    "name": "Gipta Ofis Kirtasiye ve Promosyon Urunleri Imalat Sanayi A.S.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 2735039909.0,
+    "rank": 355,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "INTEM",
+    "name": "İNTEMA İNŞAAT VE TESİSAT MALZEMELERİ YATIRIM VE PAZARLAMA A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 2734734251.0,
+    "rank": 356,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DURDO",
+    "name": "DURAN DOĞAN BASIM VE AMBALAJ SANAYİ A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 2724999905.0,
+    "rank": 357,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KRONT",
+    "name": "KRON TELEKOMÜNİKASYON HİZMETLERİ A.Ş.",
+    "sector": "Telekomünikasyon",
+    "market_cap": 2708734404.0,
+    "rank": 358,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "HOROZ",
+    "name": "Horoz Lojistik Kargo Hizmetleri Ve Ticaret AS",
+    "sector": "Ulaştırma & Havacılık",
+    "market_cap": 2669398445.0,
+    "rank": 359,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TURGG",
+    "name": "TÜRKER PROJE GAYRİMENKUL VE YATIRIM GELİŞTİRME A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 2665988232.0,
+    "rank": 360,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SEGMN",
+    "name": "Segmen Kardesler Gida Uretim ve Ambalaj Sanayi AS",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 2659939939.0,
+    "rank": 361,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ZGYO",
+    "name": "Z Gayrimenkul Yatirim Ortakligi A.S.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 2658516739.0,
+    "rank": 362,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SAFKR",
+    "name": "SAFKAR EGE SOĞUTMACILIK KLİMA SOĞUK HAVA TESİSLERİ İHRACAT İTHALAT SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 2652000046.0,
+    "rank": 363,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PKENT",
+    "name": "PETROKENT TURİZM A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 2642595731.0,
+    "rank": 364,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TSGYO",
+    "name": "TSKB GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 2593500006.0,
+    "rank": 365,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BESTE",
+    "name": "Best Brands Grup Enerji Yatirim as",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 2552059800.0,
+    "rank": 366,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "FRMPL",
+    "name": "Formul Plastik Ve Metal Sanayi AS",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 2531200000.0,
+    "rank": 367,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PNSUT",
+    "name": "PINAR SÜT MAMULLERİ SANAYİİ A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 2517258789.0,
+    "rank": 368,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KATMR",
+    "name": "KATMERCİLER ARAÇ ÜSTÜ EKİPMAN SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 2497769928.0,
+    "rank": 369,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PETUN",
+    "name": "PINAR ENTEGRE ET VE UN SANAYİİ A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 2496529221.0,
+    "rank": 370,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "YATAS",
+    "name": "YATAŞ YATAK VE YORGAN SANAYİ TİCARET A.Ş.",
+    "sector": "Dağıtım & Ticaret",
+    "market_cap": 2477739977.0,
+    "rank": 371,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GOODY",
+    "name": "GOODYEAR LASTİKLERİ T.A.Ş.",
+    "sector": "Otomotiv & Dayanıklı",
+    "market_cap": 2462400007.0,
+    "rank": 372,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SUWEN",
+    "name": "SUWEN TEKSTİL SANAYİ PAZARLAMA A.Ş.",
+    "sector": "Perakende",
+    "market_cap": 2424799957.0,
+    "rank": 373,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SOKE",
+    "name": "SÖKE DEĞİRMENCİLİK SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 2407895007.0,
+    "rank": 374,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KIMMR",
+    "name": "ERSAN ALIŞVERİŞ HİZMETLERİ VE GIDA SANAYİ TİCARET A.Ş.",
+    "sector": "Perakende",
+    "market_cap": 2397439231.0,
+    "rank": 375,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EKOS",
+    "name": "Ekos Teknoloji ve Elektrik AS",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 2396800117.0,
+    "rank": 376,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "LIDFA",
+    "name": "LİDER FAKTORİNG A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 2392500079.0,
+    "rank": 377,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AGROT",
+    "name": "Agrotech Yuksek Teknoloji ve Yatirim AS",
+    "sector": "Yazılım & Teknoloji",
+    "market_cap": 2376000023.0,
+    "rank": 378,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KNFRT",
+    "name": "KONFRUT GIDA SANAYİ VE TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 2328479919.0,
+    "rank": 379,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ALCTL",
+    "name": "ALCATEL LUCENT TELETAŞ TELEKOMÜNİKASYON A.Ş.",
+    "sector": "Savunma & Elektronik",
+    "market_cap": 2310436306.0,
+    "rank": 380,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BKRGY",
+    "name": "Bakirci Gayrimenkul Yatirim Ortakligi AS",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 2291240045.0,
+    "rank": 381,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KONTR",
+    "name": "KONTROLMATİK TEKNOLOJİ ENERJİ VE MÜHENDİSLİK A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 2287999988.0,
+    "rank": 382,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KONKA",
+    "name": "KONYA KAĞIT SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 2284713122.0,
+    "rank": 383,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SURGY",
+    "name": "Sur Tatil Evleri Gayrimenkul Yatirim Ortakligi A.S.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 2266274955.0,
+    "rank": 384,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ARFYE",
+    "name": "ARF Bio Yenilenebilir Enerji Uretim AS",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 2265355478.0,
+    "rank": 385,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SMRVA",
+    "name": "Sumer Varlik Yonetim A.S.",
+    "sector": "Ticari Hizmetler",
+    "market_cap": 2261999989.0,
+    "rank": 386,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DYOBY",
+    "name": "DYO BOYA FABRİKALARI SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 2234999943.0,
+    "rank": 387,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TKNSA",
+    "name": "TEKNOSA İÇ VE DIŞ TİCARET A.Ş.",
+    "sector": "Perakende",
+    "market_cap": 2233109931.0,
+    "rank": 388,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EKSUN",
+    "name": "EKSUN GIDA TARIM SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 2174395769.0,
+    "rank": 389,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ADESE",
+    "name": "ADESE GAYRİMENKUL YATIRIM A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 2167200036.0,
+    "rank": 390,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MNDRS",
+    "name": "MENDERES TEKSTİL SANAYİ VE TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 2165654972.0,
+    "rank": 391,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MRGYO",
+    "name": "MARTI GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 2155714616.0,
+    "rank": 392,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ONCSM",
+    "name": "ONCOSEM ONKOLOJİK SİSTEMLER SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sağlık Teknolojisi",
+    "market_cap": 2148884998.0,
+    "rank": 393,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "UCAYM",
+    "name": "Ucay Muhendislik Enerji ve Iklimlendirme Teknolojileri",
+    "sector": "İnşaat & Sanayi Hizmet",
+    "market_cap": 2144250000.0,
+    "rank": 394,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ZERGY",
+    "name": "Zeray Gayrimenkul Yatirim Ortakligi AS",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 2128060000.0,
+    "rank": 395,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MACKO",
+    "name": "MACKOLİK İNTERNET HİZMETLERİ TİCARET A.Ş.",
+    "sector": "Ticari Hizmetler",
+    "market_cap": 2126000023.0,
+    "rank": 396,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "IHLAS",
+    "name": "İHLAS HOLDİNG A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 2099999964.0,
+    "rank": 397,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KUTPO",
+    "name": "KÜTAHYA PORSELEN SANAYİ A.Ş.",
+    "sector": "Otomotiv & Dayanıklı",
+    "market_cap": 2097627886.0,
+    "rank": 398,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PNLSN",
+    "name": "PANELSAN ÇATI CEPHE SİSTEMLERİ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 2062500000.0,
+    "rank": 399,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ELITE",
+    "name": "ELİTE NATUREL ORGANİK GIDA SANAYİ VE TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 2060640048.0,
+    "rank": 400,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "LINK",
+    "name": "LİNK BİLGİSAYAR SİSTEMLERİ YAZILIMI VE DONANIMI SANAYİ VE TİCARET A.Ş.",
+    "sector": "Yazılım & Teknoloji",
+    "market_cap": 2051036328.0,
+    "rank": 401,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SERNT",
+    "name": "Seranit Granit Seramik Sanayi ve Ticaret A.S.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 2044349921.0,
+    "rank": 402,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ESCOM",
+    "name": "ESCORT TEKNOLOJİ YATIRIM A.Ş.",
+    "sector": "Savunma & Elektronik",
+    "market_cap": 2029945510.0,
+    "rank": 403,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KTSKR",
+    "name": "KÜTAHYA ŞEKER FABRİKASI A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 2020319916.0,
+    "rank": 404,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MEDTR",
+    "name": "MEDİTERA TIBBİ MALZEME SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sağlık Teknolojisi",
+    "market_cap": 2009909927.0,
+    "rank": 405,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "CRDFA",
+    "name": "CREDITWEST FAKTORİNG A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 2007000017.0,
+    "rank": 406,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "NATEN",
+    "name": "NATUREL YENİLENEBİLİR ENERJİ TİCARET A.Ş.",
+    "sector": "İnşaat & Sanayi Hizmet",
+    "market_cap": 2004750055.0,
+    "rank": 407,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ERCB",
+    "name": "ERCİYAS ÇELİK BORU SANAYİ A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 1999705026.0,
+    "rank": 408,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BEGYO",
+    "name": "Bati Ege Gayrimenkul Yatirim Ortakligi A.S.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1988600047.0,
+    "rank": 409,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SANFM",
+    "name": "SANİFOAM ENDÜSTRİ VE TÜKETİM ÜRÜNLERİ SANAYİ TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 1980000079.0,
+    "rank": 410,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AZTEK",
+    "name": "AZTEK TEKNOLOJİ ÜRÜNLERİ TİCARET A.Ş.",
+    "sector": "Dağıtım & Ticaret",
+    "market_cap": 1980000019.0,
+    "rank": 411,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TRHOL",
+    "name": "Tera Financial Investments Holding A.S.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1969500046.0,
+    "rank": 412,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BVSAN",
+    "name": "BÜLBÜLOĞLU VİNÇ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 1957079892.0,
+    "rank": 413,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "VBTYZ",
+    "name": "VBT YAZILIM A.Ş.",
+    "sector": "Yazılım & Teknoloji",
+    "market_cap": 1938689964.0,
+    "rank": 414,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DAGI",
+    "name": "DAGİ GİYİM SANAYİ VE TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 1936000061.0,
+    "rank": 415,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GENTS",
+    "name": "GENTAŞ DEKORATİF YÜZEYLER SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 1932951610.0,
+    "rank": 416,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DARDL",
+    "name": "DARDANEL ÖNENTAŞ GIDA SANAYİ A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 1922405701.0,
+    "rank": 417,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "HURGZ",
+    "name": "HÜRRİYET GAZETECİLİK VE MATBAACILIK A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 1918080006.0,
+    "rank": 418,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "REEDR",
+    "name": "Reeder Teknoloji Sanayi ve Ticaret A.S.",
+    "sector": "Yazılım & Teknoloji",
+    "market_cap": 1909499991.0,
+    "rank": 419,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KAPLM",
+    "name": "KAPLAMİN AMBALAJ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 1885000000.0,
+    "rank": 420,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SEGYO",
+    "name": "ŞEKER GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1868917692.0,
+    "rank": 421,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DGNMO",
+    "name": "DOĞANLAR MOBİLYA GRUBU İMALAT SANAYİ VE TİCARET A.Ş.",
+    "sector": "Otomotiv & Dayanıklı",
+    "market_cap": 1851313203.0,
+    "rank": 422,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "NUGYO",
+    "name": "NUROL GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1842128708.0,
+    "rank": 423,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MSGYO",
+    "name": "MİSTRAL GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1835698623.0,
+    "rank": 424,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BAGFS",
+    "name": "BAGFAŞ BANDIRMA GÜBRE FABRİKALARI A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 1833299990.0,
+    "rank": 425,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ISSEN",
+    "name": "İŞBİR SENTETİK DOKUMA SANAYİ A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 1812179365.0,
+    "rank": 426,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "FRIGO",
+    "name": "FRİGO-PAK GIDA MADDELERİ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 1801999903.0,
+    "rank": 427,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "YAPRK",
+    "name": "YAPRAK SÜT VE BESİ ÇİFTLİKLERİ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 1798146136.0,
+    "rank": 428,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ONRYT",
+    "name": "Onur Yuksek Teknoloji AS",
+    "sector": "Savunma & Elektronik",
+    "market_cap": 1786885286.0,
+    "rank": 429,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KRPLS",
+    "name": "KOROPLAST TEMİZLİK AMBALAJ ÜRÜNLERİ SANAYİ VE DIŞ TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 1786157983.0,
+    "rank": 430,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EGEPO",
+    "name": "NASMED ÖZEL SAĞLIK HİZMETLERİ TİCARET A.Ş.",
+    "sector": "Sağlık",
+    "market_cap": 1779999971.0,
+    "rank": 431,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "OSMEN",
+    "name": "OSMANLI YATIRIM MENKUL DEĞERLER A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1758181075.0,
+    "rank": 432,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ARTMS",
+    "name": "Artemis Hali A. S.",
+    "sector": "Perakende",
+    "market_cap": 1757000027.0,
+    "rank": 433,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "LKMNH",
+    "name": "LOKMAN HEKİM ENGÜRÜSAĞ SAĞLIK TURİZM EĞİTİM HİZMETLERİ VE İNŞAAT TAAHHÜT A.Ş.",
+    "sector": "Sağlık",
+    "market_cap": 1753608790.0,
+    "rank": 434,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "IZFAS",
+    "name": "İZMİR FIRÇA SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 1736437534.0,
+    "rank": 435,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BRLSM",
+    "name": "BİRLEŞİM MÜHENDİSLİK ISITMA SOĞUTMA HAVALANDIRMA SANAYİ VE TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 1724799957.0,
+    "rank": 436,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BAKAB",
+    "name": "BAK AMBALAJ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 1710345546.0,
+    "rank": 437,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DNISI",
+    "name": "DİNAMİK ISI MAKİNA YALITIM MALZEMELERİ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 1705599585.0,
+    "rank": 438,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MARBL",
+    "name": "Tureks Turunc Madencilik Ic ve Dis Ticaret A.S.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 1705356054.0,
+    "rank": 439,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PINSU",
+    "name": "PINAR SU VE İÇECEK SANAYİ VE TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 1702885752.0,
+    "rank": 440,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PKART",
+    "name": "PLASTİKKART AKILLI KART İLETİŞİM SİSTEMLERİ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Ticari Hizmetler",
+    "market_cap": 1679999971.0,
+    "rank": 441,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ERBOS",
+    "name": "ERBOSAN ERCİYAS BORU SANAYİİ VE TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 1666999969.0,
+    "rank": 442,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MERCN",
+    "name": "MERCAN KİMYA SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 1656227154.0,
+    "rank": 443,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AVGYO",
+    "name": "AVRASYA GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1608155961.0,
+    "rank": 444,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TGSAS",
+    "name": "TGS DIŞ TİCARET A.Ş.",
+    "sector": "Dağıtım & Ticaret",
+    "market_cap": 1607460020.0,
+    "rank": 445,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KUVVA",
+    "name": "KUVVA GIDA TİCARET VE SANAYİ YATIRIMLARI A.Ş.",
+    "sector": "Otomotiv & Dayanıklı",
+    "market_cap": 1573829801.0,
+    "rank": 446,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "A1CAP",
+    "name": "A1 Capital Yatitim Menkul Degerler A.S.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1565999955.0,
+    "rank": 447,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "CMBTN",
+    "name": "ÇİMBETON HAZIRBETON VE PREFABRİK YAPI ELEMANLARI SANAYİ VE TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 1547864983.0,
+    "rank": 448,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "INFO",
+    "name": "İNFO YATIRIM MENKUL DEĞERLER A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1498124103.0,
+    "rank": 449,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "IHAAS",
+    "name": "İHLAS HABER AJANSI A.Ş.",
+    "sector": "Ticari Hizmetler",
+    "market_cap": 1491449938.0,
+    "rank": 450,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "VERTU",
+    "name": "VERUSATURK GİRİŞİM SERMAYESİ YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1489664304.0,
+    "rank": 451,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "ULUFA",
+    "name": "ULUSAL FAKTORİNG A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1479600005.0,
+    "rank": 452,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ATEKS",
+    "name": "AKIN TEKSTİL A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 1477980083.0,
+    "rank": 453,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PRKME",
+    "name": "PARK ELEKTRİK ÜRETİM MADENCİLİK SANAYİ VE TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 1473785704.0,
+    "rank": 454,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BRKVY",
+    "name": "BİRİKİM VARLIK YÖNETİM A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1456000000.0,
+    "rank": 455,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "CEMAS",
+    "name": "ÇEMAŞ DÖKÜM SANAYİ A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 1455439595.0,
+    "rank": 456,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AGYO",
+    "name": "ATAKULE GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1440469725.0,
+    "rank": 457,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BURVA",
+    "name": "BURÇELİK VANA SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 1432796037.0,
+    "rank": 458,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "LXGYO",
+    "name": "Luxera Gayrimenkul Yatirim Ortakligi A.S.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1415700000.0,
+    "rank": 459,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "UNLU",
+    "name": "ÜNLÜ YATIRIM HOLDİNG A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1400628645.0,
+    "rank": 460,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EDATA",
+    "name": "E-DATA TEKNOLOJİ PAZARLAMA A.Ş.",
+    "sector": "Ticari Hizmetler",
+    "market_cap": 1400624296.0,
+    "rank": 461,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MARTI",
+    "name": "MARTI OTEL İŞLETMELERİ A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 1391931873.0,
+    "rank": 462,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "RNPOL",
+    "name": "RAİNBOW POLİKARBONAT SANAYİ TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 1385999966.0,
+    "rank": 463,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GZNMI",
+    "name": "GEZİNOMİ SEYAHAT TURİZM TİCARET A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 1378000050.0,
+    "rank": 464,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "HKTM",
+    "name": "HİDROPAR HAREKET KONTROL TEKNOLOJİLERİ MERKEZİ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 1371300044.0,
+    "rank": 465,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BLCYT",
+    "name": "BİLİCİ YATIRIM SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 1361369021.0,
+    "rank": 466,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DMSAS",
+    "name": "DEMİSAŞ DÖKÜM EMAYE MAMÜLLERİ SANAYİİ A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 1350000000.0,
+    "rank": 467,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "RALYH",
+    "name": "RAL YATIRIM HOLDİNG A.Ş.",
+    "sector": "İnşaat & Sanayi Hizmet",
+    "market_cap": 1346812682.0,
+    "rank": 468,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BIGTK",
+    "name": "Big Medya Teknoloji A.S.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 1339620684.0,
+    "rank": 469,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "OZGYO",
+    "name": "ÖZDERİCİ GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1337874986.0,
+    "rank": 470,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EDIP",
+    "name": "EDİP GAYRİMENKUL YATIRIM SANAYİ VE TİCARET A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1337699995.0,
+    "rank": 471,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GSDDE",
+    "name": "GSD DENİZCİLİK GAYRİMENKUL İNŞAAT SANAYİ VE TİCARET A.Ş.",
+    "sector": "Ulaştırma & Havacılık",
+    "market_cap": 1327500057.0,
+    "rank": 472,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BULGS",
+    "name": "Bulls Girisim Sermayesi Yatirim Ortakligi Anonim Sirketi",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1318560020.0,
+    "rank": 473,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DOGUB",
+    "name": "DOĞUSAN BORU SANAYİİ VE TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 1309620071.0,
+    "rank": 474,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MAKIM",
+    "name": "MAKİM MAKİNA TEKNOLOJİLERİ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Savunma & Elektronik",
+    "market_cap": 1308160034.0,
+    "rank": 475,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "INTEK",
+    "name": "Innosa Teknoloji Anonim Sirketi",
+    "sector": "Kimya & Proses",
+    "market_cap": 1306400024.0,
+    "rank": 476,
+    "submarket": "PMTP",
+    "submarket_tr": "PÖİP",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SKYMD",
+    "name": "Seker Yatirim Menkul Degerler A.S.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1300450053.0,
+    "rank": 477,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BURCE",
+    "name": "BURÇELİK BURSA ÇELİK DÖKÜM SANAYİİ A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 1288871983.0,
+    "rank": 478,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ETILR",
+    "name": "ETİLER GIDA VE TİCARİ YATIRIMLAR SANAYİ VE TİCARET A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 1278976441.0,
+    "rank": 479,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "LUKSK",
+    "name": "LÜKS KADİFE TİCARET VE SANAYİİ A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 1254959991.0,
+    "rank": 480,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ANGEN",
+    "name": "ANATOLİA TANI VE BİYOTEKNOLOJİ ÜRÜNLERİ ARAŞTIRMA GELİŞTİRME SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sağlık Teknolojisi",
+    "market_cap": 1253999958.0,
+    "rank": 481,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GOLDA",
+    "name": "Golda Gida Sanayi ve Ticaret A.S.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 1252500057.0,
+    "rank": 482,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PAMEL",
+    "name": "PAMEL YENİLENEBİLİR ELEKTRİK ÜRETİM A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 1246922657.0,
+    "rank": 483,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MANAS",
+    "name": "MANAS ENERJİ YÖNETİMİ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 1208354431.0,
+    "rank": 484,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EYGYO",
+    "name": "EYG GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1197000027.0,
+    "rank": 485,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "IMASM",
+    "name": "İMAŞ MAKİNA SANAYİ A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 1193249965.0,
+    "rank": 486,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BEYAZ",
+    "name": "BEYAZ FİLO OTO KİRALAMA A.Ş.",
+    "sector": "Perakende",
+    "market_cap": 1188275099.0,
+    "rank": 487,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EGSER",
+    "name": "EGE SERAMİK SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 1187999983.0,
+    "rank": 488,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KLMSN",
+    "name": "KLİMASAN KLİMA SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 1186415918.0,
+    "rank": 489,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BNTAS",
+    "name": "BANTAŞ BANDIRMA AMBALAJ SANAYİ TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 1182768718.0,
+    "rank": 490,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DCTTR",
+    "name": "DCT Trading Dis Ticaret Anonim Sirketi",
+    "sector": "Dağıtım & Ticaret",
+    "market_cap": 1181569978.0,
+    "rank": 491,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "HDFGS",
+    "name": "HEDEF GİRİŞİM SERMAYESİ YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1175199957.0,
+    "rank": 492,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BYDNR",
+    "name": "Baydoner Restoranlari A.S.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 1154159981.0,
+    "rank": 493,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MTRKS",
+    "name": "MATRİKS FİNANSAL TEKNOLOJİLER A.Ş.",
+    "sector": "Yazılım & Teknoloji",
+    "market_cap": 1142023437.0,
+    "rank": 494,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SOHOE",
+    "name": "Soho Giyim ve Enerji A.S.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 1131945692.0,
+    "rank": 495,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "IHLGM",
+    "name": "İHLAS GAYRİMENKUL PROJE GELİŞTİRME VE TİCARET A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 1120000005.0,
+    "rank": 496,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ISBIR",
+    "name": "İŞBİR HOLDİNG A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 1118387565.0,
+    "rank": 497,
+    "submarket": "PMTP",
+    "submarket_tr": "PÖİP",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ENSRI",
+    "name": "ENSARİ DERİ GIDA SANAYİ VE TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 1101031418.0,
+    "rank": 498,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BARMA",
+    "name": "BAREM AMBALAJ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 1094625020.0,
+    "rank": 499,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "VANGD",
+    "name": "VANET GIDA SANAYİ İÇ VE DIŞ TİCARET A.Ş.",
+    "sector": "Dağıtım & Ticaret",
+    "market_cap": 1089999962.0,
+    "rank": 500,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SNICA",
+    "name": "SANİCA ISI SANAYİ A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 1073999977.0,
+    "rank": 501,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PAPIL",
+    "name": "PAPİLON SAVUNMA TEKNOLOJİ VE TİCARET A.Ş.",
+    "sector": "Savunma & Elektronik",
+    "market_cap": 1061600428.0,
+    "rank": 502,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BIGCH",
+    "name": "BÜYÜK ŞEFLER GIDA TURİZM TEKSTİL DANIŞMANLIK ORGANİZASYON EĞİTİM SANAYİ VE TİCARET A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 1053950015.0,
+    "rank": 503,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MAKTK",
+    "name": "MAKİNA TAKIM ENDÜSTRİSİ A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 1050000000.0,
+    "rank": 504,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DITAS",
+    "name": "DİTAŞ DOĞAN YEDEK PARÇA İMALAT VE TEKNİK A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 1031900029.0,
+    "rank": 505,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EPLAS",
+    "name": "EGEPLAST EGE PLASTİK TİCARET VE SANAYİ A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 1029322201.0,
+    "rank": 506,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BIZIM",
+    "name": "BİZİM TOPTAN SATIŞ MAĞAZALARI A.Ş.",
+    "sector": "Perakende",
+    "market_cap": 1028484110.0,
+    "rank": 507,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "RUZYE",
+    "name": "Ruzy Madencilik Ve Enerji Yatirimlari Sanayi Ve Ticaret A.S.",
+    "sector": "Kimya & Proses",
+    "market_cap": 1009250021.0,
+    "rank": 508,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MEKAG",
+    "name": "Meka Global Makine Imalat Sanayi Ve Ticaret A.S.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 1008000000.0,
+    "rank": 509,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KRSTL",
+    "name": "KRİSTAL KOLA VE MEŞRUBAT SANAYİ TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 998399963.0,
+    "rank": 510,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "LRSHO",
+    "name": "Loras Holding Anonim Sirketi",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 993661532.0,
+    "rank": 511,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ARENA",
+    "name": "ARENA BİLGİSAYAR SANAYİ VE TİCARET A.Ş.",
+    "sector": "Dağıtım & Ticaret",
+    "market_cap": 986999989.0,
+    "rank": 512,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DOFER",
+    "name": "Dofer Yapi Maizemeleri Sanayi ve Ticaret A.S.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 980642509.0,
+    "rank": 513,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TEKTU",
+    "name": "TEK-ART İNŞAAT TİCARET TURİZM SANAYİ VE YATIRIMLAR A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 975000000.0,
+    "rank": 514,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DERIM",
+    "name": "DERİMOD KONFEKSİYON AYAKKABI DERİ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 974160049.0,
+    "rank": 515,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DGATE",
+    "name": "DATAGATE BİLGİSAYAR MALZEMELERİ TİCARET A.Ş.",
+    "sector": "Dağıtım & Ticaret",
+    "market_cap": 969863729.0,
+    "rank": 516,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GATEG",
+    "name": "Gate Group Teknoloji Medya Ve Siber Guvenlik Hizmetleri A.S.",
+    "sector": "Ticari Hizmetler",
+    "market_cap": 966332990.0,
+    "rank": 517,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MEPET",
+    "name": "MEPET METRO PETROL VE TESİSLERİ SANAYİ TİCARET A.Ş.",
+    "sector": "Perakende",
+    "market_cap": 955806668.0,
+    "rank": 518,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BORLS",
+    "name": "Borlease Otomotiv AS",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 938000023.0,
+    "rank": 519,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "USAK",
+    "name": "UŞAK SERAMİK SANAYİ A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 930999988.0,
+    "rank": 520,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "CUSAN",
+    "name": "ÇUHADAROĞLU METAL SANAYİ VE PAZARLAMA A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 930525030.0,
+    "rank": 521,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DERHL",
+    "name": "DERLÜKS YATIRIM HOLDİNG A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 929828330.0,
+    "rank": 522,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "CONSE",
+    "name": "CONSUS ENERJİ İŞLETMECİLİĞİ VE HİZMETLERİ A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 925200037.0,
+    "rank": 523,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TMPOL",
+    "name": "TEMAPOL POLİMER PLASTİK VE İNŞAAT SANAYİ TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 922083806.0,
+    "rank": 524,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PENGD",
+    "name": "PENGUEN GIDA SANAYİ A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 916999960.0,
+    "rank": 525,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "RTALB",
+    "name": "RTA LABORATUVARLARI BİYOLOJİK ÜRÜNLER İLAÇ VE MAKİNE SANAYİ TİCARET A.Ş.",
+    "sector": "Sağlık Teknolojisi",
+    "market_cap": 904999971.0,
+    "rank": 526,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TLMAN",
+    "name": "TRABZON LİMAN İŞLETMECİLİĞİ A.Ş.",
+    "sector": "Ulaştırma & Havacılık",
+    "market_cap": 903000000.0,
+    "rank": 527,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "USHOL",
+    "name": "US Yatirim Holding A.S.",
+    "sector": "Dağıtım & Ticaret",
+    "market_cap": 900051213.0,
+    "rank": 528,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ACSEL",
+    "name": "ACISELSAN ACIPAYAM SELÜLOZ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 899975115.0,
+    "rank": 529,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KFEIN",
+    "name": "KAFEİN YAZILIM HİZMETLERİ TİCARET A.Ş.",
+    "sector": "Yazılım & Teknoloji",
+    "market_cap": 896649992.0,
+    "rank": 530,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "RUBNS",
+    "name": "RUBENİS TEKSTİL SANAYİ TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 882601505.0,
+    "rank": 531,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "FORMT",
+    "name": "FORMET METAL VE CAM SANAYİ A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 878258858.0,
+    "rank": 532,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BRKO",
+    "name": "BİRKO BİRLEŞİK KOYUNLULULAR MENSUCAT TİCARET VE SANAYİ A.Ş.",
+    "sector": "Otomotiv & Dayanıklı",
+    "market_cap": 875000000.0,
+    "rank": 533,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SUMAS",
+    "name": "SUMAŞ SUNİ TAHTA VE MOBİLYA SANAYİ A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 873984636.0,
+    "rank": 534,
+    "submarket": "PMTP",
+    "submarket_tr": "PÖİP",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "FLAP",
+    "name": "FLAP KONGRE TOPLANTI HİZMETLERİ OTOMOTİV VE TURİZM A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 872000027.0,
+    "rank": 535,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SELVA",
+    "name": "SELVA GIDA SANAYİ A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 863459992.0,
+    "rank": 536,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ISYAT",
+    "name": "İŞ YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Holding & Çeşitli",
+    "market_cap": 847962720.0,
+    "rank": 537,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "DURKN",
+    "name": "Durukan Sekerleme Sanayi ve Ticaret AS",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 841374987.0,
+    "rank": 538,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "OZRDN",
+    "name": "ÖZERDEN PLASTİK SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 828345034.0,
+    "rank": 539,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "YKSLN",
+    "name": "YÜKSELEN ÇELİK A.Ş.",
+    "sector": "Dağıtım & Ticaret",
+    "market_cap": 779999971.0,
+    "rank": 540,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GEDZA",
+    "name": "GEDİZ AMBALAJ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 769823971.0,
+    "rank": 541,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EMNIS",
+    "name": "EMİNİŞ AMBALAJ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 762599977.0,
+    "rank": 542,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "OBASE",
+    "name": "OBASE BİLGİSAYAR VE DANIŞMANLIK HİZMETLERİ TİCARET A.Ş.",
+    "sector": "Yazılım & Teknoloji",
+    "market_cap": 741195042.0,
+    "rank": 543,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AKSUE",
+    "name": "AKSU ENERJİ VE TİCARET A.Ş.",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 737220005.0,
+    "rank": 544,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "YYAPI",
+    "name": "YEŞİL YAPI ENDÜSTRİSİ A.Ş.",
+    "sector": "İnşaat & Sanayi Hizmet",
+    "market_cap": 733139147.0,
+    "rank": 545,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EUHOL",
+    "name": "EURO YATIRIM HOLDİNG A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 730499983.0,
+    "rank": 546,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AVHOL",
+    "name": "AVRUPA YATIRIM HOLDİNG A.Ş.",
+    "sector": "Sağlık",
+    "market_cap": 729354997.0,
+    "rank": 547,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "A1YEN",
+    "name": "A1 Yenilenebilir Enerji Uretim AS",
+    "sector": "Elektrik & Altyapı",
+    "market_cap": 720000029.0,
+    "rank": 548,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DENGE",
+    "name": "DENGE YATIRIM HOLDİNG A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 701999974.0,
+    "rank": 549,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EMKEL",
+    "name": "EMEK ELEKTRİK ENDÜSTRİSİ A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 701999974.0,
+    "rank": 550,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "FADE",
+    "name": "FADE GIDA YATIRIM SANAYİ TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 696328488.0,
+    "rank": 551,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ZEDUR",
+    "name": "ZEDUR ENERJİ ELEKTRİK ÜRETİM A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 690262508.0,
+    "rank": 552,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SODSN",
+    "name": "SODAŞ SODYUM SANAYİİ A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 688799973.0,
+    "rank": 553,
+    "submarket": "PMTP",
+    "submarket_tr": "PÖİP",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "OSTIM",
+    "name": "OSTİM ENDÜSTRİYEL YATIRIMLAR VE İŞLETME A.Ş.",
+    "sector": "Holding & Çeşitli",
+    "market_cap": 684990011.0,
+    "rank": 554,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BMSCH",
+    "name": "BMS ÇELİK HASIR SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 683479166.0,
+    "rank": 555,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "NIBAS",
+    "name": "NİĞBAŞ NİĞDE BETON SANAYİ VE TİCARET A.Ş.",
+    "sector": "İnşaat & Sanayi Hizmet",
+    "market_cap": 680399969.0,
+    "rank": 556,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MERKO",
+    "name": "MERKO GIDA SANAYİ VE TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 680000010.0,
+    "rank": 557,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ALVES",
+    "name": "Alves Kablo Sanayi ve Ticaret A. S.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 671999979.0,
+    "rank": 558,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GLBMD",
+    "name": "GLOBAL MENKUL DEĞERLER A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 665519984.0,
+    "rank": 559,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PRDGS",
+    "name": "PARDUS GİRİŞİM SERMAYESİ YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 662480022.0,
+    "rank": 560,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "CEOEM",
+    "name": "CEO EVENT MEDYA A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 659559990.0,
+    "rank": 561,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BAYRK",
+    "name": "BAYRAK EBT TABAN SANAYİ VE TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 624999962.0,
+    "rank": 562,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "VRGYO",
+    "name": "Vera Konsept Gayrimenkul Yatirim Ortakligi A.S.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 623199992.0,
+    "rank": 563,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TRILC",
+    "name": "TURK İLAÇ VE SERUM SANAYİ A.Ş.",
+    "sector": "Sağlık Teknolojisi",
+    "market_cap": 622200025.0,
+    "rank": 564,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "IHGZT",
+    "name": "İHLAS GAZETECİLİK A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 615999985.0,
+    "rank": 565,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BALAT",
+    "name": "BALATACILAR BALATACILIK SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 606489876.0,
+    "rank": 566,
+    "submarket": "PMTP",
+    "submarket_tr": "PÖİP",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GLRYH",
+    "name": "GÜLER YATIRIM HOLDİNG A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 594000006.0,
+    "rank": 567,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "IHEVA",
+    "name": "İHLAS EV ALETLERİ İMALAT SANAYİ VE TİCARET A.Ş.",
+    "sector": "Otomotiv & Dayanıklı",
+    "market_cap": 581830030.0,
+    "rank": 568,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "HUBVC",
+    "name": "HUB GİRİŞİM SERMAYESİ YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 565599995.0,
+    "rank": 569,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "OTTO",
+    "name": "OTTO HOLDİNG A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 561206373.0,
+    "rank": 570,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SMART",
+    "name": "SMARTİKS YAZILIM A.Ş.",
+    "sector": "Yazılım & Teknoloji",
+    "market_cap": 560461366.0,
+    "rank": 571,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "OYLUM",
+    "name": "OYLUM SINAİ YATIRIMLAR A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 548249984.0,
+    "rank": 572,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EUKYO",
+    "name": "EURO KAPİTAL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 546000023.0,
+    "rank": 573,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "KRTEK",
+    "name": "KARSU TEKSTİL SANAYİİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 535380279.0,
+    "rank": 574,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "OYAYO",
+    "name": "OYAK YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 533199997.0,
+    "rank": 575,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SKTAS",
+    "name": "SÖKTAŞ TEKSTİL SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 529999971.0,
+    "rank": 576,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DUNYH",
+    "name": "Dunya Holding Anonim Sirketi",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 527475813.0,
+    "rank": 577,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ERSU",
+    "name": "ERSU MEYVE VE GIDA SANAYİ A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 512639992.0,
+    "rank": 578,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SEKFK",
+    "name": "ŞEKER FİNANSAL KİRALAMA A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 483549995.0,
+    "rank": 579,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ARZUM",
+    "name": "ARZUM ELEKTRİKLİ EV ALETLERİ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Dağıtım & Ticaret",
+    "market_cap": 474000013.0,
+    "rank": 580,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ATSYH",
+    "name": "ATLANTİS YATIRIM HOLDİNG A.Ş.",
+    "sector": "Holding & Çeşitli",
+    "market_cap": 472000000.0,
+    "rank": 581,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ETYAT",
+    "name": "EURO TREND YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 467399998.0,
+    "rank": 582,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SEYKM",
+    "name": "SEYİTLER KİMYA SANAYİ A.Ş.",
+    "sector": "Sağlık Teknolojisi",
+    "market_cap": 461999989.0,
+    "rank": 583,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BRKSN",
+    "name": "BERKOSAN YALITIM VE TECRİT MADDELERİ ÜRETİM VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 460512000.0,
+    "rank": 584,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SANEL",
+    "name": "SAN-EL MÜHENDİSLİK ELEKTRİK TAAHHÜT SANAYİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 452732243.0,
+    "rank": 585,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "COSMO",
+    "name": "COSMOS YATIRIM HOLDİNG A.Ş.",
+    "sector": "Dağıtım & Ticaret",
+    "market_cap": 449639981.0,
+    "rank": 586,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SILVR",
+    "name": "SİLVERLİNE ENDÜSTRİ VE TİCARET A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 447999990.0,
+    "rank": 587,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "YAYLA",
+    "name": "YAYLA ENERJİ ÜRETİM TURİZM VE İNŞAAT TİCARET A.Ş.",
+    "sector": "İnşaat & Sanayi Hizmet",
+    "market_cap": 441892483.0,
+    "rank": 588,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DESPC",
+    "name": "DESPEC BİLGİSAYAR PAZARLAMA VE TİCARET A.Ş.",
+    "sector": "Dağıtım & Ticaret",
+    "market_cap": 441829979.0,
+    "rank": 589,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "VKING",
+    "name": "VİKİNG KAĞIT VE SELÜLOZ A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 437219994.0,
+    "rank": 590,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PSDTC",
+    "name": "PERGAMON STATUS DIŞ TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 430650011.0,
+    "rank": 591,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MZHLD",
+    "name": "MAZHAR ZORLU HOLDİNG A.Ş.",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 426636870.0,
+    "rank": 592,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AVOD",
+    "name": "A.V.O.D. KURUTULMUŞ GIDA VE TARIM ÜRÜNLERİ SANAYİ TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 413099992.0,
+    "rank": 593,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "BRMEN",
+    "name": "BİRLİK MENSUCAT TİCARET VE SANAYİ İŞLETMESİ A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 406998399.0,
+    "rank": 594,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "VKFYO",
+    "name": "VAKIF MENKUL KIYMET YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 406800013.0,
+    "rank": 595,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "YESIL",
+    "name": "YEŞİL YATIRIM HOLDİNG A.Ş.",
+    "sector": "Holding & Çeşitli",
+    "market_cap": 406349997.0,
+    "rank": 596,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SKYLP",
+    "name": "Skyalp Finansal Teknolojiler ve Danismanlik A.S",
+    "sector": "Ticari Hizmetler",
+    "market_cap": 400139990.0,
+    "rank": 597,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "SEKUR",
+    "name": "SEKURO PLASTİK AMBALAJ SANAYİ A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 395923309.0,
+    "rank": 598,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "YONGA",
+    "name": "YONGA MOBİLYA SANAYİ VE TİCARET A.Ş.",
+    "sector": "Otomotiv & Dayanıklı",
+    "market_cap": 393791991.0,
+    "rank": 599,
+    "submarket": "PMTP",
+    "submarket_tr": "PÖİP",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ICUGS",
+    "name": "ICU Girisim Sermayesi Yatirim Ortakligi A.S.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 392674998.0,
+    "rank": 600,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ORCAY",
+    "name": "ORÇAY ORTAKÖY ÇAY SANAYİ VE TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 388800001.0,
+    "rank": 601,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "IZINV",
+    "name": "İZ YATIRIM HOLDİNG A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 380720767.0,
+    "rank": 602,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AKYHO",
+    "name": "AKDENİZ YATIRIM HOLDİNG A.Ş.",
+    "sector": "Ticari Hizmetler",
+    "market_cap": 369803106.0,
+    "rank": 603,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TUCLK",
+    "name": "TUĞÇELİK ALÜMİNYUM VE METAL MAMÜLLERİ SANAYİ VE TİCARET A.Ş.",
+    "sector": "Metal & Madencilik",
+    "market_cap": 367199993.0,
+    "rank": 604,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "HATEK",
+    "name": "HATEKS HATAY TEKSTİL İŞLETMELERİ A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 357210005.0,
+    "rank": 605,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "PRZMA",
+    "name": "PRİZMA PRES MATBAACILIK YAYINCILIK SANAYİ VE TİCARET A.Ş.",
+    "sector": "Ticari Hizmetler",
+    "market_cap": 354833110.0,
+    "rank": 606,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "IHYAY",
+    "name": "İHLAS YAYIN HOLDİNG A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 350999987.0,
+    "rank": 607,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "AVTUR",
+    "name": "AVRASYA PETROL VE TURİSTİK TESİSLER YATIRIMLAR A.Ş.",
+    "sector": "Holding & Çeşitli",
+    "market_cap": 346050000.0,
+    "rank": 608,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "SAMAT",
+    "name": "SARAY MATBAACILIK KAĞITÇILIK KIRTASİYECİLİK TİCARET VE SANAYİ A.Ş.",
+    "sector": "Ticari Hizmetler",
+    "market_cap": 343943998.0,
+    "rank": 609,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EKIZ",
+    "name": "EKİZ KİMYA SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 322542490.0,
+    "rank": 610,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "TDGYO",
+    "name": "TREND GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 311879999.0,
+    "rank": 611,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "RODRG",
+    "name": "RODRİGO TEKSTİL SANAYİ VE TİCARET A.Ş.",
+    "sector": "Gıda & Tüketim",
+    "market_cap": 302104397.0,
+    "rank": 612,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ATAGY",
+    "name": "ATA GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 286899998.0,
+    "rank": 613,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "IDGYO",
+    "name": "İDEALİST GAYRİMENKUL YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 286500013.0,
+    "rank": 614,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ULAS",
+    "name": "ULAŞLAR TURİZM YATIRIMLARI VE DAYANIKLI TÜKETİM MALLARI TİCARET PAZARLAMA A.Ş.",
+    "sector": "Turizm & Hizmet",
+    "market_cap": 248745324.0,
+    "rank": 615,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MTRYO",
+    "name": "METRO YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Holding & Çeşitli",
+    "market_cap": 241500000.0,
+    "rank": 616,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GRNYO",
+    "name": "GARANTİ YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 239250004.0,
+    "rank": 617,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ATLAS",
+    "name": "ATLAS MENKUL KIYMETLER YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Holding & Çeşitli",
+    "market_cap": 230999994.0,
+    "rank": 618,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MEGAP",
+    "name": "MEGA POLİETİLEN KÖPÜK SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 225499998.0,
+    "rank": 619,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "CASA",
+    "name": "CASA EMTİA PETROL KİMYEVİ VE TÜREVLERİ SANAYİ TİCARET A.Ş.",
+    "sector": "Dağıtım & Ticaret",
+    "market_cap": 180614007.0,
+    "rank": 620,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "EUYO",
+    "name": "EURO MENKUL KIYMET YATIRIM ORTAKLIĞI A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 174600005.0,
+    "rank": 621,
+    "submarket": "SUBMARKET",
+    "submarket_tr": "Alt Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "DIRIT",
+    "name": "DİRİTEKS DİRİLİŞ TEKSTİL SANAYİ VE TİCARET A.Ş.",
+    "sector": "Kimya & Proses",
+    "market_cap": 165287999.0,
+    "rank": 622,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "MMCAS",
+    "name": "MMC SANAYİ VE TİCARİ YATIRIMLAR A.Ş.",
+    "sector": "Ulaştırma & Havacılık",
+    "market_cap": 147239141.0,
+    "rank": 623,
+    "submarket": "WL",
+    "submarket_tr": "Yakın İzleme (YİP)",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "Z30KE",
+    "name": "ZİRAAT PORTFÖY KATILIM 30 EŞİT AĞIRLIKLI ENDEKSİ HİSSE SENEDİ YOĞUN BORSA YATIRIM FONU",
+    "sector": "BYF & Emtia",
+    "market_cap": 0,
+    "rank": 624,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "ZSR25",
+    "name": "ZİRAAT PORTFÖY BIST SÜRDÜRÜLEBİLİRLİK 25 ENDEKSİ HİSSE SENEDİ YOĞUN BORSA YATIRIM FONU",
+    "sector": "BYF & Emtia",
+    "market_cap": 0,
+    "rank": 625,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "ENPRA",
+    "name": "Enpara Bank A.S.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 0,
+    "rank": 626,
+    "submarket": "PMTP",
+    "submarket_tr": "PÖİP",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ALTIN",
+    "name": "DARPHANE ALTIN SERTİFİKASI",
+    "sector": "BYF & Emtia",
+    "market_cap": 0,
+    "rank": 627,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ZPT10",
+    "name": "ZİRAAT PORTFÖY YILDIZ PAZAR TEKNOLOJİ VE İLETİŞİM 10 ENDEKSİ HİSSE SENEDİ YOĞUN BORSA YATIRIM FONU",
+    "sector": "BYF & Emtia",
+    "market_cap": 0,
+    "rank": 628,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "EKIM",
+    "name": "EKİM TURİZM TİCARET VE SANAYİ A.Ş.",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 0,
+    "rank": 629,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "Z30KP",
+    "name": "ZİRAAT PORTFÖY KATILIM 30 ENDEKSİ HİSSE SENEDİ YOĞUN BORSA YATIRIM FONU",
+    "sector": "BYF & Emtia",
+    "market_cap": 0,
+    "rank": 630,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "ORZAX",
+    "name": "Orzaks Ilac ve Kimya Sanayi Ticaret A.S.",
+    "sector": "Sağlık Teknolojisi",
+    "market_cap": 0,
+    "rank": 631,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "GMSTR",
+    "name": "QNB FİNANS PORTFÖY GÜMÜŞ BYF",
+    "sector": "BYF & Emtia",
+    "market_cap": 0,
+    "rank": 632,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "ZPBDL",
+    "name": "ZİRAAT PORTFÖY BIST BANKA DIŞI LİKİT 10 ENDEKSİ HSY BYF",
+    "sector": "BYF & Emtia",
+    "market_cap": 0,
+    "rank": 633,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "AAGYO",
+    "name": "Agaoglu Avrasya Gayrimenkul Yatirim Ortakligi AS",
+    "sector": "Finans & Bankacılık",
+    "market_cap": 0,
+    "rank": 634,
+    "submarket": "STARS",
+    "submarket_tr": "Yıldız Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "APX30",
+    "name": "AK Portfoy BIST 30 Endeksi Hisse Senedi Fonu (Hisse Senedi Yo)",
+    "sector": "BYF & Emtia",
+    "market_cap": 0,
+    "rank": 635,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "ZRE20",
+    "name": "ZİRAAT PORTFÖY RİSK EŞİT BANKA DIŞI 20 ENDEKSİ HSY BYF",
+    "sector": "BYF & Emtia",
+    "market_cap": 0,
+    "rank": 636,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "USDTR",
+    "name": "QNB FİNANS PORTFÖY AMERİKAN DOLARI YABANC BYF",
+    "sector": "BYF & Emtia",
+    "market_cap": 0,
+    "rank": 637,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "ISGLK",
+    "name": "Is Portfoy Yonetim ETF",
+    "sector": "BYF & Emtia",
+    "market_cap": 0,
+    "rank": 638,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "OPTGY",
+    "name": "Osmanli Pf. Kar Payi Od. BIST GYO En. Hi. Se. Yogun TL ETF",
+    "sector": "BYF & Emtia",
+    "market_cap": 0,
+    "rank": 639,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "OPX30",
+    "name": "Osmanli Portfoy Bi Osmanli Py/Etf",
+    "sector": "BYF & Emtia",
+    "market_cap": 0,
+    "rank": 640,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "OPTLR",
+    "name": "Osmanli Portfoy Bist 30 Endeksi Hisse Senedi Yogun Borsa Yatir",
+    "sector": "BYF & Emtia",
+    "market_cap": 0,
+    "rank": 641,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "OPT25",
+    "name": "OSMANLI P BIST TEM 25 END HY BYF",
+    "sector": "BYF & Emtia",
+    "market_cap": 0,
+    "rank": 642,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "GLDTR",
+    "name": "QNB FİNANS PORTFÖY ALTIN BYF",
+    "sector": "BYF & Emtia",
+    "market_cap": 0,
+    "rank": 643,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "OPK30",
+    "name": "Osmanli Portfoy Ka Katilim 30 Endeksi Hisse Se",
+    "sector": "BYF & Emtia",
+    "market_cap": 0,
+    "rank": 644,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "BETAE",
+    "name": "Beta Enerji ve Teknoloji AS",
+    "sector": "Sanayi & Üretim",
+    "market_cap": 0,
+    "rank": 645,
+    "submarket": "MAIN",
+    "submarket_tr": "Ana Pazar",
+    "instrument_type": "stock"
+  },
+  {
+    "symbol": "ZGOLD",
+    "name": "ZİRAAT PORTFÖY ALTIN KATILIM BYF",
+    "sector": "BYF & Emtia",
+    "market_cap": 0,
+    "rank": 646,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "ZPLIB",
+    "name": "ZİRAAT PORTFÖY BIST LİKİT BANKA ENDEKSİ HSY BYF",
+    "sector": "BYF & Emtia",
+    "market_cap": 0,
+    "rank": 647,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "QTEMZ",
+    "name": "DJIST - Dow Jones Istanbul 20",
+    "sector": "BYF & Emtia",
+    "market_cap": 0,
+    "rank": 648,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "fund"
+  },
+  {
+    "symbol": "APBDL",
+    "name": "Ak Portfoy BIST Banka Disi Likit 10 Endeksi Hisse Senedi Yogun",
+    "sector": "BYF & Emtia",
+    "market_cap": 0,
+    "rank": 649,
+    "submarket": "BYF",
+    "submarket_tr": "BYF & Sertifika",
+    "instrument_type": "fund"
+  }
+]

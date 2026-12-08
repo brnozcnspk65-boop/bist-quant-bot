@@ -1,0 +1,400 @@
+"""Pure pandas/numpy technical indicator, Ichimoku, divergence & market structure engine (v2.0)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+
+
+def ema(series: pd.Series, span: int) -> pd.Series:
+    return series.ewm(span=span, adjust=False, min_periods=min(span, 2)).mean()
+
+
+def sma(series: pd.Series, window: int) -> pd.Series:
+    return series.rolling(window=window, min_periods=min(window, 2)).mean()
+
+
+def rma(series: pd.Series, period: int) -> pd.Series:
+    """Wilder's moving average (RMA)."""
+    return series.ewm(alpha=1.0 / period, adjust=False, min_periods=period).mean()
+
+
+def rsi(close: pd.Series, period: int = 14) -> pd.Series:
+    delta = close.diff()
+    gain = delta.clip(lower=0.0)
+    loss = (-delta).clip(lower=0.0)
+    avg_gain = rma(gain, period)
+    avg_loss = rma(loss, period)
+    rs = avg_gain / avg_loss.replace(0.0, np.nan)
+    result = 100.0 - (100.0 / (1.0 + rs))
+    return result.fillna(50.0)
+
+
+def atr(df: pd.DataFrame, period: int = 14) -> pd.Series:
+    high = df["High"]
+    low = df["Low"]
+    prev_close = df["Close"].shift(1)
+    tr = pd.concat(
+        [
+            high - low,
+            (high - prev_close).abs(),
+            (low - prev_close).abs(),
+        ],
+        axis=1,
+    ).max(axis=1)
+    return rma(tr, period).bfill()
+
+
+def macd(
+    close: pd.Series, fast: int = 12, slow: int = 26, signal: int = 9
+) -> tuple[pd.Series, pd.Series, pd.Series]:
+    fast_ema = ema(close, fast)
+    slow_ema = ema(close, slow)
+    macd_line = fast_ema - slow_ema
+    signal_line = ema(macd_line, signal)
+    hist = macd_line - signal_line
+    return macd_line, signal_line, hist
+
+
+def stoch_rsi(
+    close: pd.Series, rsi_period: int = 14, stoch_period: int = 14, k_smooth: int = 3, d_smooth: int = 3
+) -> tuple[pd.Series, pd.Series]:
+    r = rsi(close, rsi_period)
+    low_r = r.rolling(stoch_period, min_periods=2).min()
+    high_r = r.rolling(stoch_period, min_periods=2).max()
+    denom = (high_r - low_r).replace(0.0, np.nan)
+    raw = ((r - low_r) / denom * 100.0).fillna(50.0)
+    k = raw.rolling(k_smooth, min_periods=1).mean()
+    d = k.rolling(d_smooth, min_periods=1).mean()
+    return k, d
+
+
+def bollinger_bands(
+    close: pd.Series, period: int = 20, std_mult: float = 2.0
+) -> tuple[pd.Series, pd.Series, pd.Series, pd.Series]:
+    mid = sma(close, period)
+    std = close.rolling(period, min_periods=2).std().fillna(0.0)
+    upper = mid + std_mult * std
+    lower = mid - std_mult * std
+    bandwidth = ((upper - lower) / mid.replace(0.0, np.nan) * 100.0).fillna(0.0)
+    return upper, mid, lower, bandwidth
+
+
+def adx(df: pd.DataFrame, period: int = 14) -> tuple[pd.Series, pd.Series, pd.Series]:
+    high = df["High"]
+    low = df["Low"]
+    up_move = high.diff()
+    down_move = -low.diff()
+
+    plus_dm = np.where((up_move > down_move) & (up_move > 0), up_move, 0.0)
+    minus_dm = np.where((down_move > up_move) & (down_move > 0), down_move, 0.0)
+
+    atr_val = atr(df, period).replace(0.0, np.nan)
+    plus_di = 100.0 * rma(pd.Series(plus_dm, index=df.index), period) / atr_val
+    minus_di = 100.0 * rma(pd.Series(minus_dm, index=df.index), period) / atr_val
+
+    dx = (100.0 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0.0, np.nan)).fillna(0.0)
+    adx_val = rma(dx, period).fillna(0.0)
+    return adx_val, plus_di.fillna(0.0), minus_di.fillna(0.0)
+
+
+def supertrend(
+    df: pd.DataFrame, period: int = 10, multiplier: float = 3.0
+) -> tuple[pd.Series, pd.Series]:
+    """Compute SuperTrend line and direction (+1 bullish, -1 bearish)."""
+    hl2 = (df["High"] + df["Low"]) / 2.0
+    atr_val = atr(df, period).values
+    close = df["Close"].values
+
+    basic_upper = hl2.values + multiplier * atr_val
+    basic_lower = hl2.values - multiplier * atr_val
+
+    n = len(df)
+    final_upper = np.copy(basic_upper)
+    final_lower = np.copy(basic_lower)
+    st = np.zeros(n, dtype=float)
+    direction = np.ones(n, dtype=int)
+
+    for i in range(1, n):
+        if basic_upper[i] < final_upper[i - 1] or close[i - 1] > final_upper[i - 1]:
+            final_upper[i] = basic_upper[i]
+        else:
+            final_upper[i] = final_upper[i - 1]
+
+        if basic_lower[i] > final_lower[i - 1] or close[i - 1] < final_lower[i - 1]:
+            final_lower[i] = basic_lower[i]
+        else:
+            final_lower[i] = final_lower[i - 1]
+
+        if direction[i - 1] == 1:
+            if close[i] < final_lower[i]:
+                direction[i] = -1
+                st[i] = final_upper[i]
+            else:
+                direction[i] = 1
+                st[i] = final_lower[i]
+        else:
+            if close[i] > final_upper[i]:
+                direction[i] = 1
+                st[i] = final_lower[i]
+            else:
+                direction[i] = -1
+                st[i] = final_upper[i]
+
+    if n > 0:
+        st[0] = final_lower[0]
+
+    return (
+        pd.Series(st, index=df.index),
+        pd.Series(direction, index=df.index),
+    )
+
+
+def ichimoku(
+    df: pd.DataFrame, tenkan: int = 9, kijun: int = 26, senkou_b: int = 52
+) -> tuple[pd.Series, pd.Series, pd.Series, pd.Series, pd.Series]:
+    """Causal Ichimoku Kinko Hyo (Zero lookahead: Span A/B shifted +26 from past bars)."""
+    high = df["High"]
+    low = df["Low"]
+    close = df["Close"]
+
+    tenkan_line = (high.rolling(tenkan, min_periods=2).max() + low.rolling(tenkan, min_periods=2).min()) / 2.0
+    kijun_line = (high.rolling(kijun, min_periods=2).max() + low.rolling(kijun, min_periods=2).min()) / 2.0
+    span_a = ((tenkan_line + kijun_line) / 2.0).shift(kijun).bfill()
+    span_b = (
+        (high.rolling(senkou_b, min_periods=2).max() + low.rolling(senkou_b, min_periods=2).min()) / 2.0
+    ).shift(kijun).bfill()
+
+    cloud_top = pd.concat([span_a, span_b], axis=1).max(axis=1)
+    cloud_bot = pd.concat([span_a, span_b], axis=1).min(axis=1)
+    # +1 above cloud, 0 inside cloud, -1 below cloud
+    cloud_pos = pd.Series(
+        np.where(close > cloud_top, 1, np.where(close < cloud_bot, -1, 0)),
+        index=df.index,
+    )
+    return tenkan_line.bfill(), kijun_line.bfill(), span_a, span_b, cloud_pos
+
+
+def detect_divergences(
+    close: pd.Series,
+    osc: pd.Series,
+    lookback: int = 18,
+    min_sep: int = 5,
+) -> tuple[pd.Series, pd.Series]:
+    """Causal (zero-lookahead) bullish & bearish divergence detector.
+
+    Compares the most recent local extreme (within last 3 bars) against an earlier
+    local extreme in [i - lookback, i - min_sep].
+    """
+    n = len(close)
+    c = close.values
+    o = osc.values
+    bull = np.zeros(n, dtype=bool)
+    bear = np.zeros(n, dtype=bool)
+
+    for i in range(lookback + 2, n):
+        # Recent window [i-2..i] vs earlier window [i-lookback..i-min_sep]
+        prev_slice_start = i - lookback
+        prev_slice_end = i - min_sep
+        if prev_slice_end <= prev_slice_start:
+            continue
+
+        # Bullish divergence: lower low in price, higher low in oscillator
+        prev_low_idx = prev_slice_start + int(np.argmin(c[prev_slice_start:prev_slice_end]))
+        rec_low_val = c[i]
+        if (
+            rec_low_val < c[prev_low_idx] * 0.992
+            and o[i] > o[prev_low_idx] + 2.5
+            and o[i] < 48.0
+        ):
+            bull[i] = True
+
+        # Bearish divergence: higher high in price, lower high in oscillator
+        prev_high_idx = prev_slice_start + int(np.argmax(c[prev_slice_start:prev_slice_end]))
+        rec_high_val = c[i]
+        if (
+            rec_high_val > c[prev_high_idx] * 1.008
+            and o[i] < o[prev_high_idx] - 2.5
+            and o[i] > 55.0
+        ):
+            bear[i] = True
+
+    return pd.Series(bull, index=close.index), pd.Series(bear, index=close.index)
+
+
+def obv(df: pd.DataFrame) -> pd.Series:
+    direction = np.sign(df["Close"].diff().fillna(0.0))
+    return (direction * df["Volume"]).cumsum()
+
+
+def mfi(df: pd.DataFrame, period: int = 14) -> pd.Series:
+    tp = (df["High"] + df["Low"] + df["Close"]) / 3.0
+    raw_mf = tp * df["Volume"]
+    diff_tp = tp.diff()
+    pos_mf = np.where(diff_tp > 0, raw_mf, 0.0)
+    neg_mf = np.where(diff_tp < 0, raw_mf, 0.0)
+    pos_sum = pd.Series(pos_mf, index=df.index).rolling(period, min_periods=2).sum()
+    neg_sum = pd.Series(neg_mf, index=df.index).rolling(period, min_periods=2).sum()
+    ratio = pos_sum / neg_sum.replace(0.0, np.nan)
+    result = 100.0 - (100.0 / (1.0 + ratio))
+    return result.fillna(50.0)
+
+
+@dataclass
+class SupportResistance:
+    nearest_support: float | None
+    nearest_resistance: float | None
+    supports: list[float]
+    resistances: list[float]
+    dist_to_support_pct: float | None
+    dist_to_resistance_pct: float | None
+
+
+def detect_support_resistance(
+    df: pd.DataFrame, lookback: int = 120, pivot_window: int = 5, cluster_pct: float = 0.015
+) -> SupportResistance:
+    """Identify swing-pivot support and resistance zones via fractal clustering."""
+    if len(df) < pivot_window * 2 + 2:
+        return SupportResistance(None, None, [], [], None, None)
+
+    window_df = df.tail(lookback)
+    highs = window_df["High"].values
+    lows = window_df["Low"].values
+    current_price = float(window_df["Close"].iloc[-1])
+
+    raw_highs: list[float] = []
+    raw_lows: list[float] = []
+    n = len(window_df)
+
+    for i in range(pivot_window, n - pivot_window):
+        h_slice = highs[i - pivot_window : i + pivot_window + 1]
+        l_slice = lows[i - pivot_window : i + pivot_window + 1]
+        if highs[i] == np.max(h_slice):
+            raw_highs.append(float(highs[i]))
+        if lows[i] == np.min(l_slice):
+            raw_lows.append(float(lows[i]))
+
+    def _cluster(levels: list[float]) -> list[float]:
+        if not levels:
+            return []
+        levels_sorted = sorted(levels)
+        clusters: list[list[float]] = [[levels_sorted[0]]]
+        for lvl in levels_sorted[1:]:
+            if abs(lvl - clusters[-1][-1]) / max(clusters[-1][-1], 1e-6) <= cluster_pct:
+                clusters[-1].append(lvl)
+            else:
+                clusters.append([lvl])
+        return [round(float(np.mean(c)), 2) for c in clusters]
+
+    all_pivots = _cluster(raw_highs + raw_lows)
+    supports = sorted([lvl for lvl in all_pivots if lvl < current_price * 0.997], reverse=True)[:3]
+    resistances = sorted([lvl for lvl in all_pivots if lvl > current_price * 1.003])[:3]
+
+    if not supports:
+        fallback_sup = round(float(window_df["Low"].tail(30).min()), 2)
+        if fallback_sup < current_price:
+            supports = [fallback_sup]
+    if not resistances:
+        fallback_res = round(float(window_df["High"].tail(30).max()), 2)
+        if fallback_res > current_price:
+            resistances = [fallback_res]
+
+    nearest_sup = supports[0] if supports else None
+    nearest_res = resistances[0] if resistances else None
+    dist_sup = (
+        round((current_price - nearest_sup) / current_price * 100.0, 2)
+        if nearest_sup is not None
+        else None
+    )
+    dist_res = (
+        round((nearest_res - current_price) / current_price * 100.0, 2)
+        if nearest_res is not None
+        else None
+    )
+
+    return SupportResistance(
+        nearest_support=nearest_sup,
+        nearest_resistance=nearest_res,
+        supports=supports,
+        resistances=resistances,
+        dist_to_support_pct=dist_sup,
+        dist_to_resistance_pct=dist_res,
+    )
+
+
+def compute_indicators(
+    df: pd.DataFrame, benchmark_df: pd.DataFrame | None = None
+) -> pd.DataFrame:
+    """Attach trend, Ichimoku, momentum, divergence, volume, volatility, and RS indicators."""
+    out = df.copy()
+    close = out["Close"]
+
+    # Trend
+    out["EMA9"] = ema(close, 9)
+    out["EMA21"] = ema(close, 21)
+    out["EMA50"] = ema(close, 50)
+    out["EMA200"] = ema(close, 200)
+    out["SMA20"] = sma(close, 20)
+    out["SuperTrend"], out["ST_Dir"] = supertrend(out, period=10, multiplier=3.0)
+    out["ADX"], out["PlusDI"], out["MinusDI"] = adx(out, period=14)
+    (
+        out["Ichi_Tenkan"],
+        out["Ichi_Kijun"],
+        out["Ichi_SpanA"],
+        out["Ichi_SpanB"],
+        out["Ichi_CloudPos"],
+    ) = ichimoku(out)
+
+    # Momentum & Divergences
+    out["RSI"] = rsi(close, 14)
+    out["RSI2"] = rsi(close, 2)
+    out["MACD"], out["MACD_Signal"], out["MACD_Hist"] = macd(close, 12, 26, 9)
+    out["StochRSI_K"], out["StochRSI_D"] = stoch_rsi(close, 14, 14, 3, 3)
+    out["ROC10"] = close.pct_change(10).fillna(0.0) * 100.0
+    out["RSI_Bull_Div"], out["RSI_Bear_Div"] = detect_divergences(close, out["RSI"])
+    out["MACD_Bull_Div"], out["MACD_Bear_Div"] = detect_divergences(close, out["MACD_Hist"] * 10.0)
+
+    # Volatility & Risk
+    out["ATR"] = atr(out, 14)
+    out["ATR_Pct"] = (out["ATR"] / close.replace(0.0, np.nan) * 100.0).fillna(0.0)
+    out["BB_Upper"], out["BB_Mid"], out["BB_Lower"], out["BB_Width"] = bollinger_bands(close, 20, 2.0)
+
+    kc_upper = out["EMA21"] + 1.5 * out["ATR"]
+    kc_lower = out["EMA21"] - 1.5 * out["ATR"]
+    out["BB_Squeeze"] = (out["BB_Upper"] < kc_upper) & (out["BB_Lower"] > kc_lower)
+
+    # Volume & Money Flow
+    vol_sma20 = sma(out["Volume"].astype(float), 20).replace(0.0, np.nan)
+    out["RVOL"] = (out["Volume"] / vol_sma20).fillna(1.0)
+    out["OBV"] = obv(out)
+    out["OBV_EMA20"] = ema(out["OBV"], 20)
+    out["MFI"] = mfi(out, 14)
+
+    tp = (out["High"] + out["Low"] + out["Close"]) / 3.0
+    tp_vol = (tp * out["Volume"]).rolling(20, min_periods=1).sum()
+    vol_sum = out["Volume"].rolling(20, min_periods=1).sum().replace(0.0, np.nan)
+    out["VWAP20"] = (tp_vol / vol_sum).fillna(close)
+
+    # Donchian channels (20-bar breakout)
+    out["DC_High20"] = out["High"].rolling(20, min_periods=2).max().shift(1)
+    out["DC_Low20"] = out["Low"].rolling(20, min_periods=2).min().shift(1)
+
+    # Daily/Bar Return % and TRY Turnover
+    out["Change_Pct"] = close.pct_change().fillna(0.0) * 100.0
+    out["Turnover_TRY"] = close * out["Volume"]
+
+    # Relative Strength vs XU100 benchmark
+    if benchmark_df is not None and not benchmark_df.empty:
+        bench_close = benchmark_df["Close"].reindex(out.index, method="ffill")
+        rs_ratio = close / bench_close.replace(0.0, np.nan)
+        out["RS_Ratio"] = rs_ratio
+        out["RS_20"] = rs_ratio.pct_change(20).fillna(0.0) * 100.0
+        out["RS_60"] = rs_ratio.pct_change(60).fillna(0.0) * 100.0
+    else:
+        out["RS_Ratio"] = np.nan
+        out["RS_20"] = 0.0
+        out["RS_60"] = 0.0
+
+    return out

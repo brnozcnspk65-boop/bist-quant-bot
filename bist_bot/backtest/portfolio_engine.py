@@ -1,0 +1,584 @@
+"""Multi-Stock BIST Portfolio Backtest Engine (Dual-Strategy + Cash PPF + Correlation Guard + Monte Carlo) & Walk-Forward (v3.0)."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from bist_bot.backtest.engine import run_backtest
+from bist_bot.config import BotConfig, DEFAULT_CONFIG
+from bist_bot.indicators.technical import compute_indicators
+from bist_bot.risk.manager import build_trade_plan
+from bist_bot.risk.portfolio_risk import run_monte_carlo
+from bist_bot.settings_store import RuntimeSettings
+from bist_bot.strategy.mean_reversion import score_mean_reversion
+from bist_bot.strategy.scoring import score_bar
+from bist_bot.universe import get_stock_info
+
+
+@dataclass
+class PortfolioBacktestResult:
+    universe_name: str
+    symbols_tested: int
+    start_date: str
+    end_date: str
+    bars_tested: int
+    initial_capital: float
+    final_equity: float
+    total_return_pct: float
+    cagr_pct: float
+    xu100_return_pct: float
+    alpha_vs_xu100_pct: float
+    ppf_interest_earned_try: float
+    max_drawdown_pct: float
+    sharpe_ratio: float
+    sortino_ratio: float
+    calmar_ratio: float
+    total_trades: int
+    trend_trades: int
+    mean_reversion_trades: int
+    win_rate_pct: float
+    profit_factor: float
+    avg_positions_held: float
+    top_contributors: list[dict[str, Any]]
+    monte_carlo: dict[str, Any] = field(default_factory=dict)
+    equity_curve: list[dict[str, Any]] = field(default_factory=list)
+    trades: list[dict[str, Any]] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class WalkForwardFold:
+    fold: int
+    is_start: str
+    is_end: str
+    oos_start: str
+    oos_end: str
+    best_buy_threshold: float
+    is_return_pct: float
+    oos_return_pct: float
+    oos_bh_pct: float
+    oos_max_dd_pct: float
+    oos_sharpe: float
+    oos_trades: int
+    oos_win_rate_pct: float
+
+
+@dataclass
+class WalkForwardResult:
+    symbol: str
+    folds_count: int
+    avg_is_return_pct: float
+    avg_oos_return_pct: float
+    compounded_oos_return_pct: float
+    compounded_bh_return_pct: float
+    oos_efficiency_ratio: float
+    overfitting_risk_tr: str
+    folds: list[dict[str, Any]]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def run_portfolio_backtest(
+    ohlcv_map: dict[str, pd.DataFrame],
+    benchmark_df: pd.DataFrame,
+    universe_name: str = "bist30",
+    initial_capital: float = 250_000.0,
+    max_positions: int = 6,
+    max_sector_pct: float = 30.0,
+    buy_threshold: float = 42.0,
+    annual_ppf_rate_pct: float = 42.0,      # Idle TRY cash earns realistic Turkish PPF yield
+    enable_mean_reversion: bool = True,     # Dual-strategy: oversold bounces in Bear/Sideways regimes
+    max_correlation: float = 0.78,          # 60-day correlation guard across open positions
+    config: BotConfig | None = None,
+    settings: RuntimeSettings | None = None,
+) -> PortfolioBacktestResult:
+    """Run synchronized dual-strategy BIST portfolio simulation with Cash PPF yield & correlation guard."""
+    cfg = config or DEFAULT_CONFIG
+    rt = settings or RuntimeSettings()
+    risk_cfg = rt.to_risk_config(cfg.risk) if settings else cfg.risk
+    weights = rt.to_strategy_weights() if settings else cfg.weights
+
+    if benchmark_df is None or len(benchmark_df) < 90:
+        raise ValueError("Portföy backtesti için yeterli XU100 benchmark verisi yok.")
+
+    b_ind = compute_indicators(benchmark_df)
+    dates = b_ind.index
+
+    ind_map: dict[str, pd.DataFrame] = {}
+    sector_map: dict[str, str] = {}
+    rets_dict: dict[str, pd.Series] = {}
+    for sym, df in ohlcv_map.items():
+        if df is None or len(df) < 90:
+            continue
+        ind_map[sym] = compute_indicators(df, benchmark_df=benchmark_df)
+        sector_map[sym] = get_stock_info(sym).sector
+        rets_dict[sym] = df["Close"].pct_change()
+
+    if not ind_map:
+        raise ValueError("Portföy backtesti için geçerli hisse verisi bulunamadı.")
+
+    rets_df = pd.DataFrame(rets_dict).reindex(dates)
+    warmup = min(70, len(dates) // 4)
+    cash = float(initial_capital)
+    comm = risk_cfg.commission_rate
+    slip = risk_cfg.slippage_rate
+    daily_ppf = (1.0 + max(0.0, annual_ppf_rate_pct) / 100.0) ** (1.0 / 252.0) - 1.0
+    ppf_earned = 0.0
+
+    positions: dict[str, dict[str, Any]] = {}
+    pending_buys: list[tuple[str, float, str]] = []  # (sym, score, strat_type: "TREND" | "MEAN_REV")
+    pending_sells: dict[str, str] = {}
+    trades: list[dict[str, Any]] = []
+    symbol_pnl: dict[str, float] = {}
+    equity_curve: list[dict[str, Any]] = []
+    pos_counts: list[int] = []
+    trend_trade_cnt = 0
+    mr_trade_cnt = 0
+
+    xu_start = float(b_ind["Close"].iloc[warmup])
+    n = len(dates)
+
+    pos_idx_map: dict[str, dict[pd.Timestamp, int]] = {
+        sym: {ts: idx for idx, ts in enumerate(idf.index)}
+        for sym, idf in ind_map.items()
+    }
+
+    for i in range(warmup, n):
+        dt = dates[i]
+        dt_str = str(dt)[:10]
+        b_row = b_ind.iloc[i]
+        b_close = float(b_row["Close"])
+
+        # Daily Turkish Money Market Fund (PPF) yield accrued on idle TRY cash
+        if daily_ppf > 0 and cash > 0:
+            interest = cash * daily_ppf
+            cash += interest
+            ppf_earned += interest
+
+        b_above200 = b_close > float(b_row["EMA200"])
+        b_above50 = b_close > float(b_row["EMA50"])
+        if b_above50 and b_above200:
+            regime_state = "BULL"
+            regime_mult = 1.0
+            eff_buy_thr = buy_threshold
+        elif b_above50 or b_above200:
+            regime_state = "CAUTION"
+            regime_mult = 0.65
+            eff_buy_thr = max(buy_threshold + 8.0, 48.0)
+        else:
+            regime_state = "BEAR"
+            regime_mult = 0.35
+            eff_buy_thr = max(buy_threshold + 20.0, 62.0)
+
+        # 1. Execute pending sells at Open
+        for sym, reason in list(pending_sells.items()):
+            if sym in positions and dt in pos_idx_map[sym]:
+                row = ind_map[sym].iloc[pos_idx_map[sym][dt]]
+                pos = positions.pop(sym)
+                exec_px = float(row["Open"]) * (1.0 - slip)
+                gross = pos["shares"] * exec_px
+                fee = gross * comm
+                cash += gross - fee
+                pnl_try = (exec_px - pos["entry_price"]) * pos["shares"] - fee - (
+                    pos["entry_price"] * pos["shares"] * comm
+                )
+                pnl_pct = (exec_px / pos["entry_price"] - 1.0) * 100.0
+                symbol_pnl[sym] = symbol_pnl.get(sym, 0.0) + pnl_try
+                if pos["strat"] == "MEAN_REV":
+                    mr_trade_cnt += 1
+                else:
+                    trend_trade_cnt += 1
+                trades.append(
+                    {
+                        "symbol": sym,
+                        "sector": pos["sector"],
+                        "strategy": pos["strat"],
+                        "entry_date": pos["entry_date"],
+                        "exit_date": dt_str,
+                        "entry_price": round(pos["entry_price"], 2),
+                        "exit_price": round(exec_px, 2),
+                        "shares": pos["shares"],
+                        "pnl_try": round(pnl_try, 2),
+                        "pnl_pct": round(pnl_pct, 2),
+                        "exit_reason": reason,
+                    }
+                )
+        pending_sells.clear()
+
+        # 2. Execute pending buys with Sector Cap + 60-day Correlation Guard
+        total_eq_now = cash + sum(
+            p["shares"] * float(ind_map[s].iloc[pos_idx_map[s][dt]]["Open"])
+            if dt in pos_idx_map[s]
+            else p["shares"] * p["last_price"]
+            for s, p in positions.items()
+        )
+
+        # Compute recent 60-bar correlation slice only if we have pending buys and open positions
+        corr_slice = rets_df.iloc[max(0, i - 60) : i] if (pending_buys and positions) else None
+
+        for sym, entry_score, strat_type in pending_buys:
+            if len(positions) >= max_positions:
+                break
+            if sym in positions or dt not in pos_idx_map[sym]:
+                continue
+
+            # 60-day correlation guard
+            if corr_slice is not None and sym in corr_slice.columns:
+                cand_r = corr_slice[sym]
+                blocked_corr = False
+                for open_s in positions:
+                    if open_s in corr_slice.columns:
+                        c_val = cand_r.corr(corr_slice[open_s])
+                        if pd.notna(c_val) and float(c_val) >= max_correlation:
+                            blocked_corr = True
+                            break
+                if blocked_corr:
+                    continue
+
+            row = ind_map[sym].iloc[pos_idx_map[sym][dt]]
+            exec_px = float(row["Open"]) * (1.0 + slip)
+            atr_v = float(row["ATR"])
+            plan = build_trade_plan(
+                entry_price=exec_px,
+                atr_value=atr_v,
+                equity_try=total_eq_now,
+                regime_multiplier=0.55 if strat_type == "MEAN_REV" else regime_mult,
+                config=risk_cfg,
+            )
+
+            slot_cap = total_eq_now * (min(risk_cfg.max_position_pct, 100.0 / max(max_positions, 1) + 4.0) / 100.0)
+            sec = sector_map[sym]
+            sec_used = sum(p["shares"] * p["last_price"] for p in positions.values() if p["sector"] == sec)
+            sec_room = max(0.0, total_eq_now * (max_sector_pct / 100.0) - sec_used)
+            size_mult = 0.50 if strat_type == "MEAN_REV" else regime_mult
+            alloc_budget = min(cash * 0.98, slot_cap, sec_room, max(plan.position_value_try, slot_cap * 0.65 * size_mult))
+            shares = int(alloc_budget // (exec_px * (1.0 + comm)))
+            if shares <= 0:
+                continue
+            cost = shares * exec_px
+            fee = cost * comm
+            if cash >= cost + fee:
+                cash -= cost + fee
+                stop_px = round(max(exec_px * 0.945, exec_px - 1.4 * atr_v), 2) if strat_type == "MEAN_REV" else plan.stop_loss
+                tp1_px = round(max(exec_px * 1.05, float(row["EMA21"])), 2) if strat_type == "MEAN_REV" else plan.take_profit_1
+                positions[sym] = {
+                    "symbol": sym,
+                    "sector": sec,
+                    "strat": strat_type,
+                    "shares": shares,
+                    "entry_price": exec_px,
+                    "last_price": exec_px,
+                    "entry_date": dt_str,
+                    "entry_idx": i,
+                    "stop": stop_px,
+                    "tp1": tp1_px,
+                    "tp2": plan.take_profit_2,
+                    "tp1_hit": False,
+                    "entry_score": entry_score,
+                }
+        pending_buys.clear()
+
+        # 3. Intrabar Stop-Loss, Mean-Reversion Target, TP1 Partial & Trailing Stop
+        for sym in list(positions.keys()):
+            if dt not in pos_idx_map[sym]:
+                continue
+            row = ind_map[sym].iloc[pos_idx_map[sym][dt]]
+            pos = positions[sym]
+            low_p, high_p, open_p, close_p = float(row["Low"]), float(row["High"]), float(row["Open"]), float(row["Close"])
+            atr_p, st_line, st_dir = float(row["ATR"]), float(row["SuperTrend"]), int(row["ST_Dir"])
+            pos["last_price"] = close_p
+
+            if low_p <= pos["stop"]:
+                exec_px = min(open_p, pos["stop"]) * (1.0 - slip)
+                gross = pos["shares"] * exec_px
+                fee = gross * comm
+                cash += gross - fee
+                pnl_try = (exec_px - pos["entry_price"]) * pos["shares"] - fee - (pos["entry_price"] * pos["shares"] * comm)
+                pnl_pct = (exec_px / pos["entry_price"] - 1.0) * 100.0
+                symbol_pnl[sym] = symbol_pnl.get(sym, 0.0) + pnl_try
+                if pos["strat"] == "MEAN_REV":
+                    mr_trade_cnt += 1
+                else:
+                    trend_trade_cnt += 1
+                trades.append(
+                    {
+                        "symbol": sym, "sector": pos["sector"], "strategy": pos["strat"],
+                        "entry_date": pos["entry_date"], "exit_date": dt_str,
+                        "entry_price": round(pos["entry_price"], 2), "exit_price": round(exec_px, 2),
+                        "shares": pos["shares"], "pnl_try": round(pnl_try, 2), "pnl_pct": round(pnl_pct, 2),
+                        "exit_reason": "TRAILING_STOP" if pos["tp1_hit"] else "STOP_LOSS",
+                    }
+                )
+                del positions[sym]
+                continue
+
+            # Mean-Reversion quick full take-profit at EMA21 / target or 8-bar time stop
+            if pos["strat"] == "MEAN_REV":
+                if high_p >= pos["tp1"] or (i - pos["entry_idx"]) >= 8:
+                    exec_px = (pos["tp1"] if high_p >= pos["tp1"] else close_p) * (1.0 - slip)
+                    gross = pos["shares"] * exec_px
+                    fee = gross * comm
+                    cash += gross - fee
+                    pnl_try = (exec_px - pos["entry_price"]) * pos["shares"] - fee - (pos["entry_price"] * pos["shares"] * comm)
+                    pnl_pct = (exec_px / pos["entry_price"] - 1.0) * 100.0
+                    symbol_pnl[sym] = symbol_pnl.get(sym, 0.0) + pnl_try
+                    mr_trade_cnt += 1
+                    trades.append(
+                        {
+                            "symbol": sym, "sector": pos["sector"], "strategy": "MEAN_REV",
+                            "entry_date": pos["entry_date"], "exit_date": dt_str,
+                            "entry_price": round(pos["entry_price"], 2), "exit_price": round(exec_px, 2),
+                            "shares": pos["shares"], "pnl_try": round(pnl_try, 2), "pnl_pct": round(pnl_pct, 2),
+                            "exit_reason": "MR_TARGET" if high_p >= pos["tp1"] else "MR_TIME_EXIT",
+                        }
+                    )
+                    del positions[sym]
+                continue
+
+            # Trend trade: partial exit at TP1 + runner SuperTrend/ATR trail
+            if not pos["tp1_hit"] and high_p >= pos["tp1"] and pos["shares"] >= 3:
+                partial = max(1, int(pos["shares"] * 0.40))
+                exec_px = pos["tp1"] * (1.0 - slip)
+                gross = partial * exec_px
+                fee = gross * comm
+                cash += gross - fee
+                pnl_try = (exec_px - pos["entry_price"]) * partial - fee - (pos["entry_price"] * partial * comm)
+                pnl_pct = (exec_px / pos["entry_price"] - 1.0) * 100.0
+                symbol_pnl[sym] = symbol_pnl.get(sym, 0.0) + pnl_try
+                trend_trade_cnt += 1
+                trades.append(
+                    {
+                        "symbol": sym, "sector": pos["sector"], "strategy": "TREND",
+                        "entry_date": pos["entry_date"], "exit_date": dt_str,
+                        "entry_price": round(pos["entry_price"], 2), "exit_price": round(exec_px, 2),
+                        "shares": partial, "pnl_try": round(pnl_try, 2), "pnl_pct": round(pnl_pct, 2),
+                        "exit_reason": "TP1_PARTIAL",
+                    }
+                )
+                pos["shares"] -= partial
+                pos["tp1_hit"] = True
+                pos["stop"] = max(pos["stop"], round(pos["entry_price"] * 1.002, 2))
+
+            if pos["tp1_hit"]:
+                atr_trail = close_p - 2.5 * atr_p
+                st_trail = st_line if st_dir == 1 else atr_trail
+                pos["stop"] = max(pos["stop"], round(min(atr_trail, st_trail), 2))
+
+        # 4. End-of-Bar Dual-Strategy Candidate Scan
+        if i < n - 1:
+            candidates: list[tuple[str, float, str]] = []
+            for sym, idf in ind_map.items():
+                s_idx = pos_idx_map[sym].get(dt)
+                if s_idx is None or s_idx < 40:
+                    continue
+                comp, pillars, _, _ = score_bar(
+                    idf, idx=s_idx, sr=None, weights=weights,
+                    enable_ichimoku=rt.enable_ichimoku_bonus, enable_divergence=rt.enable_divergence_bonus,
+                )
+                row_s = idf.iloc[s_idx]
+                st_dir = int(row_s["ST_Dir"])
+                if sym in positions:
+                    if positions[sym]["strat"] == "TREND" and st_dir == -1 and (comp <= -30.0 or pillars.trend < -20.0):
+                        pending_sells[sym] = "SIGNAL_SELL"
+                else:
+                    rs20_v = float(row_s["RS_20"])
+                    above_ema50 = float(row_s["Close"]) > float(row_s["EMA50"])
+                    if comp >= eff_buy_thr and pillars.trend >= 15.0 and above_ema50 and rs20_v > 0.0:
+                        candidates.append((sym, comp + min(25.0, rs20_v * 1.2), "TREND"))
+                    elif enable_mean_reversion and regime_state in ("BEAR", "CAUTION"):
+                        mr = score_mean_reversion(idf, idx=s_idx)
+                        if mr.triggered and mr.score >= 65.0:
+                            candidates.append((sym, mr.score, "MEAN_REV"))
+            candidates.sort(key=lambda kv: kv[1], reverse=True)
+            pending_buys = candidates[:max_positions]
+
+        # 5. Mark-to-market Portfolio Equity vs XU100
+        mv = sum(p["shares"] * p["last_price"] for p in positions.values())
+        eq = cash + mv
+        xu_eq = initial_capital * (b_close / xu_start)
+        pos_counts.append(len(positions))
+        equity_curve.append({"date": dt_str, "equity": round(eq, 2), "xu100": round(xu_eq, 2), "positions": len(positions)})
+
+    # Close remaining open positions at final close
+    final_dt_str = str(dates[-1])[:10]
+    for sym, pos in list(positions.items()):
+        px = pos["last_price"]
+        gross = pos["shares"] * px
+        fee = gross * comm
+        cash += gross - fee
+        pnl_try = (px - pos["entry_price"]) * pos["shares"] - fee - (pos["entry_price"] * pos["shares"] * comm)
+        pnl_pct = (px / pos["entry_price"] - 1.0) * 100.0
+        symbol_pnl[sym] = symbol_pnl.get(sym, 0.0) + pnl_try
+        trades.append(
+            {
+                "symbol": sym, "sector": pos["sector"], "strategy": pos["strat"],
+                "entry_date": pos["entry_date"], "exit_date": final_dt_str,
+                "entry_price": round(pos["entry_price"], 2), "exit_price": round(px, 2),
+                "shares": pos["shares"], "pnl_try": round(pnl_try, 2), "pnl_pct": round(pnl_pct, 2),
+                "exit_reason": "END_OF_TEST",
+            }
+        )
+
+    final_equity = round(cash, 2)
+    eq_series = pd.Series([p["equity"] for p in equity_curve], dtype=float)
+    rets = eq_series.pct_change().dropna()
+
+    total_ret = (final_equity / initial_capital - 1.0) * 100.0
+    xu_ret = (float(b_ind["Close"].iloc[-1]) / xu_start - 1.0) * 100.0
+    years = max(len(eq_series) / 252.0, 1.0 / 12.0)
+    cagr = ((final_equity / initial_capital) ** (1.0 / years) - 1.0) * 100.0 if final_equity > 0 else -100.0
+
+    run_max = eq_series.cummax()
+    dd = (eq_series - run_max) / run_max.replace(0.0, np.nan) * 100.0
+    max_dd = float(dd.min()) if not dd.empty else 0.0
+
+    std_r = float(rets.std()) if len(rets) > 1 else 0.0
+    sharpe = (float(rets.mean()) / std_r * np.sqrt(252.0)) if std_r > 1e-9 else 0.0
+    down = rets[rets < 0]
+    down_std = float(down.std()) if len(down) > 1 else 0.0
+    sortino = (float(rets.mean()) / down_std * np.sqrt(252.0)) if down_std > 1e-9 else 0.0
+    calmar = (cagr / abs(max_dd)) if abs(max_dd) > 0.1 else 0.0
+
+    total_tr = len(trades)
+    wins = [t for t in trades if t["pnl_try"] > 0]
+    losses = [t for t in trades if t["pnl_try"] <= 0]
+    win_rate = (len(wins) / total_tr * 100.0) if total_tr > 0 else 0.0
+    gp = sum(t["pnl_try"] for t in wins)
+    gl = abs(sum(t["pnl_try"] for t in losses))
+    pf = (gp / gl) if gl > 0 else (99.0 if gp > 0 else 0.0)
+
+    top_contrib = [
+        {"symbol": s, "pnl_try": round(v, 2)}
+        for s, v in sorted(symbol_pnl.items(), key=lambda kv: kv[1], reverse=True)[:8]
+    ]
+    mc = run_monte_carlo(trades, initial_capital=initial_capital, simulations=1000)
+
+    return PortfolioBacktestResult(
+        universe_name=universe_name,
+        symbols_tested=len(ind_map),
+        start_date=str(dates[warmup])[:10],
+        end_date=final_dt_str,
+        bars_tested=n - warmup,
+        initial_capital=round(initial_capital, 2),
+        final_equity=final_equity,
+        total_return_pct=round(total_ret, 2),
+        cagr_pct=round(cagr, 2),
+        xu100_return_pct=round(xu_ret, 2),
+        alpha_vs_xu100_pct=round(total_ret - xu_ret, 2),
+        ppf_interest_earned_try=round(ppf_earned, 2),
+        max_drawdown_pct=round(max_dd, 2),
+        sharpe_ratio=round(sharpe, 2),
+        sortino_ratio=round(sortino, 2),
+        calmar_ratio=round(calmar, 2),
+        total_trades=total_tr,
+        trend_trades=trend_trade_cnt,
+        mean_reversion_trades=mr_trade_cnt,
+        win_rate_pct=round(win_rate, 1),
+        profit_factor=round(min(pf, 99.0), 2),
+        avg_positions_held=round(float(np.mean(pos_counts)) if pos_counts else 0.0, 2),
+        top_contributors=top_contrib,
+        monte_carlo=mc.to_dict(),
+        equity_curve=equity_curve,
+        trades=trades[-80:],
+    )
+
+
+def run_walk_forward(
+    symbol: str,
+    df: pd.DataFrame,
+    benchmark_df: pd.DataFrame | None = None,
+    n_folds: int = 3,
+    candidate_thresholds: list[float] | None = None,
+    initial_capital: float = 250_000.0,
+    config: BotConfig | None = None,
+) -> WalkForwardResult:
+    """Rolling In-Sample / Out-of-Sample Walk-Forward validation."""
+    thresholds = candidate_thresholds or [25.0, 35.0, 45.0, 55.0]
+    n = len(df)
+    if n < 240:
+        raise ValueError(f"{symbol} için Walk-Forward doğrulaması adına en az 240 bar gereklidir (mevcut: {n}).")
+
+    fold_span = n // (n_folds + 1)
+    is_len = max(140, int(fold_span * 1.4))
+    oos_len = max(65, fold_span)
+
+    folds: list[WalkForwardFold] = []
+    comp_oos = 1.0
+    comp_bh = 1.0
+
+    for f in range(n_folds):
+        is_start_i = f * oos_len
+        is_end_i = is_start_i + is_len
+        oos_end_i = min(n, is_end_i + oos_len)
+        if oos_end_i - is_end_i < 55:
+            break
+
+        is_df = df.iloc[is_start_i:is_end_i]
+        oos_warmup = min(70, is_end_i)
+        oos_df = df.iloc[is_end_i - oos_warmup : oos_end_i]
+
+        best_thr = thresholds[0]
+        best_score = -1e9
+        best_is_ret = 0.0
+
+        for thr in thresholds:
+            try:
+                bt_is = run_backtest(
+                    symbol=symbol, df=is_df, benchmark_df=benchmark_df,
+                    initial_capital=initial_capital, buy_threshold=thr, config=config,
+                )
+                obj = bt_is.sharpe_ratio * 15.0 + bt_is.total_return_pct * 0.5 + bt_is.max_drawdown_pct * 0.3
+                if obj > best_score:
+                    best_score = obj
+                    best_thr = thr
+                    best_is_ret = bt_is.total_return_pct
+            except Exception:
+                continue
+
+        bt_oos = run_backtest(
+            symbol=symbol, df=oos_df, benchmark_df=benchmark_df,
+            initial_capital=initial_capital, buy_threshold=best_thr, config=config,
+        )
+
+        comp_oos *= 1.0 + bt_oos.total_return_pct / 100.0
+        comp_bh *= 1.0 + bt_oos.buy_and_hold_pct / 100.0
+
+        folds.append(
+            WalkForwardFold(
+                fold=f + 1, is_start=str(is_df.index[0])[:10], is_end=str(is_df.index[-1])[:10],
+                oos_start=bt_oos.start_date, oos_end=bt_oos.end_date, best_buy_threshold=best_thr,
+                is_return_pct=round(best_is_ret, 2), oos_return_pct=bt_oos.total_return_pct,
+                oos_bh_pct=bt_oos.buy_and_hold_pct, oos_max_dd_pct=bt_oos.max_drawdown_pct,
+                oos_sharpe=bt_oos.sharpe_ratio, oos_trades=bt_oos.total_trades, oos_win_rate_pct=bt_oos.win_rate_pct,
+            )
+        )
+
+    if not folds:
+        raise ValueError("Walk-Forward dilimleri oluşturulamadı.")
+
+    avg_is = float(np.mean([x.is_return_pct for x in folds]))
+    avg_oos = float(np.mean([x.oos_return_pct for x in folds]))
+    eff = (avg_oos / avg_is) if avg_is > 1.0 else (1.0 if avg_oos >= 0 else 0.0)
+    eff = round(max(-2.0, min(3.0, eff)), 2)
+
+    if eff >= 0.6 and avg_oos > 0:
+        risk_lbl = "Düşük Aşırı Uyum Riski (Güçlü OOS Genelleme)"
+    elif avg_oos >= 0:
+        risk_lbl = "Orta Aşırı Uyum Riski (Dengeli OOS)"
+    else:
+        risk_lbl = "Yüksek Aşırı Uyum / Rejim Hassasiyeti (Parametre Gözden Geçirilmeli)"
+
+    return WalkForwardResult(
+        symbol=symbol, folds_count=len(folds),
+        avg_is_return_pct=round(avg_is, 2), avg_oos_return_pct=round(avg_oos, 2),
+        compounded_oos_return_pct=round((comp_oos - 1.0) * 100.0, 2),
+        compounded_bh_return_pct=round((comp_bh - 1.0) * 100.0, 2),
+        oos_efficiency_ratio=eff, overfitting_risk_tr=risk_lbl, folds=[asdict(x) for x in folds],
+    )

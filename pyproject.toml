@@ -1,0 +1,9 @@
+[project]
+name = "bist-signal-bot"
+version = "1.0.0"
+description = "Borsa Istanbul Multi-Strategy Signal, Backtest & Paper Trading System"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BIST Quant Terminal v3.5 — Tüm 649 BIST Enstrümanı, ML, USD &amp; Portföy Sistemi</title>
+  <meta name="description" content="Borsa İstanbul'daki tüm 649 hisse ve BYF için canlı çoklu strateji taraması, sektör ısı haritası, TL/USD enflasyon analizi, ML meta-etiketleme, PPF portföy backtesti ve Monte Carlo risk terminali." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">BQ</span>
+        <div>
+          <h1 class="brand-title">BIST Quant Terminal v3.5</h1>
+          <p class="brand-sub" id="brand-sub">649 Borsa İstanbul Enstrümanı · TL/USD · ML · Çift Strateji + PPF · KAP</p>
+        </div>
+      </div>
+
+      <nav class="main-nav" aria-label="Ana çalışma alanları">
+        <button id="nav-screener" class="nav-btn active" data-tab="screener">Tüm BIST (649)</button>
+        <button id="nav-heatmap" class="nav-btn" data-tab="heatmap">Sektör Haritası</button>
+        <button id="nav-analyzer" class="nav-btn" data-tab="analyzer">Teknik, ML &amp; USD</button>
+        <button id="nav-backtest" class="nav-btn" data-tab="backtest">Backtest &amp; MC</button>
+        <button id="nav-portfolio" class="nav-btn" data-tab="portfolio">Portföy &amp; Korelasyon</button>
+        <button id="nav-telegram" class="nav-btn" data-tab="telegram">Telegram &amp; EOD</button>
+        <button id="nav-settings" class="nav-btn" data-tab="settings">Ayarlar &amp; Kurum</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <input id="global-jump" type="search" class="jump-input" placeholder="Hisse aç (ör. KONTR)…" list="bist-symbol-list" aria-label="Hisse hızlı aç" />
+        <datalist id="bist-symbol-list"></datalist>
+
+        <div class="segmented" role="group" aria-label="Para birimi">
+          <button id="ccy-try" class="seg-btn active" data-ccy="TRY">₺ TRY</button>
+          <button id="ccy-usd" class="seg-btn" data-ccy="USD">$ USD</button>
+        </div>
+
+        <label class="compact-param" title="Lot hesaplama sermayesi (TL)">
+          <span>₺</span>
+          <input id="global-equity" class="mono" type="number" value="250000" step="25000" min="10000" />
+        </label>
+        <label class="compact-param" title="İşlem başına risk (%)">
+          <span>Risk%</span>
+          <input id="global-risk" class="mono narrow" type="number" value="1.0" step="0.25" min="0.25" max="5" />
+        </label>
+
+        <button id="theme-toggle" class="btn btn-ghost btn-sm">Açık Mod</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="telemetry-strip" aria-label="Makro ve Tam BIST Piyasa Genişliği">
+    <div class="container telemetry-grid">
+      <div class="tele-cell">
+        <div class="tele-head">
+          <span>XU100 (TL &amp; USD)</span>
+          <span class="regime-tag" id="regime-badge">Yükleniyor…</span>
+        </div>
+        <div class="tele-main">
+          <span class="mono" id="regime-price">—</span>
+          <span class="mono" id="regime-chg">—</span>
+          <span class="mono muted" id="regime-usd" style="font-size:12px">—</span>
+        </div>
+        <div class="tele-sub" id="regime-summary">Borsa İstanbul piyasa rejimi hesaplanıyor…</div>
+      </div>
+
+      <div class="tele-cell">
+        <div class="tele-head">
+          <span>Rejim Risk Çarpanı</span>
+          <span class="mono" id="tele-usdtry">USD/TRY —</span>
+        </div>
+        <div class="tele-main">
+          <span class="mono" id="regime-mult">—</span>
+        </div>
+        <div class="tele-sub" id="tele-asof">Canlı BIST verisi senkronize ediliyor…</div>
+      </div>
+
+      <div class="tele-cell">
+        <div class="tele-head">
+          <span>Tam Piyasa Genişliği (649)</span>
+          <span class="mono" id="breadth-rsi">Ort. RSI —</span>
+        </div>
+        <div class="breadth-bar" id="full-breadth-bar">
+          <div class="bb-up" style="width:33%"></div>
+          <div class="bb-flat" style="width:34%"></div>
+          <div class="bb-down" style="width:33%"></div>
+        </div>
+        <div class="tele-sub mono" id="breadth-counts">Yükselen / Yatay / Düşen · EMA50+: —</div>
+      </div>
+
+      <div class="tele-cell">
+        <div class="tele-head">
+          <span>Sinyal &amp; Hacim Özeti</span>
+          <span class="mono" id="tele-turnover">Hacim —</span>
+        </div>
+        <div class="tele-main mono" id="telemetry-signals" style="font-size:13px">—</div>
+        <div class="tele-sub" id="telemetry-illusion">Enflasyon İllüzyonu &amp; Tepki AL özeti</div>
+      </div>
+    </div>
+  </section>
+
+  <main class="container main-content">
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <!-- ==================== TAB 1: ALL 649 BIST SCREENER ==================== -->
+    <section id="tab-screener" class="tab-panel active">
+      <div class="segment-strip" id="market-segments">
+        <button class="seg-pill active" data-market="ALL">Tümü <span class="count-badge mono" id="mkt-cnt-ALL">649</span></button>
+        <button class="seg-pill" data-market="BIST30">BIST 30 <span class="count-badge mono" id="mkt-cnt-BIST30">30</span></button>
+        <button class="seg-pill" data-market="BIST100">BIST 100 <span class="count-badge mono" id="mkt-cnt-BIST100">100</span></button>
+        <button class="seg-pill" data-market="STARS">Yıldız Pazar <span class="count-badge mono" id="mkt-cnt-STARS">0</span></button>
+        <button class="seg-pill" data-market="MAIN">Ana Pazar <span class="count-badge mono" id="mkt-cnt-MAIN">0</span></button>
+        <button class="seg-pill" data-market="SUBMARKET">Alt Pazar <span class="count-badge mono" id="mkt-cnt-SUBMARKET">0</span></button>
+        <button class="seg-pill" data-market="YIP_POIP">YİP &amp; PÖİP <span class="count-badge mono" id="mkt-cnt-YIP_POIP">0</span></button>
+        <button class="seg-pill" data-market="BYF">BYF &amp; Sertifika <span class="count-badge mono" id="mkt-cnt-BYF">0</span></button>
+      </div>
+
+      <div class="toolbar">
+        <div class="summary-strip">
+          <button class="filter-chip active" data-signal-filter="ALL">Tümü <span class="mono" id="cnt-all">0</span></button>
+          <button class="filter-chip" data-signal-filter="BUY_ALL">AL / Güçlü AL <span class="mono" id="cnt-buy">0</span></button>
+          <button class="filter-chip" data-signal-filter="MR">⚡ Tepki AL <span class="mono" id="cnt-mr">0</span></button>
+          <button class="filter-chip" data-signal-filter="HOLD">İzle / Tut <span class="mono" id="cnt-hold">0</span></button>
+          <button class="filter-chip" data-signal-filter="SELL_ALL">SAT / Güçlü SAT <span class="mono" id="cnt-sell">0</span></button>
+          <button class="filter-chip" data-signal-filter="VALUE_MOM">Not A/B + Pozitif Skor</button>
+          <button class="filter-chip" data-signal-filter="SAFE_ONLY">Güvenli Pazarlar</button>
+        </div>
+
+        <div class="toolbar-group">
+          <select id="scan-sector" aria-label="Sektör filtresi">
+            <option value="ALL">Tüm Sektörler</option>
+          </select>
+          <input id="scan-search" type="search" class="search-input" placeholder="649 BIST içinde ara (sembol/ad)…" />
+          <select id="scan-page-size" aria-label="Sayfa boyutu">
+            <option value="50" selected>50 / sayfa</option>
+            <option value="100">100 / sayfa</option>
+            <option value="250">250 / sayfa</option>
+            <option value="1000">Tümü (649)</option>
+          </select>
+          <button id="btn-sync-universe" class="btn btn-secondary" title="Yeni halka arzları canlı çek">Katalog Yenile</button>
+          <a id="btn-export-csv" class="btn btn-secondary" href="/api/export/signals.csv?universe=bist_tum" download>CSV (649)</a>
+          <button id="btn-run-scan" class="btn btn-primary">Canlı Yenile</button>
+        </div>
+      </div>
+
+      <div class="surface table-wrap">
+        <table class="data-table" id="scanner-table">
+          <thead>
+            <tr>
+              <th class="sortable" data-sort="symbol">Sembol / Şirket</th>
+              <th class="sortable" data-sort="submarket">Pazar</th>
+              <th class="sortable" data-sort="signal">Sinyal</th>
+              <th class="num sortable sort-active" data-sort="composite_score">Skor ↓</th>
+              <th class="num sortable" data-sort="price" id="th-price">Fiyat (₺)</th>
+              <th class="num sortable" data-sort="change_pct">Gün %</th>
+              <th class="num sortable" data-sort="perf_1m_pct">1A %</th>
+              <th class="num sortable" data-sort="perf_1y_usd_pct">1Y Reel (USD)</th>
+              <th class="num sortable" data-sort="rsi">RSI</th>
+              <th class="num sortable" data-sort="mr_score">⚡ Tepki</th>
+              <th class="num sortable" data-sort="pe_ratio">F/K · Not</th>
+              <th class="num sortable" data-sort="stop_loss">Stop / TP1</th>
+              <th class="num sortable" data-sort="suggested_shares">Lot</th>
+            </tr>
+          </thead>
+          <tbody id="scanner-tbody">
+            <tr><td colspan="13" class="empty-cell">Tüm 649 Borsa İstanbul verisi yükleniyor…</td></tr>
+          </tbody>
+        </table>
+        <div class="pagination-bar">
+          <span class="mono" id="pag-info">—</span>
+          <div class="toolbar-group">
+            <button id="pag-prev" class="btn btn-secondary btn-sm">← Önceki</button>
+            <span class="mono" id="pag-pages">Sayfa 1 / 1</span>
+            <button id="pag-next" class="btn btn-secondary btn-sm">Sonraki →</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: SECTOR HEATMAP ==================== -->
+    <section id="tab-heatmap" class="tab-panel">
+      <div class="toolbar">
+        <div>
+          <h2 class="section-heading">Borsa İstanbul Sektör Performans &amp; Genişlik Haritası (649 Enstrüman)</h2>
+          <p class="muted" style="margin:2px 0 0;font-size:12px">Bir sektör kartına tıklayarak Tüm BIST Tarayıcıyı doğrudan o sektöre filtreleyebilirsiniz.</p>
+        </div>
+      </div>
+      <div id="sector-heatmap-grid" class="heatmap-grid"></div>
+    </section>
+
+    <!-- ==================== TAB 3: ANALYZER ==================== -->
+    <section id="tab-analyzer" class="tab-panel">
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <label class="field-inline">
+            <span>Hisse / BYF Sembolü</span>
+            <input id="analyze-symbol" type="text" value="THYAO" class="symbol-input" list="bist-symbol-list" />
+          </label>
+          <label class="field-inline">
+            <span>Periyot</span>
+            <select id="analyze-timeframe">
+              <option value="1d" selected>Günlük (1D)</option>
+              <option value="4h">4 Saatlik (4H)</option>
+              <option value="1wk">Haftalık (1W)</option>
+            </select>
+          </label>
+          <button id="btn-analyze" class="btn btn-primary">Analiz Et</button>
+        </div>
+        <div class="toolbar-group">
+          <button id="btn-quick-backtest" class="btn btn-secondary">Backtest / WFO</button>
+          <button id="btn-quick-buy" class="btn btn-buy">Sanal Portföye Al</button>
+        </div>
+      </div>
+
+      <div class="analyzer-layout">
+        <div class="surface chart-panel">
+          <div class="panel-head">
+            <div>
+              <div class="stock-heading">
+                <h2 id="an-title">THYAO — Türk Hava Yolları</h2>
+                <span class="signal-pill" id="an-signal-pill">—</span>
+              </div>
+              <p class="muted" id="an-subtitle" style="margin:3px 0 0;font-size:12px">Sektör · Veri Kaynağı · Tarih</p>
+            </div>
+            <div class="price-block">
+              <div class="price-big mono" id="an-price">—</div>
+              <div class="price-chg mono" id="an-chg">—</div>
+            </div>
+          </div>
+
+          <div class="chart-legend">
+            <span><i class="dot dot-ema21"></i>EMA 21</span>
+            <span><i class="dot dot-ema50"></i>EMA 50</span>
+            <span><i class="dot dot-st"></i>SuperTrend</span>
+            <span><i class="dot dot-sl"></i>Stop-Loss</span>
+            <span><i class="dot dot-tp"></i>TP1 / TP2</span>
+          </div>
+
+          <div class="canvas-wrap">
+            <canvas id="price-chart" width="900" height="390"></canvas>
+            <div id="chart-tooltip" class="chart-tooltip hidden"></div>
+          </div>
+          <div class="canvas-wrap rsi-wrap">
+            <canvas id="rsi-chart" width="900" height="120"></canvas>
+          </div>
+        </div>
+
+        <aside class="side-stack">
+          <div class="surface card">
+            <h3 class="card-title">5 Bileşenli Skor &amp; Ichimoku</h3>
+            <div class="score-hero">
+              <span class="mono score-big" id="an-score">—</span>
+              <span class="muted">Güven: <strong class="mono" id="an-conf">—</strong></span>
+            </div>
+            <div id="pillar-bars" class="pillar-list"></div>
+            <div id="mtf-box" class="mtf-box hidden"></div>
+          </div>
+
+          <div class="surface card">
+            <h3 class="card-title">USD Analiz, ML &amp; Temel Profil</h3>
+            <div class="kv-grid" id="fundamental-grid"></div>
+          </div>
+
+          <div class="surface card">
+            <h3 class="card-title">ATR Risk &amp; Pozisyon Planı</h3>
+            <div class="kv-grid" id="trade-plan-grid"></div>
+            <p class="plan-note" id="trade-plan-note"></p>
+          </div>
+
+          <div class="surface card">
+            <h3 class="card-title">KAP / Haber Akışı &amp; Uyarılar</h3>
+            <ul id="reasons-list" class="bullet-list"></ul>
+            <ul id="warnings-list" class="bullet-list warning"></ul>
+            <div id="kap-headlines" class="mt-12" style="font-size:12px"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: BACKTEST, PPF & MONTE CARLO ==================== -->
+    <section id="tab-backtest" class="tab-panel">
+      <div class="summary-strip">
+        <button class="filter-chip active" data-bt-mode="single">Tek Hisse Backtest + MC</button>
+        <button class="filter-chip" data-bt-mode="portfolio">Çift Strateji + PPF Portföy</button>
+        <button class="filter-chip" data-bt-mode="walkforward">Walk-Forward Doğrulama (IS/OOS)</button>
+      </div>
+
+      <div id="bt-mode-single" class="surface card">
+        <div class="form-row">
+          <label class="field"><span>Hisse</span><input id="bt-symbol" type="text" value="TUPRS" list="bist-symbol-list" /></label>
+          <label class="field"><span>Periyot</span><select id="bt-timeframe"><option value="1d" selected>Günlük (1D)</option><option value="1wk">Haftalık (1W)</option></select></label>
+          <label class="field"><span>Süre</span><select id="bt-period"><option value="1y">1 Yıl</option><option value="2y" selected>2 Yıl</option><option value="3y">3 Yıl</option></select></label>
+          <label class="field"><span>Sermaye (₺)</span><input id="bt-capital" type="number" value="250000" step="25000" min="10000" /></label>
+          <label class="field"><span>AL Eşiği</span><input id="bt-threshold" type="number" value="35" min="10" max="80" /></label>
+          <label class="checkbox-inline align-end"><input type="checkbox" id="bt-regime" checked /><span>XU100 Rejim</span></label>
+          <button id="btn-run-backtest" class="btn btn-primary align-end">Tek Hisse Test Et</button>
+        </div>
+      </div>
+
+      <div id="bt-mode-portfolio" class="surface card hidden">
+        <div class="form-row">
+          <label class="field"><span>Evren</span><select id="pbt-universe"><option value="bist30" selected>BIST 30</option><option value="quick">İlk 10 (Hızlı)</option></select></label>
+          <label class="field"><span>Süre</span><select id="pbt-period"><option value="1y">1 Yıl</option><option value="2y" selected>2 Yıl</option></select></label>
+          <label class="field"><span>Maks. Pozisyon</span><input id="pbt-maxpos" type="number" value="6" min="2" max="15" /></label>
+          <label class="field"><span>Sektör Tavanı %</span><input id="pbt-sector" type="number" value="30" min="15" max="100" /></label>
+          <label class="field"><span>Yıllık PPF Faizi %</span><input id="pbt-ppf" type="number" value="42" min="0" max="100" /></label>
+          <label class="field"><span>AL Eşiği</span><input id="pbt-threshold" type="number" value="42" min="15" max="75" /></label>
+          <label class="checkbox-inline align-end"><input type="checkbox" id="pbt-mr" checked /><span>Tepki AL (MR)</span></label>
+          <button id="btn-run-pbt" class="btn btn-primary align-end">PPF Portföy Test Et</button>
+        </div>
+      </div>
+
+      <div id="bt-mode-walkforward" class="surface card hidden">
+        <div class="form-row">
+          <label class="field"><span>Hisse</span><input id="wf-symbol" type="text" value="ASELS" list="bist-symbol-list" /></label>
+          <label class="field"><span>Süre</span><select id="wf-period"><option value="2y">2 Yıl</option><option value="3y" selected>3 Yıl</option><option value="5y">5 Yıl</option></select></label>
+          <label class="field"><span>Dilim</span><select id="wf-folds"><option value="3" selected>3 Dilim</option><option value="4">4 Dilim</option></select></label>
+          <button id="btn-run-wf" class="btn btn-primary align-end">Walk-Forward Doğrula</button>
+        </div>
+      </div>
+
+      <div id="bt-kpis" class="kpi-grid"></div>
+
+      <div id="bt-chart-card" class="dual-chart-grid">
+        <div class="surface card">
+          <div class="panel-head">
+            <h3 class="card-title" id="bt-chart-title">Sermaye Eğrisi: Strateji vs Benchmark</h3>
+            <div class="chart-legend" style="margin:0">
+              <span><i class="dot dot-tp"></i>Strateji</span>
+              <span><i class="dot dot-ema50"></i>Benchmark</span>
+            </div>
+          </div>
+          <div class="canvas-wrap"><canvas id="equity-chart" width="760" height="290"></canvas></div>
+        </div>
+        <div class="surface card">
+          <div class="panel-head">
+            <h3 class="card-title" id="mc-chart-title">Monte Carlo Stres Testi (1.000 Senaryo)</h3>
+            <span class="muted mono" style="font-size:11.5px" id="mc-summary">P5 / Medyan / P95</span>
+          </div>
+          <div class="canvas-wrap"><canvas id="mc-chart" width="540" height="290"></canvas></div>
+        </div>
+      </div>
+
+      <div class="surface table-wrap">
+        <div class="panel-head pad-head">
+          <h3 class="card-title" id="bt-table-title">İşlem Geçmişi</h3>
+          <span class="muted mono" id="bt-trade-count">0 kayıt</span>
+        </div>
+        <table class="data-table">
+          <thead id="bt-thead">
+            <tr>
+              <th>Giriş</th><th>Çıkış</th><th class="num">Giriş ₺</th><th class="num">Çıkış ₺</th>
+              <th class="num">Lot</th><th class="num">Net K/Z</th><th class="num">Getiri %</th>
+              <th class="num">R</th><th>Neden</th>
+            </tr>
+          </thead>
+          <tbody id="bt-trades-tbody">
+            <tr><td colspan="9" class="empty-cell">Test çalıştırmak için yukarıdaki butona tıklayın.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: PAPER PORTFOLIO & CORRELATION ==================== -->
+    <section id="tab-portfolio" class="tab-panel">
+      <div class="toolbar">
+        <h2 class="section-heading">Sanal Portföy &amp; 60 Günlük Korelasyon Matrisi</h2>
+        <div class="toolbar-group">
+          <button id="btn-pf-refresh" class="btn btn-primary">Fiyatları Güncelle &amp; SL/TP Kontrol</button>
+          <button id="btn-pf-reset" class="btn btn-ghost">Portföyü Sıfırla</button>
+        </div>
+      </div>
+
+      <div id="pf-kpis" class="kpi-grid"></div>
+
+      <div class="portfolio-grid">
+        <div class="surface table-wrap">
+          <div class="panel-head pad-head">
+            <h3 class="card-title">Açık Pozisyonlar</h3>
+            <span class="muted" id="pf-pos-limit">—</span>
+          </div>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Hisse</th><th class="num">Lot</th><th class="num">Maliyet</th><th class="num">Son Fiyat</th>
+                <th class="num">Açık K/Z</th><th class="num">Stop / TP1</th><th>İşlem</th>
+              </tr>
+            </thead>
+            <tbody id="pf-positions-tbody">
+              <tr><td colspan="7" class="empty-cell">Açık pozisyon yok.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="surface card">
+          <h3 class="card-title">Sektör Dağılımı</h3>
+          <div id="pf-sectors" class="pillar-list"></div>
+        </div>
+      </div>
+
+      <div class="surface card">
+        <div class="panel-head mb-12">
+          <h3 class="card-title" style="margin:0">60 Günlük Getiri Korelasyon Matrisi (Korelasyon Kilidi ≥ 0.78)</h3>
+          <div class="toolbar-group">
+            <input id="corr-symbols" type="text" value="THYAO,ASELS,TUPRS,GARAN,BIMAS,TOASO" style="width:280px" />
+            <button id="btn-run-corr" class="btn btn-secondary btn-sm">Matrisi Hesapla</button>
+          </div>
+        </div>
+        <div class="table-wrap" id="corr-matrix-wrap">
+          <p class="muted" style="margin:0">Matrisi hesaplamak için butona tıklayın.</p>
+        </div>
+      </div>
+
+      <div class="surface table-wrap">
+        <div class="panel-head pad-head"><h3 class="card-title">Gerçekleşen Sanal İşlemler</h3></div>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Tarih</th><th>Sembol</th><th>Yön</th><th class="num">Lot</th>
+              <th class="num">Fiyat</th><th class="num">Komisyon</th><th class="num">Net K/Z</th><th>Açıklama</th>
+            </tr>
+          </thead>
+          <tbody id="pf-history-tbody">
+            <tr><td colspan="8" class="empty-cell">Henüz işlem kaydı yok.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 6: TELEGRAM, EOD & WEBHOOK ==================== -->
+    <section id="tab-telegram" class="tab-panel">
+      <div class="telegram-grid">
+        <div class="surface card">
+          <h2 class="card-title">Çift Yönlü İnteraktif Telegram Komut Konsolu</h2>
+          <p class="muted mb-12" style="font-size:12px">
+            <code>python run.py telegram-bot</code> komutunu anlık test edin:
+            <code>/rejim</code>, <code>/tara bist30</code>, <code>/analiz KONTR</code>, <code>/backtest ASELS</code>, <code>/portfoy</code>.
+          </p>
+          <div class="toolbar-group mb-12">
+            <input id="tg-cmd-input" type="text" value="/rejim" style="flex:1;min-width:190px" />
+            <button id="btn-tg-cmd" class="btn btn-primary">Komutu Çalıştır</button>
+          </div>
+          <div class="summary-strip mb-12">
+            <button class="filter-chip tg-quick" data-cmd="/rejim">/rejim</button>
+            <button class="filter-chip tg-quick" data-cmd="/tara bist30">/tara bist30</button>
+            <button class="filter-chip tg-quick" data-cmd="/analiz THYAO">/analiz THYAO</button>
+            <button class="filter-chip tg-quick" data-cmd="/backtest ASELS">/backtest ASELS</button>
+            <button class="filter-chip tg-quick" data-cmd="/portfoy">/portfoy</button>
+          </div>
+          <div id="tg-cmd-out" class="tg-preview">Komut yanıtı burada görünecek…</div>
+        </div>
+
+        <div class="surface card">
+          <div class="panel-head mb-12">
+            <h3 class="card-title" style="margin:0">18:15 TRT Gün Sonu Özeti &amp; Sinyal Kartı</h3>
+            <button id="btn-gen-eod" class="btn btn-secondary btn-sm">Gün Sonu Raporu Üret</button>
+          </div>
+          <div id="eod-preview-box" class="tg-preview mb-12">18:15 TRT raporunu görmek için butona basın.</div>
+
+          <div class="stack-form">
+            <div class="kv-grid">
+              <label class="field"><span>Hisse</span><input id="tg-symbol" type="text" value="THYAO" list="bist-symbol-list" /></label>
+              <label class="field"><span>Chat ID</span><input id="tg-chat" type="text" placeholder="-1001234567890" /></label>
+            </div>
+            <label class="field"><span>Bot Token (Opsiyonel)</span><input id="tg-token" type="password" placeholder="123456:ABC-DEF..." /></label>
+            <div class="toolbar-group">
+              <button id="btn-tg-preview" class="btn btn-secondary">Mesaj Önizle</button>
+              <button id="btn-tg-send" class="btn btn-primary">Canlı Test Gönder</button>
+            </div>
+          </div>
+          <div id="tg-preview-box" class="tg-preview mt-12">Önizleme oluşturmak için tıklayın.</div>
+          <p id="tg-status" class="muted mt-12"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 7: SETTINGS & BROKERS ==================== -->
+    <section id="tab-settings" class="tab-panel">
+      <div class="telegram-grid">
+        <div class="surface card">
+          <div class="panel-head mb-16">
+            <h2 class="card-title">Dinamik Strateji &amp; Risk Ayarları (SQLite)</h2>
+            <div class="toolbar-group">
+              <button id="btn-settings-reset" class="btn btn-ghost btn-sm">Varsayılana Dön</button>
+              <button id="btn-settings-save" class="btn btn-primary btn-sm">Kaydet ve Uygula</button>
+            </div>
+          </div>
+
+          <div class="kv-grid mb-16">
+            <label class="field"><span>İşlem Başına Risk (%)</span><input id="set-risk" type="number" step="0.1" min="0.25" max="5" /></label>
+            <label class="field"><span>Maks. Pozisyon (%)</span><input id="set-maxpospct" type="number" step="1" min="5" max="40" /></label>
+            <label class="field"><span>Maks. Açık Pozisyon</span><input id="set-maxopen" type="number" min="1" max="20" /></label>
+            <label class="field"><span>Sektör Tavanı (%)</span><input id="set-maxsec" type="number" min="10" max="100" /></label>
+            <label class="field"><span>ATR Stop Çarpanı</span><input id="set-atrmult" type="number" step="0.1" min="1" max="4" /></label>
+            <label class="field"><span>TP1 R Çarpanı</span><input id="set-tp1" type="number" step="0.1" min="1.2" max="5" /></label>
+          </div>
+
+          <h3 class="card-title">5 Bileşen Ağırlıkları (Otomatik Normalize)</h3>
+          <div class="kv-grid mb-16">
+            <label class="field"><span>Trend Ağırlığı</span><input id="set-w-trend" type="number" step="0.05" min="0" max="1" /></label>
+            <label class="field"><span>Momentum Ağırlığı</span><input id="set-w-mom" type="number" step="0.05" min="0" max="1" /></label>
+            <label class="field"><span>Hacim Ağırlığı</span><input id="set-w-vol" type="number" step="0.05" min="0" max="1" /></label>
+            <label class="field"><span>Yapı &amp; D/D Ağırlığı</span><input id="set-w-struct" type="number" step="0.05" min="0" max="1" /></label>
+            <label class="field"><span>XU100 RS Ağırlığı</span><input id="set-w-rs" type="number" step="0.05" min="0" max="1" /></label>
+            <label class="field"><span>Maks. F/K Limiti</span><input id="set-maxpe" type="number" step="1" min="5" max="200" /></label>
+          </div>
+
+          <div class="stack-form">
+            <label class="checkbox-inline"><input type="checkbox" id="set-ichi" /><span>Ichimoku Bulutu Trend Bonusu</span></label>
+            <label class="checkbox-inline"><input type="checkbox" id="set-div" /><span>Otomatik RSI / MACD Uyumsuzluk Tespiti</span></label>
+            <label class="checkbox-inline"><input type="checkbox" id="set-vbts" /><span>BIST VBTS / Tavan-Taban &amp; Likidite Koruması</span></label>
+            <label class="checkbox-inline"><input type="checkbox" id="set-fund" /><span>Temel Analiz (F/K) Katı Filtresi</span></label>
+          </div>
+        </div>
+
+        <div class="surface card">
+          <h2 class="card-title">Aracı Kurum, C# Köprü &amp; TradingView Webhook</h2>
+          <p class="muted mb-12" style="font-size:12px">
+            Emir iletim katmanı strateji motorundan ayrılmıştır ve canlı adaptörler varsayılan olarak güvenli Dry-Run kilidiyle çalışır.
+          </p>
+          <div id="brokers-list" class="stack-form mb-16"></div>
+          <div class="tg-preview mono" style="font-size:11.5px">POST /api/webhooks/tradingview
+{"secret":"GIZLI_ANAHTAR","symbol":"{{ticker}}","action":"BUY","price":{{close}}}</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>BIST Quant Terminal v3.5 — Tüm 649 Borsa İstanbul Enstrümanı, TL/USD, ML, Çift Strateji + PPF</span>
+      <span>⚠️ Sistem teknik analiz, temel oranlar ve istatistiksel modelleme üretir; yatırım tavsiyesi değildir.</span>
+    </div>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

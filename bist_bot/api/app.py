@@ -1,0 +1,780 @@
+"""FastAPI REST API & Web Dashboard server for BIST Quant Signal Bot (v3.5)."""
+
+from __future__ import annotations
+
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from bist_bot import __version__
+from bist_bot.backtest.engine import run_backtest
+from bist_bot.backtest.portfolio_engine import run_portfolio_backtest, run_walk_forward
+from bist_bot.brokers import list_broker_statuses
+from bist_bot.config import BotConfig, DEFAULT_CONFIG
+from bist_bot.data.bist_screener import AllBistScreener
+from bist_bot.data.demo_provider import DemoMarketDataProvider
+from bist_bot.data.fundamentals import FundamentalProvider
+from bist_bot.data.kap_news import KAPNewsMonitor
+from bist_bot.data.yahoo_provider import YahooFinanceProvider
+from bist_bot.indicators.technical import compute_indicators
+from bist_bot.ml.meta_labeler import evaluate_meta_probability
+from bist_bot.notifications.telegram import TelegramNotifier
+from bist_bot.notifications.telegram_bot import InteractiveTelegramBot
+from bist_bot.paper.portfolio import PaperPortfolio
+from bist_bot.reporting.eod_report import build_eod_report, screener_items_to_csv, signals_to_csv
+from bist_bot.risk.portfolio_risk import check_correlation_guard, compute_correlation_matrix, run_monte_carlo
+from bist_bot.settings_store import SettingsStore
+from bist_bot.strategy.regime import evaluate_market_regime
+from bist_bot.strategy.scoring import scan_universe_full, score_symbol
+from bist_bot.strategy.usd_analysis import compute_usd_analysis, fetch_usdtry
+from bist_bot.universe import BIST_STOCKS, get_universe, normalize_symbol, search_stocks, sync_bist_universe
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+
+
+class BacktestRequest(BaseModel):
+    symbol: str = Field(..., examples=["THYAO"])
+    timeframe: str = Field("1d", pattern="^(1d|4h|1wk)$")
+    period: str = Field("2y")
+    initial_capital: float = Field(250_000.0, gt=1000)
+    buy_threshold: float = Field(35.0, ge=0, le=90)
+    sell_threshold: float = Field(-30.0, ge=-90, le=0)
+    use_regime_filter: bool = True
+    demo: bool = False
+
+
+class PortfolioBacktestRequest(BaseModel):
+    universe: str = Field("bist30")
+    period: str = Field("2y")
+    initial_capital: float = Field(250_000.0, gt=1000)
+    max_positions: int = Field(6, ge=2, le=15)
+    max_sector_pct: float = Field(30.0, ge=10.0, le=100.0)
+    buy_threshold: float = Field(42.0, ge=10.0, le=80.0)
+    annual_ppf_rate_pct: float = Field(42.0, ge=0.0, le=100.0)
+    enable_mean_reversion: bool = True
+    max_correlation: float = Field(0.78, ge=0.3, le=1.0)
+    demo: bool = False
+
+
+class WalkForwardRequest(BaseModel):
+    symbol: str = Field("ASELS")
+    period: str = Field("3y")
+    n_folds: int = Field(3, ge=2, le=5)
+    initial_capital: float = Field(250_000.0, gt=1000)
+    demo: bool = False
+
+
+class MonteCarloRequest(BaseModel):
+    symbol: str = Field("TUPRS")
+    period: str = Field("2y")
+    initial_capital: float = Field(250_000.0, gt=1000)
+    simulations: int = Field(1000, ge=100, le=5000)
+    demo: bool = False
+
+
+class TradingViewWebhookRequest(BaseModel):
+    secret: str = ""
+    symbol: str = Field(..., examples=["THYAO"])
+    action: str = Field(..., pattern="^(BUY|SELL|AL|SAT|buy|sell|al|sat)$")
+    price: float | None = None
+    strategy: str = "TradingView Pine"
+    auto_paper_trade: bool = False
+    notify_telegram: bool = True
+    demo: bool = False
+
+
+class SettingsUpdateRequest(BaseModel):
+    risk_per_trade_pct: float | None = Field(None, ge=0.25, le=5.0)
+    max_position_pct: float | None = Field(None, ge=5.0, le=40.0)
+    max_open_positions: int | None = Field(None, ge=1, le=20)
+    max_sector_pct: float | None = Field(None, ge=10.0, le=100.0)
+    atr_stop_multiplier: float | None = Field(None, ge=1.0, le=4.0)
+    tp1_r_multiple: float | None = Field(None, ge=1.2, le=5.0)
+    tp2_r_multiple: float | None = Field(None, ge=2.0, le=8.0)
+    weight_trend: float | None = Field(None, ge=0.0, le=1.0)
+    weight_momentum: float | None = Field(None, ge=0.0, le=1.0)
+    weight_volume: float | None = Field(None, ge=0.0, le=1.0)
+    weight_structure: float | None = Field(None, ge=0.0, le=1.0)
+    weight_relative_strength: float | None = Field(None, ge=0.0, le=1.0)
+    enable_ichimoku_bonus: bool | None = None
+    enable_divergence_bonus: bool | None = None
+    enable_vbts_guard: bool | None = None
+    enable_fundamental_filter: bool | None = None
+    min_daily_turnover_try: float | None = Field(None, ge=0.0)
+    max_pe_ratio: float | None = Field(None, ge=5.0, le=200.0)
+    broker_mode: str | None = Field(None, pattern="^(paper|algolab|matriks|idealdata)$")
+
+
+class PaperBuyRequest(BaseModel):
+    symbol: str
+    shares: int = Field(..., gt=0)
+    price: float = Field(..., gt=0)
+    stop_loss: float = Field(..., gt=0)
+    tp1: float = Field(..., gt=0)
+    tp2: float = Field(..., gt=0)
+    note: str = ""
+
+
+class PaperSellRequest(BaseModel):
+    symbol: str
+    price: float = Field(..., gt=0)
+    shares: int | None = None
+    reason: str = "MANUAL_SELL"
+
+
+class PortfolioResetRequest(BaseModel):
+    initial_capital: float = Field(250_000.0, gt=1000)
+
+
+class TelegramTestRequest(BaseModel):
+    symbol: str = "THYAO"
+    bot_token: str | None = None
+    chat_id: str | None = None
+    dry_run: bool = True
+
+
+class TelegramCommandRequest(BaseModel):
+    command: str = Field(..., examples=["/rejim"])
+    demo: bool = False
+
+
+class TelegramWebhookSetupRequest(BaseModel):
+    public_url: str | None = None
+    secret_token: str | None = None
+
+
+def _detect_public_base_url() -> str:
+    url = os.getenv("PUBLIC_BASE_URL", "").strip() or os.getenv("RENDER_EXTERNAL_URL", "").strip()
+    if not url:
+        koyeb = os.getenv("KOYEB_PUBLIC_DOMAIN", "").strip()
+        if koyeb:
+            url = f"https://{koyeb}" if not koyeb.startswith("http") else koyeb
+    return url.rstrip("/")
+
+
+def create_app(config: BotConfig | None = None) -> FastAPI:
+    cfg = config or DEFAULT_CONFIG
+
+    yahoo_provider = YahooFinanceProvider(config=cfg, allow_demo_fallback=True)
+    demo_provider = DemoMarketDataProvider()
+    portfolio = PaperPortfolio(config=cfg)
+    settings_store = SettingsStore(config=cfg)
+    fund_provider = FundamentalProvider(config=cfg)
+    kap_monitor = KAPNewsMonitor(config=cfg)
+    bist_screener = AllBistScreener(config=cfg)
+
+    @asynccontextmanager
+    async def _lifespan(_app: FastAPI):
+        public_url = _detect_public_base_url()
+        bot_tok = os.getenv("TELEGRAM_BOT_TOKEN", "").strip() or cfg.telegram_bot_token
+        if public_url.startswith("https://") and bot_tok and os.getenv("AUTO_REGISTER_WEBHOOK", "true").lower() == "true":
+            try:
+                bot = InteractiveTelegramBot(
+                    provider=yahoo_provider,
+                    portfolio=portfolio,
+                    settings_store=settings_store,
+                    bot_token=bot_tok,
+                    config=cfg,
+                )
+                bot.register_webhook(public_url, secret_token=os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip())
+            except Exception as exc:
+                print(f"[BIST-BOT] Otomatik Telegram Webhook kaydı atlandı: {exc}")
+        yield
+
+    app = FastAPI(
+        title="BIST Quant Signal Bot API",
+        version=__version__,
+        description="Borsa İstanbul v3.5 — Tüm 649 BIST Enstrümanı, USD Analiz, ML Meta-Labeling, Çift Strateji + PPF Portföy Backtest, Monte Carlo, KAP, TradingView & 7/24 Telegram Webhook API",
+        lifespan=_lifespan,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    def _get_provider(demo: bool = False):
+        return demo_provider if demo else yahoo_provider
+
+    @app.get("/api/health")
+    def health() -> dict[str, Any]:
+        pub = _detect_public_base_url()
+        return {
+            "status": "ok",
+            "version": __version__,
+            "universe_size": len(BIST_STOCKS),
+            "telegram_webhook_ready": bool(pub.startswith("https://") and (os.getenv("TELEGRAM_BOT_TOKEN") or cfg.telegram_bot_token)),
+        }
+
+    @app.get("/api/universe")
+    def list_universe(
+        q: str = Query(""),
+        sector: str = Query("ALL"),
+        submarket: str = Query("ALL"),
+        limit: int = Query(800, ge=1, le=1200),
+    ) -> dict[str, Any]:
+        stocks = search_stocks(query=q, sector=sector, limit=limit, submarket=submarket)
+        sectors = sorted({s.sector for s in BIST_STOCKS})
+        return {
+            "total_catalog": len(BIST_STOCKS),
+            "returned": len(stocks),
+            "sectors": sectors,
+            "stocks": [
+                {
+                    "symbol": s.symbol,
+                    "name": s.name,
+                    "sector": s.sector,
+                    "submarket": s.submarket,
+                    "submarket_tr": s.submarket_tr,
+                    "instrument_type": s.instrument_type,
+                    "is_bist30": s.is_bist30,
+                    "is_bist100": s.is_bist100,
+                    "market_cap": s.market_cap,
+                    "rank": s.rank,
+                }
+                for s in stocks
+            ],
+        }
+
+    @app.post("/api/universe/sync")
+    def api_sync_universe() -> dict[str, Any]:
+        try:
+            return sync_bist_universe()
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"BIST katalog güncelleme hatası: {exc}") from exc
+
+    @app.get("/api/settings")
+    def get_settings() -> dict[str, Any]:
+        return {"settings": settings_store.load().to_dict()}
+
+    @app.put("/api/settings")
+    def update_settings(req: SettingsUpdateRequest) -> dict[str, Any]:
+        return {"settings": settings_store.save(req.model_dump(exclude_none=True)).to_dict()}
+
+    @app.post("/api/settings/reset")
+    def reset_settings() -> dict[str, Any]:
+        return {"settings": settings_store.reset().to_dict()}
+
+    @app.get("/api/brokers")
+    def api_brokers() -> dict[str, Any]:
+        return {"active_mode": settings_store.load().broker_mode, "brokers": list_broker_statuses()}
+
+    @app.get("/api/regime")
+    def get_regime(demo: bool = False, refresh: bool = False) -> dict[str, Any]:
+        prov = _get_provider(demo)
+        bench = prov.get_benchmark(timeframe="1d", force_refresh=refresh)
+        regime = evaluate_market_regime(bench.df)
+        xu_usd = None if demo else compute_usd_analysis(bench.df, fetch_usdtry(prov, period="1y", force_refresh=refresh))
+        return {"regime": regime.to_dict(), "xu100_usd": xu_usd.to_dict() if xu_usd else None, "source": bench.source}
+
+    @app.get("/api/fundamentals/{symbol}")
+    def api_fundamentals(symbol: str, refresh: bool = False) -> dict[str, Any]:
+        return {"fundamentals": fund_provider.get_fundamentals(normalize_symbol(symbol), force_refresh=refresh).to_dict()}
+
+    @app.get("/api/kap/{symbol}")
+    def api_kap(symbol: str, refresh: bool = False) -> dict[str, Any]:
+        return {"kap": kap_monitor.fetch_catalysts(normalize_symbol(symbol), force_refresh=refresh).to_dict()}
+
+    @app.get("/api/correlation")
+    def api_correlation(
+        symbols: str = Query("THYAO,ASELS,TUPRS,GARAN,BIMAS,TOASO"),
+        candidate: str | None = Query(None),
+        demo: bool = Query(False),
+    ) -> dict[str, Any]:
+        prov = _get_provider(demo)
+        sym_list = [normalize_symbol(s) for s in symbols.split(",") if s.strip()]
+        if candidate:
+            c_clean = normalize_symbol(candidate)
+            if c_clean not in sym_list:
+                sym_list.append(c_clean)
+        raw = prov.get_many_ohlcv(sym_list, timeframe="1d", period="6mo")
+        df_map = {k: v.df for k, v in raw.items() if not v.df.empty}
+        mat = compute_correlation_matrix(df_map, window=60)
+        guard = None
+        if candidate:
+            open_syms = [p["symbol"] for p in portfolio.get_summary()["positions"]]
+            guard = check_correlation_guard(normalize_symbol(candidate), open_syms or sym_list[:4], df_map).to_dict()
+        return {"symbols": list(df_map.keys()), "matrix": mat, "guard": guard}
+
+    @app.get("/api/scan")
+    def api_scan(
+        universe: str = Query("bist30"),
+        timeframe: str = Query("1d", pattern="^(1d|4h|1wk)$"),
+        offset: int = Query(0, ge=0),
+        limit: int | None = Query(None, ge=1, le=200),
+        mtf: bool = Query(False),
+        fundamentals: bool = Query(False),
+        refresh: bool = Query(False),
+        demo: bool = Query(False),
+    ) -> dict[str, Any]:
+        prov = _get_provider(demo)
+        rt = settings_store.load()
+        equity = portfolio.get_summary()["total_equity"]
+        # Protect browser scans on bist_tum from accidental 625-stock single request timeout unless limit specified
+        eff_limit = limit if limit is not None else (60 if universe.lower() in ("bist_tum", "all", "tum") else None)
+        regime, breadth, reports = scan_universe_full(
+            provider=prov,
+            universe_name=universe,
+            timeframe=timeframe,
+            equity_try=equity,
+            config=cfg,
+            include_mtf_4h=mtf,
+            include_fundamentals=fundamentals,
+            force_refresh=refresh,
+            settings=rt,
+            offset=offset,
+            limit=eff_limit,
+        )
+        xu_usd = None
+        if not demo:
+            bench_df = prov.get_benchmark(timeframe="1d").df
+            xu_usd = compute_usd_analysis(bench_df, fetch_usdtry(prov, period="1y"))
+        counts = {
+            "STRONG_BUY": sum(1 for r in reports if r.signal == "STRONG_BUY"),
+            "BUY": sum(1 for r in reports if r.signal == "BUY"),
+            "HOLD": sum(1 for r in reports if r.signal == "HOLD"),
+            "SELL": sum(1 for r in reports if r.signal == "SELL"),
+            "STRONG_SELL": sum(1 for r in reports if r.signal == "STRONG_SELL"),
+            "MEAN_REVERSION": sum(1 for r in reports if r.mean_reversion and r.mean_reversion.get("triggered")),
+        }
+        return {
+            "universe": universe,
+            "total_catalog": len(BIST_STOCKS),
+            "offset": offset,
+            "timeframe": timeframe,
+            "regime": regime.to_dict(),
+            "xu100_usd": xu_usd.to_dict() if xu_usd else None,
+            "breadth": breadth.to_dict(),
+            "counts": counts,
+            "signals": [r.to_dict() for r in reports],
+        }
+
+    @app.get("/api/screener/all")
+    def api_screener_all(
+        q: str = Query(""),
+        market: str = Query("ALL"),
+        sector: str = Query("ALL"),
+        signal: str = Query("ALL"),
+        equity: float | None = Query(None, ge=1000),
+        risk_pct: float | None = Query(None, ge=0.2, le=5.0),
+        refresh: bool = Query(False),
+        demo: bool = Query(False),
+    ) -> dict[str, Any]:
+        rt = settings_store.load()
+        pf_eq = equity if equity is not None else portfolio.get_summary()["total_equity"]
+        rk = risk_pct if risk_pct is not None else rt.risk_per_trade_pct
+        data = bist_screener.screen_all(
+            equity_try=pf_eq,
+            risk_per_trade_pct=rk,
+            force_refresh=refresh,
+            demo=demo,
+        )
+        items = data["items"]
+        mkt = market.strip().upper()
+        if mkt == "BIST30":
+            items = [x for x in items if x["is_bist30"]]
+        elif mkt == "BIST100":
+            items = [x for x in items if x["is_bist100"]]
+        elif mkt == "YIP_POIP":
+            items = [x for x in items if x["submarket"] in ("WL", "PMTP")]
+        elif mkt != "ALL":
+            items = [x for x in items if x["submarket"] == mkt]
+
+        if sector != "ALL":
+            items = [x for x in items if x["sector"] == sector]
+
+        sig = signal.strip().upper()
+        if sig == "BUY_ALL":
+            items = [x for x in items if x["signal"] in ("STRONG_BUY", "BUY")]
+        elif sig == "MR":
+            items = [x for x in items if x["mean_reversion"]["triggered"]]
+        elif sig == "HOLD":
+            items = [x for x in items if x["signal"] == "HOLD"]
+        elif sig == "SELL_ALL":
+            items = [x for x in items if x["signal"] in ("SELL", "STRONG_SELL")]
+        elif sig == "VALUE_MOM":
+            items = [x for x in items if x["fund_grade"] in ("A", "B") and x["composite_score"] >= 0]
+        elif sig == "SAFE_ONLY":
+            items = [x for x in items if not x["safety_risk"] and x["submarket"] not in ("WL", "PMTP")]
+
+        ql = q.strip().lower()
+        if ql:
+            items = [x for x in items if ql in x["symbol"].lower() or ql in x["name"].lower()]
+
+        return {
+            "total_catalog": len(BIST_STOCKS),
+            "total_count": data["total_count"],
+            "returned": len(items),
+            "as_of": data["as_of"],
+            "source": data["source"],
+            "usdtry_rate": data["usdtry_rate"],
+            "usdtry_1y_change_pct": data["usdtry_1y_change_pct"],
+            "regime": data["regime"],
+            "xu100_usd": data["xu100_usd"],
+            "full_breadth": data["full_breadth"],
+            "counts": data["counts"],
+            "sectors": data["sectors"],
+            "items": items,
+        }
+
+    @app.get("/api/export/signals.csv")
+    def api_export_csv(universe: str = Query("bist_tum"), demo: bool = Query(False)) -> PlainTextResponse:
+        u_key = universe.strip().lower()
+        if u_key in ("bist_tum", "all", "tum", "tümü"):
+            rt = settings_store.load()
+            data = bist_screener.screen_all(
+                equity_try=portfolio.get_summary()["total_equity"],
+                risk_per_trade_pct=rt.risk_per_trade_pct,
+                demo=demo,
+            )
+            csv_body = screener_items_to_csv(data["items"])
+        else:
+            prov = _get_provider(demo)
+            _, _, reports = scan_universe_full(prov, universe_name=universe, timeframe="1d", settings=settings_store.load())
+            csv_body = signals_to_csv(reports)
+        return PlainTextResponse(
+            content=csv_body,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="bist_{universe}_sinyaller.csv"'},
+        )
+
+    @app.get("/api/analyze/{symbol}")
+    def api_analyze(
+        symbol: str,
+        timeframe: str = Query("1d", pattern="^(1d|4h|1wk)$"),
+        bars: int = Query(120, ge=30, le=300),
+        include_ml: bool = Query(True),
+        include_kap: bool = Query(True),
+        refresh: bool = Query(False),
+        demo: bool = Query(False),
+    ) -> dict[str, Any]:
+        clean = normalize_symbol(symbol)
+        prov = _get_provider(demo)
+        rt = settings_store.load()
+        res = prov.get_ohlcv(clean, timeframe=timeframe, force_refresh=refresh)
+        if res.df.empty or len(res.df) < 25:
+            raise HTTPException(status_code=404, detail=f"{clean} için yeterli veri bulunamadı.")
+
+        bench_daily = prov.get_benchmark(timeframe="1d", force_refresh=refresh)
+        regime = evaluate_market_regime(bench_daily.df)
+        bench_rs = bench_daily.df if timeframe == "1d" else None
+
+        df_4h = None
+        if timeframe == "1d":
+            res_4h = prov.get_ohlcv(clean, timeframe="4h", force_refresh=refresh)
+            if not res_4h.df.empty:
+                df_4h = res_4h.df
+
+        fund_prof = None if demo else fund_provider.get_fundamentals(clean, force_refresh=refresh)
+        equity = portfolio.get_summary()["total_equity"]
+        report = score_symbol(
+            symbol=clean,
+            df=res.df,
+            source=res.source,
+            timeframe=timeframe,
+            benchmark_df=bench_rs,
+            regime=regime,
+            equity_try=equity,
+            config=cfg,
+            df_4h=df_4h,
+            settings=rt,
+            fundamental_profile=fund_prof,
+        )
+
+        # v3.0 Enrichments: USD Analysis, ML Meta-Labeling, KAP News Catalysts
+        if timeframe == "1d" and not demo:
+            usd_res = compute_usd_analysis(res.df, fetch_usdtry(prov, period="2y"))
+            if usd_res:
+                report.usd_analysis = usd_res.to_dict()
+        if include_ml and timeframe == "1d":
+            ml_res = evaluate_meta_probability(clean, res.df, benchmark_df=bench_rs)
+            report.ml_meta = ml_res.to_dict()
+        if include_kap and not demo:
+            report.kap_catalysts = kap_monitor.fetch_catalysts(clean, force_refresh=refresh).to_dict()
+
+        ind = compute_indicators(res.df, benchmark_df=bench_rs).tail(bars)
+        candles = [
+            {
+                "date": str(ts)[:16],
+                "open": round(float(row["Open"]), 2),
+                "high": round(float(row["High"]), 2),
+                "low": round(float(row["Low"]), 2),
+                "close": round(float(row["Close"]), 2),
+                "volume": int(row["Volume"]),
+                "ema21": round(float(row["EMA21"]), 2),
+                "ema50": round(float(row["EMA50"]), 2),
+                "ema200": round(float(row["EMA200"]), 2),
+                "supertrend": round(float(row["SuperTrend"]), 2),
+                "st_dir": int(row["ST_Dir"]),
+                "span_a": round(float(row["Ichi_SpanA"]), 2),
+                "span_b": round(float(row["Ichi_SpanB"]), 2),
+                "rsi": round(float(row["RSI"]), 1),
+                "macd_hist": round(float(row["MACD_Hist"]), 3),
+            }
+            for ts, row in ind.iterrows()
+        ]
+        return {"report": report.to_dict(), "regime": regime.to_dict(), "candles": candles}
+
+    @app.post("/api/backtest")
+    def api_backtest(req: BacktestRequest) -> dict[str, Any]:
+        clean = normalize_symbol(req.symbol)
+        prov = _get_provider(req.demo)
+        res = prov.get_ohlcv(clean, timeframe=req.timeframe, period=req.period)
+        if res.df.empty:
+            raise HTTPException(status_code=404, detail=f"{clean} için geçmiş veri alınamadı.")
+        bench = prov.get_benchmark(timeframe=req.timeframe, period=req.period) if req.use_regime_filter else None
+        try:
+            bt = run_backtest(
+                symbol=clean, df=res.df, benchmark_df=bench.df if bench else None,
+                timeframe=req.timeframe, initial_capital=req.initial_capital,
+                buy_threshold=req.buy_threshold, sell_threshold=req.sell_threshold,
+                use_regime_filter=req.use_regime_filter, config=cfg,
+            )
+            mc = run_monte_carlo(bt.trades, initial_capital=req.initial_capital, simulations=1000)
+            return {"backtest": bt.to_dict(), "monte_carlo": mc.to_dict(), "source": res.source}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/backtest/portfolio")
+    def api_portfolio_backtest(req: PortfolioBacktestRequest) -> dict[str, Any]:
+        prov = _get_provider(req.demo)
+        rt = settings_store.load()
+        symbols = [s.symbol for s in get_universe(req.universe)]
+        bench = prov.get_benchmark(timeframe="1d", period=req.period)
+        raw_map = prov.get_many_ohlcv(symbols, timeframe="1d", period=req.period)
+        df_map = {sym: r.df for sym, r in raw_map.items() if not r.df.empty}
+        try:
+            res = run_portfolio_backtest(
+                ohlcv_map=df_map, benchmark_df=bench.df, universe_name=req.universe,
+                initial_capital=req.initial_capital, max_positions=req.max_positions,
+                max_sector_pct=req.max_sector_pct, buy_threshold=req.buy_threshold,
+                annual_ppf_rate_pct=req.annual_ppf_rate_pct,
+                enable_mean_reversion=req.enable_mean_reversion,
+                max_correlation=req.max_correlation, config=cfg, settings=rt,
+            )
+            return {"portfolio_backtest": res.to_dict()}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/backtest/walk-forward")
+    def api_walk_forward(req: WalkForwardRequest) -> dict[str, Any]:
+        clean = normalize_symbol(req.symbol)
+        prov = _get_provider(req.demo)
+        res = prov.get_ohlcv(clean, timeframe="1d", period=req.period)
+        bench = prov.get_benchmark(timeframe="1d", period=req.period)
+        try:
+            wf = run_walk_forward(
+                symbol=clean, df=res.df, benchmark_df=bench.df,
+                n_folds=req.n_folds, initial_capital=req.initial_capital, config=cfg,
+            )
+            return {"walk_forward": wf.to_dict()}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/backtest/monte-carlo")
+    def api_monte_carlo(req: MonteCarloRequest) -> dict[str, Any]:
+        clean = normalize_symbol(req.symbol)
+        prov = _get_provider(req.demo)
+        res = prov.get_ohlcv(clean, timeframe="1d", period=req.period)
+        bench = prov.get_benchmark(timeframe="1d", period=req.period)
+        bt = run_backtest(clean, res.df, benchmark_df=bench.df, initial_capital=req.initial_capital, config=cfg)
+        mc = run_monte_carlo(bt.trades, initial_capital=req.initial_capital, simulations=req.simulations)
+        return {"symbol": clean, "monte_carlo": mc.to_dict()}
+
+    @app.post("/api/webhooks/tradingview")
+    def api_tradingview_webhook(req: TradingViewWebhookRequest) -> dict[str, Any]:
+        expected_secret = os.getenv("WEBHOOK_SECRET", "")
+        if expected_secret and req.secret != expected_secret:
+            raise HTTPException(status_code=403, detail="Geçersiz TradingView webhook gizli anahtarı.")
+
+        clean = normalize_symbol(req.symbol)
+        side = "BUY" if req.action.upper() in ("BUY", "AL") else "SELL"
+        prov = _get_provider(req.demo)
+        rt = settings_store.load()
+        res = prov.get_ohlcv(clean, timeframe="1d")
+        bench = prov.get_benchmark(timeframe="1d")
+        regime = evaluate_market_regime(bench.df)
+        rep = score_symbol(
+            symbol=clean, df=res.df, benchmark_df=bench.df, regime=regime,
+            equity_try=portfolio.get_summary()["total_equity"], settings=rt,
+        )
+        px = req.price or rep.price
+        tp = rep.trade_plan
+        paper_result = None
+        if req.auto_paper_trade:
+            try:
+                if side == "BUY":
+                    paper_result = portfolio.buy(
+                        clean, max(1, tp.suggested_shares), px, tp.stop_loss, tp.take_profit_1, tp.take_profit_2,
+                        note=f"TV_WEBHOOK:{req.strategy}",
+                    )
+                else:
+                    paper_result = portfolio.sell(clean, price=px, reason=f"TV_WEBHOOK:{req.strategy}")
+            except ValueError as exc:
+                paper_result = {"error": str(exc)}
+
+        msg = (
+            f"📡 <b>TradingView Alarmı — {clean} ({side})</b>\n"
+            f"Strateji: {req.strategy} | Fiyat: ₺{px:.2f}\n"
+            f"BIST Quant Skoru: <b>{rep.composite_score:+.1f}</b> [{rep.signal_tr}]\n"
+            f"ATR Plan: SL ₺{tp.stop_loss:.2f} | TP1 ₺{tp.take_profit_1:.2f} | Lot: {tp.suggested_shares}"
+        )
+        tg_res = None
+        if req.notify_telegram:
+            tg_res = TelegramNotifier(config=cfg).send_text(msg, dry_run=not bool(cfg.telegram_bot_token))
+
+        return {
+            "accepted": True,
+            "symbol": clean,
+            "side": side,
+            "price": px,
+            "bist_quant_score": rep.composite_score,
+            "trade_plan": tp.to_dict(),
+            "paper_trade": paper_result,
+            "telegram": tg_res,
+            "message_html": msg,
+        }
+
+    @app.get("/api/report/eod")
+    def api_eod_report(universe: str = Query("bist30"), send_telegram: bool = False, demo: bool = False) -> dict[str, Any]:
+        prov = _get_provider(demo)
+        eod = build_eod_report(prov, portfolio, universe=universe, settings=settings_store.load())
+        if send_telegram:
+            eod["telegram_delivery"] = TelegramNotifier(config=cfg).send_text(
+                eod["telegram_html"], dry_run=not bool(cfg.telegram_bot_token)
+            )
+        return eod
+
+    @app.get("/api/portfolio")
+    def api_portfolio() -> dict[str, Any]:
+        return portfolio.get_summary()
+
+    @app.post("/api/portfolio/buy")
+    def api_portfolio_buy(req: PaperBuyRequest) -> dict[str, Any]:
+        try:
+            return portfolio.buy(req.symbol, req.shares, req.price, req.stop_loss, req.tp1, req.tp2, req.note)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/portfolio/sell")
+    def api_portfolio_sell(req: PaperSellRequest) -> dict[str, Any]:
+        try:
+            return portfolio.sell(req.symbol, req.price, req.shares, req.reason)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/portfolio/refresh")
+    def api_portfolio_refresh(auto_execute: bool = True, demo: bool = False) -> dict[str, Any]:
+        return portfolio.refresh_and_check_stops(_get_provider(demo), auto_execute=auto_execute)
+
+    @app.post("/api/portfolio/reset")
+    def api_portfolio_reset(req: PortfolioResetRequest) -> dict[str, Any]:
+        return portfolio.reset(initial_capital=req.initial_capital)
+
+    @app.post("/api/telegram/test")
+    def api_telegram_test(req: TelegramTestRequest) -> dict[str, Any]:
+        clean = normalize_symbol(req.symbol)
+        prov = _get_provider(False)
+        res = prov.get_ohlcv(clean, timeframe="1d")
+        bench = prov.get_benchmark(timeframe="1d")
+        regime = evaluate_market_regime(bench.df)
+        report = score_symbol(
+            clean, res.df, source=res.source, timeframe="1d", benchmark_df=bench.df,
+            regime=regime, equity_try=portfolio.get_summary()["total_equity"],
+            config=cfg, settings=settings_store.load(),
+        )
+        notifier = TelegramNotifier(
+            bot_token=req.bot_token or cfg.telegram_bot_token,
+            chat_id=req.chat_id or cfg.telegram_chat_id, config=cfg,
+        )
+        msg = notifier.format_signal_message(report, regime=regime)
+        return {"message_html": msg, "delivery": notifier.send_text(msg, dry_run=req.dry_run)}
+
+    @app.post("/api/telegram/command")
+    def api_telegram_command(req: TelegramCommandRequest) -> dict[str, Any]:
+        bot = InteractiveTelegramBot(
+            provider=_get_provider(req.demo), portfolio=portfolio,
+            settings_store=settings_store, config=cfg,
+        )
+        return {"command": req.command, "reply_html": bot.handle_command(req.command)}
+
+    @app.post("/api/webhooks/telegram")
+    async def api_telegram_webhook(
+        request: Request,
+        background_tasks: BackgroundTasks,
+        x_telegram_bot_api_secret_token: str = Header(default=""),
+        sync: bool = Query(False),
+        demo: bool = Query(False),
+    ) -> dict[str, Any]:
+        expected_secret = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
+        if expected_secret and x_telegram_bot_api_secret_token != expected_secret:
+            raise HTTPException(status_code=403, detail="Geçersiz Telegram Webhook gizli anahtarı.")
+
+        update: dict[str, Any] = await request.json()
+        bot_tok = os.getenv("TELEGRAM_BOT_TOKEN", "").strip() or cfg.telegram_bot_token
+        allowed_chat = os.getenv("TELEGRAM_CHAT_ID", "").strip() or cfg.telegram_chat_id
+
+        bot = InteractiveTelegramBot(
+            provider=_get_provider(demo),
+            portfolio=portfolio,
+            settings_store=settings_store,
+            bot_token=bot_tok,
+            allowed_chat_id=allowed_chat,
+            config=cfg,
+        )
+
+        # Fast pre-check before background queueing
+        msg = update.get("message") or update.get("edited_message") or {}
+        chat_id = str((msg.get("chat") or {}).get("id", "")).strip()
+        text = str(msg.get("text") or "").strip()
+        if not chat_id or not text:
+            return {"ok": True, "handled": False, "reason": "no_text_message"}
+        if allowed_chat and chat_id != allowed_chat:
+            return {"ok": True, "handled": False, "reason": "unauthorized_chat"}
+
+        if sync or demo:
+            res = bot.process_webhook_update(update, send_reply=not demo)
+            return {"ok": True, **res}
+
+        background_tasks.add_task(bot.process_webhook_update, update, True)
+        return {"ok": True, "queued": True, "chat_id": chat_id}
+
+    @app.post("/api/telegram/setup-webhook")
+    def api_telegram_setup_webhook(req: TelegramWebhookSetupRequest) -> dict[str, Any]:
+        pub = (req.public_url or _detect_public_base_url()).strip().rstrip("/")
+        if not pub:
+            raise HTTPException(status_code=400, detail="public_url veya PUBLIC_BASE_URL tanımlı olmalıdır.")
+        bot_tok = os.getenv("TELEGRAM_BOT_TOKEN", "").strip() or cfg.telegram_bot_token
+        secret = (req.secret_token if req.secret_token is not None else os.getenv("TELEGRAM_WEBHOOK_SECRET", "")).strip()
+        bot = InteractiveTelegramBot(
+            provider=yahoo_provider,
+            portfolio=portfolio,
+            settings_store=settings_store,
+            bot_token=bot_tok,
+            config=cfg,
+        )
+        try:
+            return bot.register_webhook(pub, secret_token=secret)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if WEB_DIR.exists():
+        app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+
+        @app.get("/")
+        def serve_index() -> FileResponse:
+            return FileResponse(WEB_DIR / "index.html")
+
+    return app
+
+
+app = create_app()

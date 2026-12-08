@@ -1,0 +1,373 @@
+"""Bar-by-bar realistic BIST Swing Backtest Engine (zero lookahead bias).
+
+Simulates:
+- Entry on next-bar Open after BUY / STRONG_BUY signal (with slippage & commission)
+- Dynamic ATR Stop-Loss checked against bar Low
+- Partial Take-Profit (50% exit at TP1 = 2R) + move Stop to Breakeven
+- Full Take-Profit at TP2 = 3.5R or SuperTrend trailing stop / SELL reversal
+- Full statistical metrics + Buy & Hold benchmark comparison
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from bist_bot.config import BotConfig, DEFAULT_CONFIG
+from bist_bot.indicators.technical import compute_indicators
+from bist_bot.risk.manager import build_trade_plan
+from bist_bot.strategy.scoring import score_bar
+
+
+@dataclass
+class BacktestTrade:
+    entry_date: str
+    exit_date: str
+    entry_price: float
+    exit_price: float
+    shares: int
+    pnl_try: float
+    pnl_pct: float
+    r_multiple: float
+    exit_reason: str
+    holding_bars: int
+    entry_score: float
+
+
+@dataclass
+class BacktestResult:
+    symbol: str
+    timeframe: str
+    start_date: str
+    end_date: str
+    bars_tested: int
+    initial_capital: float
+    final_equity: float
+    total_return_pct: float
+    cagr_pct: float
+    buy_and_hold_pct: float
+    alpha_vs_bh_pct: float
+    max_drawdown_pct: float
+    sharpe_ratio: float
+    sortino_ratio: float
+    calmar_ratio: float
+    total_trades: int
+    win_rate_pct: float
+    profit_factor: float
+    avg_win_pct: float
+    avg_loss_pct: float
+    expectancy_try: float
+    avg_holding_bars: float
+    equity_curve: list[dict[str, Any]]
+    trades: list[dict[str, Any]]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def run_backtest(
+    symbol: str,
+    df: pd.DataFrame,
+    benchmark_df: pd.DataFrame | None = None,
+    timeframe: str = "1d",
+    initial_capital: float = 250_000.0,
+    buy_threshold: float = 35.0,
+    sell_threshold: float = -30.0,
+    use_regime_filter: bool = True,
+    config: BotConfig | None = None,
+) -> BacktestResult:
+    """Execute an event-driven bar-by-bar backtest on a single BIST stock."""
+    cfg = config or DEFAULT_CONFIG
+    ind = compute_indicators(df, benchmark_df=benchmark_df)
+
+    # Pre-compute benchmark EMA50/EMA200 for zero-lookahead daily regime gating
+    bench_bull_series: pd.Series | None = None
+    if use_regime_filter and benchmark_df is not None and len(benchmark_df) >= 60:
+        b_ind = compute_indicators(benchmark_df)
+        b_ok = (b_ind["Close"] >= b_ind["EMA50"]) | (b_ind["EMA50"] >= b_ind["EMA200"])
+        bench_bull_series = b_ok.reindex(ind.index, method="ffill").fillna(True)
+
+    warmup = min(65, max(25, len(ind) // 5))
+    if len(ind) <= warmup + 5:
+        raise ValueError(f"{symbol} için backtest adına yeterli tarihsel bar yok ({len(ind)} bar).")
+
+    cash = float(initial_capital)
+    comm = cfg.risk.commission_rate
+    slip = cfg.risk.slippage_rate
+
+    # Open position state
+    pos_shares = 0
+    pos_entry_price = 0.0
+    pos_entry_idx = 0
+    pos_entry_date = ""
+    pos_entry_score = 0.0
+    pos_stop = 0.0
+    pos_initial_risk = 0.0
+    pos_tp1 = 0.0
+    pos_tp2 = 0.0
+    pos_tp1_hit = False
+
+    pending_entry_score: float | None = None
+    pending_exit_reason: str | None = None
+
+    trades: list[BacktestTrade] = []
+    equity_curve: list[dict[str, Any]] = []
+
+    bh_start_price = float(ind["Close"].iloc[warmup])
+    n = len(ind)
+
+    for i in range(warmup, n):
+        row = ind.iloc[i]
+        date_str = str(ind.index[i])[:10]
+        open_p = float(row["Open"])
+        high_p = float(row["High"])
+        low_p = float(row["Low"])
+        close_p = float(row["Close"])
+        atr_p = float(row["ATR"])
+        st_line = float(row["SuperTrend"])
+        st_dir = int(row["ST_Dir"])
+
+        # 1. Execute pending next-bar Open actions from previous bar's signal
+        if pending_exit_reason and pos_shares > 0:
+            exec_price = open_p * (1.0 - slip)
+            gross = pos_shares * exec_price
+            fee = gross * comm
+            cash += gross - fee
+            pnl_try = (exec_price - pos_entry_price) * pos_shares - fee - (pos_entry_price * pos_shares * comm)
+            pnl_pct = (exec_price / pos_entry_price - 1.0) * 100.0
+            r_mult = (exec_price - pos_entry_price) / max(pos_initial_risk, 0.01)
+            trades.append(
+                BacktestTrade(
+                    entry_date=pos_entry_date,
+                    exit_date=date_str,
+                    entry_price=round(pos_entry_price, 2),
+                    exit_price=round(exec_price, 2),
+                    shares=pos_shares,
+                    pnl_try=round(pnl_try, 2),
+                    pnl_pct=round(pnl_pct, 2),
+                    r_multiple=round(r_mult, 2),
+                    exit_reason=pending_exit_reason,
+                    holding_bars=i - pos_entry_idx,
+                    entry_score=round(pos_entry_score, 1),
+                )
+            )
+            pos_shares = 0
+            pending_exit_reason = None
+
+        if pending_entry_score is not None and pos_shares == 0:
+            exec_price = open_p * (1.0 + slip)
+            plan = build_trade_plan(
+                entry_price=exec_price,
+                atr_value=atr_p,
+                equity_try=cash,
+                regime_multiplier=1.0,
+                config=cfg.risk,
+            )
+            # For single-stock backtest comparability vs Buy & Hold, deploy up to 90% of cash
+            # while honoring ATR stop-loss distance (max ~5% equity risk per swing)
+            max_afford = int((cash * 0.90) // (exec_price * (1.0 + comm)))
+            risk_budget_shares = int((cash * 0.05) // max(plan.risk_per_share, 0.01))
+            shares = min(max_afford, max(plan.suggested_shares, risk_budget_shares))
+            if shares > 0:
+                cost = shares * exec_price
+                fee = cost * comm
+                if cash >= cost + fee:
+                    cash -= cost + fee
+                    pos_shares = shares
+                    pos_entry_price = exec_price
+                    pos_entry_idx = i
+                    pos_entry_date = date_str
+                    pos_entry_score = pending_entry_score
+                    pos_stop = plan.stop_loss
+                    pos_initial_risk = max(exec_price - plan.stop_loss, 0.01)
+                    pos_tp1 = plan.take_profit_1
+                    pos_tp2 = plan.take_profit_2
+                    pos_tp1_hit = False
+            pending_entry_score = None
+
+        # 2. Intrabar Risk Management (Stop-Loss, TP1 Partial, Trend Runner Trail)
+        if pos_shares > 0:
+            # Conservative order: check Stop-Loss first if bar breaches stop
+            if low_p <= pos_stop:
+                exec_price = min(open_p, pos_stop) * (1.0 - slip)
+                gross = pos_shares * exec_price
+                fee = gross * comm
+                cash += gross - fee
+                pnl_try = (exec_price - pos_entry_price) * pos_shares - fee - (pos_entry_price * pos_shares * comm)
+                pnl_pct = (exec_price / pos_entry_price - 1.0) * 100.0
+                r_mult = (exec_price - pos_entry_price) / max(pos_initial_risk, 0.01)
+                reason = "TRAILING_STOP" if pos_tp1_hit else "STOP_LOSS"
+                trades.append(
+                    BacktestTrade(
+                        entry_date=pos_entry_date,
+                        exit_date=date_str,
+                        entry_price=round(pos_entry_price, 2),
+                        exit_price=round(exec_price, 2),
+                        shares=pos_shares,
+                        pnl_try=round(pnl_try, 2),
+                        pnl_pct=round(pnl_pct, 2),
+                        r_multiple=round(r_mult, 2),
+                        exit_reason=reason,
+                        holding_bars=i - pos_entry_idx,
+                        entry_score=round(pos_entry_score, 1),
+                    )
+                )
+                pos_shares = 0
+            else:
+                # Partial profit taking at TP1 (40% position) to lock in 2R gains
+                if not pos_tp1_hit and high_p >= pos_tp1 and pos_shares >= 3:
+                    partial = max(1, int(pos_shares * 0.40))
+                    exec_price = pos_tp1 * (1.0 - slip)
+                    gross = partial * exec_price
+                    fee = gross * comm
+                    cash += gross - fee
+                    pnl_try = (exec_price - pos_entry_price) * partial - fee - (pos_entry_price * partial * comm)
+                    pnl_pct = (exec_price / pos_entry_price - 1.0) * 100.0
+                    r_mult = (exec_price - pos_entry_price) / max(pos_initial_risk, 0.01)
+                    trades.append(
+                        BacktestTrade(
+                            entry_date=pos_entry_date,
+                            exit_date=date_str,
+                            entry_price=round(pos_entry_price, 2),
+                            exit_price=round(exec_price, 2),
+                            shares=partial,
+                            pnl_try=round(pnl_try, 2),
+                            pnl_pct=round(pnl_pct, 2),
+                            r_multiple=round(r_mult, 2),
+                            exit_reason="TP1_PARTIAL",
+                            holding_bars=i - pos_entry_idx,
+                            entry_score=round(pos_entry_score, 1),
+                        )
+                    )
+                    pos_shares -= partial
+                    pos_tp1_hit = True
+                    # Move stop to breakeven (+0.2% buffer)
+                    pos_stop = max(pos_stop, round(pos_entry_price * 1.002, 2))
+
+                # Let remaining 60% runner ride secular BIST trends via SuperTrend & 2.5x ATR trail
+                if pos_shares > 0 and pos_tp1_hit:
+                    atr_trail = close_p - 2.5 * atr_p
+                    st_trail = st_line if st_dir == 1 else atr_trail
+                    pos_stop = max(pos_stop, round(min(atr_trail, st_trail) if high_p < pos_tp2 else max(atr_trail, st_trail), 2))
+
+        # 3. End-of-Bar Signal Evaluation (for next-bar execution)
+        if i < n - 1:
+            comp, pillars, _, _ = score_bar(ind, idx=i, sr=None, weights=cfg.weights)
+            regime_ok = True
+            if bench_bull_series is not None:
+                regime_ok = bool(bench_bull_series.iloc[i])
+            eff_buy_thr = buy_threshold if regime_ok else max(buy_threshold + 18.0, 56.0)
+
+            if pos_shares == 0 and comp >= eff_buy_thr and pillars.trend >= 10.0:
+                pending_entry_score = comp
+            elif pos_shares > 0 and st_dir == -1 and (comp <= sell_threshold or pillars.trend < -20.0):
+                pending_exit_reason = "SIGNAL_SELL"
+
+        # 4. Mark-to-market equity
+        equity = cash + pos_shares * close_p
+        bh_equity = initial_capital * (close_p / bh_start_price)
+        equity_curve.append(
+            {
+                "date": date_str,
+                "equity": round(equity, 2),
+                "buy_hold": round(bh_equity, 2),
+                "close": round(close_p, 2),
+                "in_position": pos_shares > 0,
+            }
+        )
+
+    # Close any open position at final close for reporting
+    final_close = float(ind["Close"].iloc[-1])
+    final_date = str(ind.index[-1])[:10]
+    if pos_shares > 0:
+        gross = pos_shares * final_close
+        fee = gross * comm
+        cash += gross - fee
+        pnl_try = (final_close - pos_entry_price) * pos_shares - fee - (pos_entry_price * pos_shares * comm)
+        pnl_pct = (final_close / pos_entry_price - 1.0) * 100.0
+        r_mult = (final_close - pos_entry_price) / max(pos_initial_risk, 0.01)
+        trades.append(
+            BacktestTrade(
+                entry_date=pos_entry_date,
+                exit_date=final_date,
+                entry_price=round(pos_entry_price, 2),
+                exit_price=round(final_close, 2),
+                shares=pos_shares,
+                pnl_try=round(pnl_try, 2),
+                pnl_pct=round(pnl_pct, 2),
+                r_multiple=round(r_mult, 2),
+                exit_reason="END_OF_TEST",
+                holding_bars=(n - 1) - pos_entry_idx,
+                entry_score=round(pos_entry_score, 1),
+            )
+        )
+        pos_shares = 0
+
+    final_equity = round(cash, 2)
+    eq_series = pd.Series([p["equity"] for p in equity_curve], dtype=float)
+    returns = eq_series.pct_change().dropna()
+
+    total_ret_pct = (final_equity / initial_capital - 1.0) * 100.0
+    bh_ret_pct = (final_close / bh_start_price - 1.0) * 100.0
+    alpha_pct = total_ret_pct - bh_ret_pct
+
+    # Annualization factor
+    bars_per_year = 252.0 if timeframe == "1d" else (504.0 if timeframe == "4h" else 52.0)
+    years = max(len(eq_series) / bars_per_year, 1.0 / 12.0)
+    cagr = ((final_equity / initial_capital) ** (1.0 / years) - 1.0) * 100.0 if final_equity > 0 else -100.0
+
+    # Max Drawdown
+    running_max = eq_series.cummax()
+    dd = (eq_series - running_max) / running_max.replace(0.0, np.nan) * 100.0
+    max_dd = float(dd.min()) if not dd.empty else 0.0
+
+    # Sharpe & Sortino (risk-free adjusted simply at 0 for pure strategy efficiency comparison)
+    std_ret = float(returns.std()) if len(returns) > 1 else 0.0
+    sharpe = (float(returns.mean()) / std_ret * np.sqrt(bars_per_year)) if std_ret > 1e-9 else 0.0
+    downside = returns[returns < 0]
+    down_std = float(downside.std()) if len(downside) > 1 else 0.0
+    sortino = (float(returns.mean()) / down_std * np.sqrt(bars_per_year)) if down_std > 1e-9 else 0.0
+    calmar = (cagr / abs(max_dd)) if abs(max_dd) > 0.1 else 0.0
+
+    # Trade stats
+    total_trades = len(trades)
+    wins = [t for t in trades if t.pnl_try > 0]
+    losses = [t for t in trades if t.pnl_try <= 0]
+    win_rate = (len(wins) / total_trades * 100.0) if total_trades > 0 else 0.0
+    gross_profit = sum(t.pnl_try for t in wins)
+    gross_loss = abs(sum(t.pnl_try for t in losses))
+    profit_factor = (gross_profit / gross_loss) if gross_loss > 0 else (99.0 if gross_profit > 0 else 0.0)
+    avg_win = float(np.mean([t.pnl_pct for t in wins])) if wins else 0.0
+    avg_loss = float(np.mean([t.pnl_pct for t in losses])) if losses else 0.0
+    expectancy = (sum(t.pnl_try for t in trades) / total_trades) if total_trades > 0 else 0.0
+    avg_hold = float(np.mean([t.holding_bars for t in trades])) if trades else 0.0
+
+    return BacktestResult(
+        symbol=symbol,
+        timeframe=timeframe,
+        start_date=str(ind.index[warmup])[:10],
+        end_date=final_date,
+        bars_tested=n - warmup,
+        initial_capital=round(initial_capital, 2),
+        final_equity=final_equity,
+        total_return_pct=round(total_ret_pct, 2),
+        cagr_pct=round(cagr, 2),
+        buy_and_hold_pct=round(bh_ret_pct, 2),
+        alpha_vs_bh_pct=round(alpha_pct, 2),
+        max_drawdown_pct=round(max_dd, 2),
+        sharpe_ratio=round(sharpe, 2),
+        sortino_ratio=round(sortino, 2),
+        calmar_ratio=round(calmar, 2),
+        total_trades=total_trades,
+        win_rate_pct=round(win_rate, 1),
+        profit_factor=round(min(profit_factor, 99.0), 2),
+        avg_win_pct=round(avg_win, 2),
+        avg_loss_pct=round(avg_loss, 2),
+        expectancy_try=round(expectancy, 2),
+        avg_holding_bars=round(avg_hold, 1),
+        equity_curve=equity_curve,
+        trades=[asdict(t) for t in trades],
+    )

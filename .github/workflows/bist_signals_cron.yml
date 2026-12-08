@@ -1,0 +1,55 @@
+name: BIST Quant 649 Otomatik Sinyal & 18:15 Gün Sonu Raporu
+
+on:
+  schedule:
+    # Türkiye saati sabit UTC+3 (Yaz/Kış saati değişimi yok)
+    # Hafta içi Pazartesi-Cuma (1-5)
+    - cron: "15 7 * * 1-5"   # 10:15 TRT — Seans Açılış 649 BIST Radarı
+    - cron: "30 9 * * 1-5"   # 12:30 TRT — Öğle 649 BIST Tarama
+    - cron: "0 12 * * 1-5"   # 15:00 TRT — Öğleden Sonra 649 BIST Tarama
+    - cron: "30 14 * * 1-5"  # 17:30 TRT — Kapanış Öncesi 649 BIST Tarama
+    - cron: "15 15 * * 1-5"  # 18:15 TRT — Gün Sonu Tam Raporu
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Çalıştırma modu (intraday = Seans Radarı, eod = Gün Sonu Raporu)"
+        required: true
+        default: "intraday"
+        type: choice
+        options:
+          - intraday
+          - eod
+
+jobs:
+  bist-telegram-radar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: Python 3.12 kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Bağımlılıkları yükle
+        run: pip install -r requirements.txt
+
+      - name: 649 BIST Tara ve Telegram'a Gönder
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          INITIAL_CAPITAL_TRY: "250000"
+          RISK_PER_TRADE_PCT: "1.0"
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            MODE="${{ github.event.inputs.mode }}"
+          elif [ "${{ github.event.schedule }}" = "15 15 * * 1-5" ]; then
+            MODE="eod"
+          else
+            MODE="intraday"
+          fi
+          echo "Çalıştırılan mod: $MODE"
+          python run.py notify-scan --mode "$MODE"

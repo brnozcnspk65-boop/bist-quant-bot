@@ -1,0 +1,273 @@
+"""Comprehensive v3.0 unit and integration tests covering all BIST Quant engines."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+from bist_bot.api.app import create_app
+from bist_bot.backtest.engine import run_backtest
+from bist_bot.backtest.portfolio_engine import run_portfolio_backtest, run_walk_forward
+from bist_bot.brokers import (
+    AlgolabBrokerAdapter,
+    IdealDataBridgeAdapter,
+    MatriksBridgeAdapter,
+    OrderRequest,
+    get_broker_adapter,
+    list_broker_statuses,
+)
+from bist_bot.config import BotConfig
+from bist_bot.data.demo_provider import DemoMarketDataProvider
+from bist_bot.data.fundamentals import FundamentalProfile, FundamentalProvider, evaluate_bist_safety_guard
+from bist_bot.data.kap_news import score_headline_text
+from bist_bot.indicators.technical import compute_indicators, detect_support_resistance
+from bist_bot.ml.meta_labeler import evaluate_meta_probability
+from bist_bot.notifications.telegram_bot import InteractiveTelegramBot
+from bist_bot.paper.portfolio import PaperPortfolio
+from bist_bot.reporting.eod_report import build_eod_report, signals_to_csv
+from bist_bot.risk.portfolio_risk import check_correlation_guard, compute_correlation_matrix, run_monte_carlo
+from bist_bot.settings_store import SettingsStore
+from bist_bot.strategy.mean_reversion import score_mean_reversion
+from bist_bot.strategy.regime import evaluate_market_regime
+from bist_bot.strategy.scoring import scan_universe_full
+from bist_bot.strategy.usd_analysis import compute_usd_analysis
+from bist_bot.universe import BIST_STOCKS, get_universe, search_stocks
+
+
+def _make_trend_df(direction: float = 0.004, bars: int = 260, start_price: float = 100.0) -> pd.DataFrame:
+    dates = pd.date_range("2025-01-01", periods=bars, freq="B")
+    rng = np.random.default_rng(42)
+    rets = direction + rng.normal(0.0, 0.006, size=bars)
+    close = start_price * np.exp(np.cumsum(rets))
+    open_ = np.roll(close, 1)
+    open_[0] = start_price
+    high = np.maximum(open_, close) * 1.008
+    low = np.minimum(open_, close) * 0.992
+    vol = np.full(bars, 10_000_000, dtype=np.int64)
+    vol[-1] = 22_000_000
+    return pd.DataFrame({"Open": open_, "High": high, "Low": low, "Close": close, "Volume": vol}, index=dates)
+
+
+def test_complete_bist_universe_catalog():
+    assert len(BIST_STOCKS) >= 500
+    assert len(get_universe("bist30")) == 30
+    assert len(get_universe("bist100")) == 100
+    assert len(get_universe("bist_tum")) >= 500
+    matches = search_stocks("THY")
+    assert any(s.symbol == "THYAO" for s in matches)
+
+
+def test_usd_analysis_and_inflation_illusion():
+    # Stock up ~15% in TRY over 60d while USDTRY climbs ~35% -> inflation illusion!
+    stock = _make_trend_df(direction=0.0025, bars=120, start_price=100.0)
+    usdtry = _make_trend_df(direction=0.0055, bars=120, start_price=35.0)
+    usd = compute_usd_analysis(stock, usdtry)
+    assert usd is not None
+    assert usd.price_usd > 0
+    assert usd.inflation_illusion is True
+
+
+def test_mean_reversion_and_ml_meta_labeling():
+    # Sharp selloff triggers oversold mean-reversion
+    down_df = _make_trend_df(direction=-0.015, bars=100, start_price=100.0)
+    ind = compute_indicators(down_df)
+    mr = score_mean_reversion(ind, idx=-1)
+    assert mr.score >= 30.0
+    assert mr.target_mean_price > float(down_df["Close"].iloc[-1])
+
+    # ML Triple-Barrier Meta-Labeler
+    prov = DemoMarketDataProvider()
+    df = prov.get_ohlcv("THYAO", timeframe="1d").df
+    bench = prov.get_benchmark(timeframe="1d").df
+    ml = evaluate_meta_probability("THYAO", df, benchmark_df=bench)
+    assert 0.0 <= ml.win_probability_pct <= 100.0
+    assert ml.samples_trained > 100
+    assert len(ml.top_features) == 4
+
+
+def test_correlation_guard_and_monte_carlo():
+    base = _make_trend_df(direction=0.002, bars=120, start_price=100.0)
+    clone = base.copy()
+    clone["Close"] = base["Close"] * 1.5
+    mat = compute_correlation_matrix({"A": base, "B": clone}, window=60)
+    assert mat["A"]["B"] > 0.95
+
+    guard = check_correlation_guard("B", ["A"], {"A": base, "B": clone}, threshold=0.78)
+    assert guard.passed is False
+    assert guard.most_correlated_with == "A"
+
+    fake_trades = [{"pnl_try": 15000.0}, {"pnl_try": -6000.0}, {"pnl_try": 18000.0}, {"pnl_try": -5000.0}, {"pnl_try": 12000.0}] * 4
+    mc = run_monte_carlo(fake_trades, initial_capital=250_000.0, simulations=500)
+    assert mc.simulations == 500
+    assert mc.prob_profit_pct > 70.0
+    assert mc.p95_worst_max_dd_pct <= 0.0
+
+
+def test_dual_strategy_ppf_portfolio_backtest_and_walk_forward():
+    prov = DemoMarketDataProvider()
+    bench = prov.get_benchmark(timeframe="1d").df
+    raw = prov.get_many_ohlcv(["THYAO", "ASELS", "TUPRS", "GARAN", "BIMAS", "KCHOL"], timeframe="1d")
+    df_map = {k: v.df for k, v in raw.items()}
+
+    pbt = run_portfolio_backtest(
+        df_map, bench, universe_name="quick6", initial_capital=250_000.0,
+        max_positions=4, annual_ppf_rate_pct=42.0, enable_mean_reversion=True,
+    )
+    assert pbt.ppf_interest_earned_try > 0
+    assert "prob_profit_pct" in pbt.monte_carlo
+
+    wf = run_walk_forward("THYAO", df_map["THYAO"], benchmark_df=bench, n_folds=3)
+    assert wf.folds_count >= 2
+
+
+def test_kap_scoring_eod_report_and_csv(tmp_path: Path):
+    pts_pos, sent_pos, _, vbts_pos = score_headline_text("ASELS yeni iş ilişkisi ve 150 milyon dolarlık sözleşme imzaladı")
+    assert sent_pos == "POSITIVE" and pts_pos > 15 and vbts_pos is False
+
+    pts_neg, sent_neg, _, vbts_neg = score_headline_text("XYZ hissesine VBTS kapsamında brüt takas tedbiri getirildi")
+    assert sent_neg == "NEGATIVE" and vbts_neg is True
+
+    prov = DemoMarketDataProvider()
+    pf = PaperPortfolio(db_path=tmp_path / "eod.db")
+    eod = build_eod_report(prov, pf, universe="quick")
+    assert "Gün Sonu Raporu" in eod["telegram_html"]
+
+    _, _, reps = scan_universe_full(prov, universe_name="quick")
+    csv_text = signals_to_csv(reps)
+    assert "Sembol;Şirket;Sektör" in csv_text
+
+
+def test_vbts_fundamentals_settings_brokers_and_telegram(tmp_path: Path):
+    df = _make_trend_df(direction=0.0, bars=60, start_price=20.0)
+    df.iloc[-3, df.columns.get_loc("Close")] = df.iloc[-4]["Close"] * 1.098
+    df.iloc[-2, df.columns.get_loc("Close")] = df.iloc[-3]["Close"] * 1.098
+    guard = evaluate_bist_safety_guard(df)
+    assert guard.vbts_risk is True
+
+    fp = FundamentalProvider()._score_profile(FundamentalProfile("T", pe_ratio=8.0, pb_ratio=1.2, roe_pct=30.0, source="t"))
+    assert fp.grade == "A"
+
+    store = SettingsStore(db_path=tmp_path / "s.db")
+    assert store.save({"risk_per_trade_pct": 2.0}).risk_per_trade_pct == 2.0
+
+    req = OrderRequest(symbol="THYAO", side="BUY", shares=50, price=310.0)
+    assert AlgolabBrokerAdapter(live_enabled=False).place_order(req).broker == "algolab_dry_run"
+    assert MatriksBridgeAdapter(tmp_path / "m").place_order(req).accepted is True
+    assert IdealDataBridgeAdapter(tmp_path / "i").place_order(req).accepted is True
+    assert len(list_broker_statuses()) == 4 and get_broker_adapter("paper") is not None
+
+    bot = InteractiveTelegramBot(DemoMarketDataProvider(), PaperPortfolio(tmp_path / "p.db"), store)
+    assert "XU100" in bot.handle_command("/rejim")
+
+
+def test_fastapi_v3_endpoints_demo_mode(tmp_path: Path):
+    cfg = BotConfig(db_path=tmp_path / "api_v3.db", cache_db_path=tmp_path / "cache_v3.db")
+    client = TestClient(create_app(config=cfg))
+
+    h = client.get("/api/health").json()
+    assert h["version"] == "3.5.0" and h["universe_size"] >= 640
+
+    u = client.get("/api/universe?q=THY").json()
+    assert u["total_catalog"] >= 640 and any(s["symbol"] == "THYAO" for s in u["stocks"])
+
+    an = client.get("/api/analyze/THYAO?demo=true&include_kap=false").json()
+    assert "ml_meta" in an["report"] and "mean_reversion" in an["report"]
+
+    mc = client.post("/api/backtest/monte-carlo", json={"symbol": "THYAO", "simulations": 200, "demo": True})
+    assert mc.status_code == 200 and mc.json()["monte_carlo"]["simulations"] == 200
+
+    cor = client.get("/api/correlation?symbols=THYAO,ASELS,TUPRS&candidate=GARAN&demo=true")
+    assert cor.status_code == 200 and "matrix" in cor.json()
+
+    wh = client.post("/api/webhooks/tradingview", json={"symbol": "THYAO", "action": "BUY", "strategy": "PineTest", "auto_paper_trade": True, "notify_telegram": False, "demo": True})
+    assert wh.status_code == 200 and wh.json()["accepted"] is True
+
+    eod = client.get("/api/report/eod?universe=quick&demo=true")
+    assert eod.status_code == 200 and "telegram_html" in eod.json()
+
+    csv_resp = client.get("/api/export/signals.csv?universe=quick&demo=true")
+    assert csv_resp.status_code == 200 and "Sembol;Şirket" in csv_resp.text
+
+
+def test_all_bist_649_screener_and_submarkets(tmp_path: Path):
+    assert len(BIST_STOCKS) >= 640
+    syms = {s.symbol for s in BIST_STOCKS}
+    for req_sym in ("ISGSY", "ALTIN", "ZGOLD", "KONTR", "THYAO"):
+        assert req_sym in syms
+
+    for seg in ("yildiz", "ana", "alt", "yip", "byf"):
+        assert len(get_universe(seg)) > 0
+
+    cfg = BotConfig(db_path=tmp_path / "scr.db", cache_db_path=tmp_path / "scr_cache.db")
+    client = TestClient(create_app(config=cfg))
+
+    scr = client.get("/api/screener/all?demo=true").json()
+    assert scr["total_catalog"] >= 640
+    assert scr["total_count"] >= 640
+    assert len(scr["items"]) >= 640
+    assert "full_breadth" in scr and scr["full_breadth"]["total"] >= 640
+    assert len(scr["sectors"]) >= 10
+    assert scr["counts"]["TOTAL"] >= 640
+
+    stars_scr = client.get("/api/screener/all?market=STARS&demo=true").json()
+    assert len(stars_scr["items"]) > 50
+    assert all(x["submarket"] == "STARS" for x in stars_scr["items"])
+
+    csv_all = client.get("/api/export/signals.csv?universe=bist_tum&demo=true")
+    assert csv_all.status_code == 200
+    lines = [ln for ln in csv_all.text.splitlines() if ln.strip()]
+    assert len(lines) >= 640
+
+
+def test_telegram_webhook_and_notify_scan_cli(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "topsecret123")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "2017203106")
+    cfg = BotConfig(
+        db_path=tmp_path / "wh.db",
+        cache_db_path=tmp_path / "wh_cache.db",
+        telegram_chat_id="2017203106",
+    )
+    client = TestClient(create_app(config=cfg))
+
+    sample_update = {
+        "update_id": 1001,
+        "message": {"chat": {"id": 2017203106}, "text": "/tum"},
+    }
+
+    # Wrong secret header -> 403
+    bad = client.post(
+        "/api/webhooks/telegram?demo=true&sync=true",
+        json=sample_update,
+        headers={"X-Telegram-Bot-Api-Secret-Token": "wrong"},
+    )
+    assert bad.status_code == 403
+
+    # Unauthorized chat_id -> rejected safely
+    unauth = client.post(
+        "/api/webhooks/telegram?demo=true&sync=true",
+        json={"update_id": 1002, "message": {"chat": {"id": 999999}, "text": "/tum"}},
+        headers={"X-Telegram-Bot-Api-Secret-Token": "topsecret123"},
+    )
+    assert unauth.status_code == 200
+    assert unauth.json()["handled"] is False
+    assert unauth.json()["reason"] == "unauthorized_chat"
+
+    # Authorized chat_id + valid secret -> executes /tum across 649 instruments
+    ok = client.post(
+        "/api/webhooks/telegram?demo=true&sync=true",
+        json=sample_update,
+        headers={"X-Telegram-Bot-Api-Secret-Token": "topsecret123"},
+    )
+    assert ok.status_code == 200
+    body = ok.json()
+    assert body["handled"] is True
+    assert "TÜM BIST CANLI TARAMA" in body["reply_html"]
+
+    # CLI notify-scan dry-run test
+    from bist_bot.cli import main as cli_main
+    assert cli_main(["notify-scan", "--mode", "intraday", "--demo", "--dry-run"]) == 0
+    assert cli_main(["notify-scan", "--mode", "eod", "--demo", "--dry-run"]) == 0
