@@ -715,13 +715,15 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         sync: bool = Query(False),
         demo: bool = Query(False),
     ) -> dict[str, Any]:
-        expected_secret = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
+        expected_secret = "".join(ch for ch in os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip() if ch.isalnum() or ch in "_-")
         if expected_secret and x_telegram_bot_api_secret_token != expected_secret:
             raise HTTPException(status_code=403, detail="Geçersiz Telegram Webhook gizli anahtarı.")
 
         update: dict[str, Any] = await request.json()
         bot_tok = os.getenv("TELEGRAM_BOT_TOKEN", "").strip() or cfg.telegram_bot_token
         allowed_chat = os.getenv("TELEGRAM_CHAT_ID", "").strip() or cfg.telegram_chat_id
+        public_mode = os.getenv("TELEGRAM_PUBLIC_MODE", "true").strip().lower() == "true"
+        public_base = _detect_public_base_url()
 
         bot = InteractiveTelegramBot(
             provider=_get_provider(demo),
@@ -730,6 +732,8 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             bot_token=bot_tok,
             allowed_chat_id=allowed_chat,
             config=cfg,
+            public_mode=public_mode,
+            public_base_url=public_base,
         )
 
         # Fast pre-check before background queueing
@@ -738,7 +742,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         text = str(msg.get("text") or "").strip()
         if not chat_id or not text:
             return {"ok": True, "handled": False, "reason": "no_text_message"}
-        if allowed_chat and chat_id != allowed_chat:
+        if not public_mode and allowed_chat and not bot._is_admin(chat_id):
             return {"ok": True, "handled": False, "reason": "unauthorized_chat"}
 
         if sync or demo:

@@ -296,7 +296,7 @@ function renderMarketList() {
               ${mrPill}
               <span class="mono">Skor ${x.composite_score >= 0 ? "+" : ""}${x.composite_score.toFixed(0)}</span>
             </div>
-            <span class="mono">SL ${fmtTry(tp.stop_loss)} → TP ${fmtTry(tp.take_profit_1)}</span>
+            <span class="mono">SL ${fmtTry(tp.stop_loss)} · H1 ${fmtTry(tp.take_profit_1)} · H2 ${fmtTry(tp.take_profit_2)}</span>
           </div>
         </div>
       `;
@@ -320,7 +320,7 @@ function renderMarketList() {
           <td class="num" style="font-weight:700">${fmtPx(x.price, x.price_usd)}</td>
           <td class="num ${x.change_pct >= 0 ? "pos" : "neg"}">${fmtPct(x.change_pct)}</td>
           <td class="num">${mrTxt}</td>
-          <td class="num"><span class="neg">${fmtTry(tp.stop_loss)}</span> → <span class="pos">${fmtTry(tp.take_profit_1)}</span></td>
+          <td class="num"><span class="neg">${fmtTry(tp.stop_loss)}</span> · <span class="pos">${fmtTry(tp.take_profit_1)}</span> / <span class="pos">${fmtTry(tp.take_profit_2)}</span></td>
         </tr>
       `;
     })
@@ -367,16 +367,58 @@ $("btn-sync-cat").addEventListener("click", async () => {
 });
 
 /* ---------------- VIEW 2: ANALİZ ---------------- */
+function renderPlanBoxes(tp, sr, mr) {
+  const srLine = [
+    sr?.nearest_support ? `Destek: <strong>${fmtTry(sr.nearest_support)}</strong>` : null,
+    sr?.nearest_resistance ? `Direnç: <strong>${fmtTry(sr.nearest_resistance)}</strong>` : null,
+    mr?.target_mean_price ? `⚡ Tepki Hedefi: <strong>${fmtTry(mr.target_mean_price)}</strong>` : null,
+  ].filter(Boolean).join(" · ");
+
+  $("an-plan-trio").innerHTML = `
+    <div class="plan-box">
+      <div class="plan-box-lbl">Stop-Loss</div>
+      <div class="plan-box-val mono neg">${fmtTry(tp.stop_loss)}</div>
+      <div class="plan-box-sub mono">-%${tp.stop_distance_pct ?? "—"}</div>
+    </div>
+    <div class="plan-box">
+      <div class="plan-box-lbl">Hedef 1 (2R)</div>
+      <div class="plan-box-val mono pos">${fmtTry(tp.take_profit_1)}</div>
+      <div class="plan-box-sub mono">+%${tp.tp1_gain_pct ?? "—"}</div>
+    </div>
+    <div class="plan-box">
+      <div class="plan-box-lbl">Hedef 2 (3.5R)</div>
+      <div class="plan-box-val mono pos">${fmtTry(tp.take_profit_2)}</div>
+      <div class="plan-box-sub mono">+%${tp.tp2_gain_pct ?? "—"}</div>
+    </div>
+    <div class="plan-box">
+      <div class="plan-box-lbl">Önerilen Lot</div>
+      <div class="plan-box-val mono">${(tp.suggested_shares ?? 0).toLocaleString("tr-TR")} adet</div>
+      <div class="plan-box-sub mono">${tp.position_value_try ? fmtTry(tp.position_value_try) : "ATR Risk Planı"}</div>
+    </div>
+  ` + (srLine ? `<div class="sr-strip mono" style="grid-column:1/-1">${srLine}</div>` : "");
+}
+
 window.openStock = function (sym) {
   $("an-sym-input").value = sym;
   switchView("analyze");
+  // Instant prefill from 649 screener cache while full candles + ML + KAP load
+  const cached = state.items.find((x) => x.symbol === sym);
+  if (cached) {
+    $("an-title").textContent = `${cached.symbol} — ${cached.name}`;
+    const sig = $("an-sig");
+    sig.textContent = cached.signal_tr;
+    sig.className = `sig-badge sig-${cached.signal}`;
+    $("an-sub").textContent = `${cached.sector} · ${cached.submarket_tr} · Detaylı grafik ve ML yükleniyor…`;
+    $("an-px").textContent = fmtTry(cached.price);
+    $("an-chg").textContent = `${fmtPct(cached.change_pct)} · $${cached.price_usd}`;
+    $("an-chg").className = `mono ${cached.change_pct >= 0 ? "pos" : "neg"}`;
+    if (cached.trade_plan) renderPlanBoxes(cached.trade_plan, null, cached.mean_reversion);
+  }
   loadAnalysis(sym);
 };
 
 async function loadAnalysis(symbol) {
   const sym = (symbol || $("an-sym-input").value || "THYAO").trim().toUpperCase();
-  $("an-title").textContent = `${sym}`;
-  $("an-sub").textContent = "Veriler analiz ediliyor…";
   try {
     const data = await api(`/api/analyze/${sym}?timeframe=${state.activeTf}`);
     state.activeReport = data.report;
@@ -402,23 +444,7 @@ function renderAnalysis(r, candles) {
 
   const tp = r.trade_plan;
   $("an-lot-meta").textContent = `Risk: ${fmtTry(tp.max_risk_try)} · Pozisyon: ${fmtTry(tp.position_value_try)}`;
-  $("an-plan-trio").innerHTML = `
-    <div class="plan-box">
-      <div class="plan-box-lbl">Stop-Loss</div>
-      <div class="plan-box-val mono neg">${fmtTry(tp.stop_loss)}</div>
-      <div class="plan-box-sub mono">-%${tp.stop_distance_pct}</div>
-    </div>
-    <div class="plan-box">
-      <div class="plan-box-lbl">Hedef 1 (2R)</div>
-      <div class="plan-box-val mono pos">${fmtTry(tp.take_profit_1)}</div>
-      <div class="plan-box-sub mono">+%${tp.tp1_gain_pct}</div>
-    </div>
-    <div class="plan-box">
-      <div class="plan-box-lbl">Önerilen Lot</div>
-      <div class="plan-box-val mono">${tp.suggested_shares.toLocaleString("tr-TR")}</div>
-      <div class="plan-box-sub mono">TP2: ${fmtTry(tp.take_profit_2)}</div>
-    </div>
-  `;
+  renderPlanBoxes(tp, r.support_resistance, r.mean_reversion);
 
   $("an-score-big").textContent = `${r.composite_score >= 0 ? "+" : ""}${r.composite_score.toFixed(1)} / 100`;
   $("an-score-big").className = `mono ${r.composite_score >= 35 ? "pos" : r.composite_score <= -30 ? "neg" : ""}`;
@@ -463,9 +489,9 @@ function drawPriceChart(candles, report) {
   if (!candles?.length) return;
   const cv = $("price-chart");
   const { ctx, W, H } = retinaCanvas(cv, 270);
-  const pad = { t: 16, r: 62, b: 22, l: 10 }, pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+  const pad = { t: 18, r: 62, b: 22, l: 10 }, pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
   const vals = candles.flatMap((c) => [c.high, c.low, c.ema21, c.ema50]);
-  if (report?.trade_plan) vals.push(report.trade_plan.stop_loss, report.trade_plan.take_profit_1);
+  if (report?.trade_plan) vals.push(report.trade_plan.stop_loss, report.trade_plan.take_profit_1, report.trade_plan.take_profit_2);
   const minP = Math.min(...vals) * 0.99, maxP = Math.max(...vals) * 1.01;
   const yOf = (p) => pad.t + ((maxP - p) / Math.max(maxP - minP, 0.01)) * ph;
   const step = pw / candles.length, xOf = (i) => pad.l + (i + 0.5) * step;
@@ -480,8 +506,12 @@ function drawPriceChart(candles, report) {
 
   if (report?.trade_plan) {
     ctx.save(); ctx.setLineDash([4, 4]);
-    [[report.trade_plan.stop_loss, sell, "SL"], [report.trade_plan.take_profit_1, buy, "TP1"]].forEach(([lvl, col, tag]) => {
-      if (lvl < minP || lvl > maxP) return;
+    [
+      [report.trade_plan.stop_loss, sell, "SL"],
+      [report.trade_plan.take_profit_1, buy, "H1"],
+      [report.trade_plan.take_profit_2, "#14b8a6", "H2"],
+    ].forEach(([lvl, col, tag]) => {
+      if (!lvl || lvl < minP || lvl > maxP) return;
       const y = yOf(lvl);
       ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
       ctx.fillStyle = col; ctx.fillText(`${tag} ${lvl.toFixed(2)}`, pad.l + 4, y - 4);

@@ -26,7 +26,9 @@ from bist_bot.universe import normalize_symbol
 
 
 class InteractiveTelegramBot:
-    """Handles two-way Telegram bot commands with chat_id allowlist security."""
+    """Handles two-way Telegram bot commands with public/private access control."""
+
+    ADMIN_ONLY_COMMANDS = {"/al", "/sat", "/guncelle"}
 
     def __init__(
         self,
@@ -36,6 +38,8 @@ class InteractiveTelegramBot:
         bot_token: str | None = None,
         allowed_chat_id: str | None = None,
         config: BotConfig | None = None,
+        public_mode: bool = False,
+        public_base_url: str = "",
     ) -> None:
         self.config = config or DEFAULT_CONFIG
         self.provider = provider
@@ -47,10 +51,18 @@ class InteractiveTelegramBot:
             if allowed_chat_id is not None
             else str(self.config.telegram_chat_id).strip()
         )
+        self.public_mode = public_mode
+        self.public_base_url = (public_base_url or "").strip().rstrip("/")
         self.fund_provider = FundamentalProvider(config=self.config)
         self.screener = AllBistScreener(config=self.config)
 
-    def handle_command(self, text: str) -> str:
+    def _is_admin(self, sender_chat_id: str | None) -> bool:
+        if not self.allowed_chat_id or not sender_chat_id:
+            return True
+        allowed_set = {x.strip() for x in self.allowed_chat_id.split(",") if x.strip()}
+        return str(sender_chat_id).strip() in allowed_set
+
+    def handle_command(self, text: str, sender_chat_id: str | None = None) -> str:
         """Parse and execute a Turkish slash command, returning an HTML reply string."""
         raw = (text or "").strip()
         if not raw:
@@ -59,6 +71,14 @@ class InteractiveTelegramBot:
         parts = raw.split()
         cmd = parts[0].lower().split("@")[0]
         args = parts[1:]
+
+        if self.public_mode and cmd in self.ADMIN_ONLY_COMMANDS and not self._is_admin(sender_chat_id):
+            return (
+                "🔒 Bu komut (<code>/al</code>, <code>/sat</code>, <code>/guncelle</code>) "
+                "yalnızca bot yöneticisine açıktır.\n\n"
+                "Kullanabileceğiniz komutlar: <code>/tum</code>, <code>/rejim</code>, "
+                "<code>/tara bist30</code>, <code>/analiz THYAO</code>, <code>/backtest TUPRS</code>."
+            )
 
         try:
             if cmd in ("/start", "/yardim", "/help"):
@@ -102,15 +122,14 @@ class InteractiveTelegramBot:
             [
                 "🤖 <b>BIST Quant v3.5 Komut Merkezi (649 BIST)</b>",
                 "",
-                "• <code>/rejim</code> — XU100 piyasa rejimi ve piyasa genişliği",
                 "• <code>/tum</code> — Tüm 649 BIST canlı tarama özeti (AL &amp; ⚡ Tepki AL)",
+                "• <code>/rejim</code> — XU100 piyasa rejimi ve piyasa genişliği",
                 "• <code>/tara [bist30|bist100]</code> — Çoklu strateji teknik tarama",
                 "• <code>/analiz THYAO [1d|4h]</code> — Teknik, Ichimoku, Temel &amp; ATR risk planı",
                 "• <code>/backtest ASELS</code> — 2 yıllık gerçekçi backtest özeti",
                 "• <code>/portfoy</code> — Sanal portföy varlık &amp; açık pozisyonlar",
-                "• <code>/al THYAO [lot]</code> — Sanal portföye ATR stop/TP ile alım",
-                "• <code>/sat THYAO [lot]</code> — Sanal portföyden satış",
-                "• <code>/guncelle</code> — Fiyatları yenile ve otomatik SL/TP kontrol et",
+                "",
+                "<i>⚠️ Yatırım tavsiyesi değildir; teknik analiz ve istatistik amaçlıdır.</i>",
             ]
         )
 
@@ -315,24 +334,47 @@ class InteractiveTelegramBot:
         if not chat_id or not text:
             return {"handled": False, "reason": "no_text_message"}
 
-        if self.allowed_chat_id and chat_id != self.allowed_chat_id:
+        if not self.public_mode and self.allowed_chat_id and not self._is_admin(chat_id):
             return {"handled": False, "reason": "unauthorized_chat", "chat_id": chat_id}
 
-        reply = self.handle_command(text)
+        cmd_head = text.split()[0].lower().split("@")[0]
+        reply = self.handle_command(text, sender_chat_id=chat_id)
         sent = False
         error: str | None = None
         if send_reply and self.bot_token:
-            try:
-                resp = httpx.post(
-                    f"https://api.telegram.org/bot{self.bot_token}/sendMessage",
-                    json={
-                        "chat_id": chat_id,
-                        "text": reply,
-                        "parse_mode": "HTML",
-                        "disable_web_page_preview": True,
-                    },
-                    timeout=15.0,
+            api_base = f"https://api.telegram.org/bot{self.bot_token}"
+            is_private = not chat_id.startswith("-")
+            body: dict[str, Any] = {
+                "chat_id": chat_id,
+                "text": reply,
+                "parse_mode": "HTML",
+                "disable_web_page_preview": True,
+            }
+            if self.public_base_url.startswith("https://") and cmd_head in ("/start", "/yardim", "/help"):
+                btn = (
+                    {"text": "📊 649 BIST Terminalini Aç", "web_app": {"url": self.public_base_url}}
+                    if is_private
+                    else {"text": "📊 649 BIST Terminalini Aç", "url": self.public_base_url}
                 )
+                body["reply_markup"] = {"inline_keyboard": [[btn]]}
+                if is_private and chat_id.isdigit():
+                    try:
+                        httpx.post(
+                            f"{api_base}/setChatMenuButton",
+                            json={
+                                "chat_id": int(chat_id),
+                                "menu_button": {
+                                    "type": "web_app",
+                                    "text": "Terminal",
+                                    "web_app": {"url": self.public_base_url},
+                                },
+                            },
+                            timeout=8.0,
+                        )
+                    except Exception:
+                        pass
+            try:
+                resp = httpx.post(f"{api_base}/sendMessage", json=body, timeout=15.0)
                 sent = bool(resp.status_code == 200 and resp.json().get("ok"))
                 if not sent:
                     error = resp.text[:200]
@@ -363,8 +405,9 @@ class InteractiveTelegramBot:
         webhook_url = f"{base_url}/api/webhooks/telegram"
         api_base = f"https://api.telegram.org/bot{self.bot_token}"
         payload: dict[str, Any] = {"url": webhook_url, "drop_pending_updates": False}
-        if secret_token:
-            payload["secret_token"] = secret_token
+        clean_secret = "".join(ch for ch in (secret_token or "") if ch.isalnum() or ch in "_-")[:256]
+        if clean_secret:
+            payload["secret_token"] = clean_secret
 
         r = httpx.post(f"{api_base}/setWebhook", json=payload, timeout=15.0)
         wh_json = r.json()
@@ -382,6 +425,22 @@ class InteractiveTelegramBot:
             {"command": "yardim", "description": "Tüm komutların listesi"},
         ]
         httpx.post(f"{api_base}/setMyCommands", json={"commands": cmds}, timeout=10.0)
+        if self.allowed_chat_id and self.allowed_chat_id.lstrip("-").isdigit():
+            try:
+                httpx.post(
+                    f"{api_base}/setChatMenuButton",
+                    json={
+                        "chat_id": int(self.allowed_chat_id),
+                        "menu_button": {
+                            "type": "web_app",
+                            "text": "Terminal",
+                            "web_app": {"url": base_url},
+                        },
+                    },
+                    timeout=10.0,
+                )
+            except Exception:
+                pass
         return {"ok": bool(wh_json.get("ok")), "webhook_url": webhook_url, "telegram_response": wh_json}
 
     def run_polling(self, poll_timeout: int = 25) -> None:
