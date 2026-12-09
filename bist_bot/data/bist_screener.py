@@ -63,6 +63,10 @@ BULK_COLUMNS: list[str] = [
     "Perf.Y",
     "price_52_week_high",
     "price_52_week_low",
+    "dividends_yield_current",
+    "earnings_release_next_date",
+    "total_revenue_yoy_growth_ttm",
+    "earnings_per_share_diluted_yoy_growth_ttm",
 ]
 
 _SIGNAL_TR: dict[str, str] = {
@@ -311,10 +315,32 @@ def _score_row(
     if inflation_illusion:
         warnings.append(f"Enflasyon İllüzyonu: TL +{perf_1y:.1f}% ancak USD bazında {perf_1y_usd_pct:+.1f}%.")
 
-    # Fundamental Quality Grade
+    # Fundamental Quality Grade + Dividend & Earnings Radar (v6.2)
     pe = _fnum(row.get("pe_ratio"))
     pb = _fnum(row.get("pb_ratio"))
     roe = _fnum(row.get("roe_pct"))
+    div_yield = _fnum(row.get("dividend_yield_pct"))
+    if div_yield is not None and (div_yield < 0 or div_yield > 80.0):
+        div_yield = None
+    rev_g = _fnum(row.get("revenue_growth_pct"))
+    eps_g = _fnum(row.get("eps_growth_pct"))
+    next_earn_ts = _fnum(row.get("next_earnings_ts"))
+    next_earnings_date: str | None = None
+    days_to_earnings: int | None = None
+    if next_earn_ts and next_earn_ts > 1_600_000_000:
+        try:
+            dt_e = datetime.fromtimestamp(next_earn_ts, tz=ZoneInfo("Europe/Istanbul"))
+            now_ist = datetime.now(ZoneInfo("Europe/Istanbul"))
+            diff_d = (dt_e.date() - now_ist.date()).days
+            if -5 <= diff_d <= 180:
+                next_earnings_date = dt_e.strftime("%Y-%m-%d")
+                days_to_earnings = diff_d
+        except Exception:
+            pass
+
+    dividend_star = bool(div_yield is not None and div_yield >= 3.5 and submarket != "BYF")
+    earnings_soon = bool(days_to_earnings is not None and 0 <= days_to_earnings <= 21)
+
     if submarket == "BYF":
         fund_score = None
         fund_grade = "—"
@@ -322,25 +348,36 @@ def _score_row(
         fscore = 50.0
         if pe is not None:
             if 0 < pe <= 10.0:
-                fscore += 22.0
+                fscore += 20.0
             elif 10.0 < pe <= 18.0:
-                fscore += 12.0
+                fscore += 10.0
             elif pe > 35.0 or pe < 0:
                 fscore -= 18.0
         if pb is not None:
             if 0 < pb <= 1.8:
-                fscore += 14.0
+                fscore += 12.0
             elif pb > 5.0:
                 fscore -= 10.0
         if roe is not None:
             if roe >= 25.0:
-                fscore += 18.0
+                fscore += 16.0
             elif roe >= 15.0:
-                fscore += 10.0
+                fscore += 9.0
             elif roe < 0:
                 fscore -= 18.0
+        if div_yield is not None and div_yield >= 3.0:
+            fscore += min(8.0, div_yield * 0.9)
+        if rev_g is not None and rev_g >= 35.0:
+            fscore += 6.0
+        if eps_g is not None and eps_g >= 40.0:
+            fscore += 6.0
         fund_score = round(_clamp(fscore, 0.0, 100.0), 0)
         fund_grade = "A" if fund_score >= 76 else ("B" if fund_score >= 60 else ("C" if fund_score >= 42 else "D"))
+
+    if dividend_star and div_yield is not None:
+        reasons.append(f"Güçlü temettü verimi (%{div_yield:.1f}).")
+    if earnings_soon and days_to_earnings is not None:
+        reasons.append(f"Yaklaşan bilanço takvimi ({days_to_earnings} gün kaldı: {next_earnings_date}).")
 
     return {
         "symbol": sym,
@@ -392,6 +429,13 @@ def _score_row(
         "pe_ratio": round(pe, 2) if pe is not None else None,
         "pb_ratio": round(pb, 2) if pb is not None else None,
         "roe_pct": round(roe, 1) if roe is not None else None,
+        "dividend_yield_pct": round(div_yield, 2) if div_yield is not None else None,
+        "dividend_star": dividend_star,
+        "next_earnings_date": next_earnings_date,
+        "days_to_earnings": days_to_earnings,
+        "earnings_soon": earnings_soon,
+        "revenue_growth_pct": round(rev_g, 1) if rev_g is not None else None,
+        "eps_growth_pct": round(eps_g, 1) if eps_g is not None else None,
         "fund_score": fund_score,
         "fund_grade": fund_grade,
         "safety_risk": safety_risk,
@@ -504,12 +548,17 @@ class AllBistScreener:
                     "perf_1y_pct": _fnum(d[38]),
                     "high_52w": _fnum(d[39]),
                     "low_52w": _fnum(d[40]),
+                    "dividend_yield_pct": _fnum(d[41]) if len(d) > 41 else None,
+                    "next_earnings_ts": _fnum(d[42]) if len(d) > 42 else None,
+                    "revenue_growth_pct": _fnum(d[43]) if len(d) > 43 else None,
+                    "eps_growth_pct": _fnum(d[44]) if len(d) > 44 else None,
                 }
             )
         return rows
 
     def _build_demo_bulk_rows(self) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
+        now_epoch = time.time()
         for s in BIST_STOCKS:
             h = int(hashlib.md5(s.symbol.encode("utf-8")).hexdigest()[:8], 16)
             u1 = (h % 1000) / 1000.0
@@ -522,6 +571,8 @@ class AllBistScreener:
             ema50 = round(close * (1.0 + (48.0 - rsi14) * 0.0045), 2)
             ema200 = round(close * (1.0 + (47.0 - rsi14) * 0.0065), 2)
             atr = round(close * (0.02 + u1 * 0.025), 2)
+            demo_div = None if s.submarket == "BYF" else (round(1.5 + u2 * 8.5, 2) if (h % 3 == 0) else round(u2 * 2.2, 2))
+            demo_earn_ts = None if s.submarket == "BYF" else (now_epoch + ((h % 45) + 2) * 86400.0)
             rows.append(
                 {
                     "symbol": s.symbol,
@@ -568,6 +619,10 @@ class AllBistScreener:
                     "perf_1y_pct": round(-18.0 + u1 * 95.0, 1),
                     "high_52w": round(close * (1.04 + u2 * 0.45), 2),
                     "low_52w": round(close * (0.55 + u1 * 0.3), 2),
+                    "dividend_yield_pct": demo_div,
+                    "next_earnings_ts": demo_earn_ts,
+                    "revenue_growth_pct": None if s.submarket == "BYF" else round(-5.0 + u1 * 85.0, 1),
+                    "eps_growth_pct": None if s.submarket == "BYF" else round(-15.0 + u2 * 140.0, 1),
                 }
             )
         return rows
@@ -873,22 +928,58 @@ class AllBistScreener:
             sec_buckets.setdefault(x["sector"], []).append(x)
         sectors_summary: list[dict[str, Any]] = []
         for sec, bucket in sec_buckets.items():
+            cnt_b = len(bucket)
             leader = max(bucket, key=lambda item: item["change_pct"])
+            avg_chg = round(sum(i["change_pct"] for i in bucket) / cnt_b, 2)
+            avg_sc = round(sum(i["composite_score"] for i in bucket) / cnt_b, 1)
+            avg_1w = round(sum(float(i.get("perf_1w_pct") or 0.0) for i in bucket) / cnt_b, 2)
+            avg_1m = round(sum(float(i.get("perf_1m_pct") or 0.0) for i in bucket) / cnt_b, 2)
+            avg_rvol = round(sum(float(i.get("rvol") or 1.0) for i in bucket) / cnt_b, 2)
+            tot_turn = round(sum(float(i.get("turnover_try") or 0.0) for i in bucket), 0)
+            adv_b = sum(1 for i in bucket if i["change_pct"] > 0.1)
+            dec_b = sum(1 for i in bucket if i["change_pct"] < -0.1)
+            adv_pct = (adv_b / cnt_b) * 100.0
+            rs_1m = round(avg_1m - xu_1m_pct, 2)
+
+            # Institutional Smart Money Flow & Rotation Score (0..100)
+            w_comp = _clamp(50.0 + avg_1w * 4.5, 0.0, 100.0)
+            rs_comp = _clamp(50.0 + rs_1m * 2.8, 0.0, 100.0)
+            vol_comp = _clamp((avg_rvol - 0.5) * 62.0, 0.0, 100.0)
+            mf_score = round(_clamp(0.35 * w_comp + 0.25 * rs_comp + 0.25 * vol_comp + 0.15 * adv_pct, 0.0, 100.0), 1)
+
+            # Classic RRG-inspired 4-quadrant rotation classification
+            if rs_1m >= 0.0 and avg_1w >= 0.3:
+                rot_phase, rot_tr = "LEADING", "🚀 Lider (Para Girişi)"
+            elif rs_1m < 0.0 and (avg_1w >= 0.5 or (avg_chg > 0.4 and avg_rvol >= 1.1)):
+                rot_phase, rot_tr = "IMPROVING", "📈 Güçleniyor (Erken Rotasyon)"
+            elif rs_1m >= 0.0 and avg_1w < 0.3:
+                rot_phase, rot_tr = "WEAKENING", "⚠️ Zayıflıyor (Kâr Satışı)"
+            else:
+                rot_phase, rot_tr = "LAGGING", "🔻 Geride (Para Çıkışı)"
+
             sectors_summary.append(
                 {
                     "sector": sec,
-                    "count": len(bucket),
-                    "avg_change_pct": round(sum(i["change_pct"] for i in bucket) / len(bucket), 2),
-                    "avg_score": round(sum(i["composite_score"] for i in bucket) / len(bucket), 1),
-                    "advancing": sum(1 for i in bucket if i["change_pct"] > 0.1),
-                    "declining": sum(1 for i in bucket if i["change_pct"] < -0.1),
+                    "count": cnt_b,
+                    "avg_change_pct": avg_chg,
+                    "avg_perf_1w_pct": avg_1w,
+                    "avg_perf_1m_pct": avg_1m,
+                    "avg_rvol": avg_rvol,
+                    "rs_vs_xu100_1m": rs_1m,
+                    "money_flow_score": mf_score,
+                    "rotation_phase": rot_phase,
+                    "rotation_phase_tr": rot_tr,
+                    "avg_score": avg_sc,
+                    "advancing": adv_b,
+                    "declining": dec_b,
                     "mr_count": sum(1 for i in bucket if i["mean_reversion"]["triggered"]),
                     "top_symbol": leader["symbol"],
                     "top_change_pct": leader["change_pct"],
+                    "total_turnover_try": tot_turn,
                     "total_mcap_try": round(sum(i["market_cap"] for i in bucket), 0),
                 }
             )
-        sectors_summary.sort(key=lambda s: s["avg_change_pct"], reverse=True)
+        sectors_summary.sort(key=lambda s: (s["money_flow_score"], s["avg_change_pct"]), reverse=True)
 
         refresh_interval = 12 if market_open else 120
         payload = {

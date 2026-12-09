@@ -315,6 +315,17 @@ def parse_turkish_screener_query(query: str) -> dict[str, Any]:
     if "enflasyon" in q or "dolar bazlı" in q or "reel" in q:
         criteria["no_illusion"] = True
 
+    min_div, _ = _extract_bound(q, [r"temett[üu]", r"verim"])
+    if min_div is not None:
+        criteria["min_dividend"] = min_div
+    elif "temettü" in q or "temettu" in q:
+        criteria.setdefault("min_dividend", 3.0)
+
+    if "bilanço" in q or "bilanco" in q:
+        criteria["earnings_soon"] = True
+    if "büyüyen" in q or "buyuyen" in q or "ciro" in q:
+        criteria.setdefault("min_rev_growth", 30.0)
+
     # Sector matching
     for sec_key, hints in _SECTOR_HINTS.items():
         if any(h in q for h in hints):
@@ -388,6 +399,17 @@ def filter_custom_screener(
             if roe is None or roe > float(criteria["max_roe"]):
                 continue
 
+        div_y = it.get("dividend_yield_pct")
+        if criteria.get("min_dividend") is not None:
+            if div_y is None or float(div_y) < float(criteria["min_dividend"]):
+                continue
+        if criteria.get("earnings_soon") and not it.get("earnings_soon"):
+            continue
+        rev_g = it.get("revenue_growth_pct")
+        if criteria.get("min_rev_growth") is not None:
+            if rev_g is None or float(rev_g) < float(criteria["min_rev_growth"]):
+                continue
+
         rsi = float(it.get("rsi") if it.get("rsi") is not None else 50.0)
         if criteria.get("max_rsi") is not None and rsi > float(criteria["max_rsi"]):
             continue
@@ -412,7 +434,10 @@ def filter_custom_screener(
 
         out.append(it)
 
-    out.sort(key=lambda x: (float(x.get("composite_score") or 0.0), float(x.get("rvol") or 0.0)), reverse=True)
+    if criteria.get("min_dividend") is not None:
+        out.sort(key=lambda x: (float(x.get("dividend_yield_pct") or 0.0), float(x.get("composite_score") or 0.0)), reverse=True)
+    else:
+        out.sort(key=lambda x: (float(x.get("composite_score") or 0.0), float(x.get("rvol") or 0.0)), reverse=True)
     return {
         "applied_criteria": criteria,
         "total_matched": len(out),

@@ -1,11 +1,11 @@
-/* BIST Quant Terminal v6.1 — Turbo Alpha Engine, Favorite Entry-Price Tracking & 0ms Instant Stock Preview */
+/* BIST Quant Terminal v6.2 — Adaptive Self-Learning, Sector Rotation, Trailing Stop + Portfolio Doctor & Dividend/Earnings Radar */
 (() => {
   "use strict";
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v61";
+  const CACHE_KEY = "bistq_mkt_v62";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
   const FAV_META_KEY = "bistq_favmeta_v61";
   const CACHE_TTL_OPEN_MS = 18 * 1000;
@@ -66,6 +66,8 @@
     favorites: loadLocalFavs(),
     favMeta: loadLocalFavMeta(),
     alphaOpen: false,
+    catTab: "dividends",
+    catalystsData: null,
     alerts: [],
     hlTab: "BUY",
     filtered: [],
@@ -1137,17 +1139,20 @@
     let buy = 0;
     let mr = 0;
     let vol = 0;
+    let div = 0;
     for (const it of state.items) {
       const s = String(it.signal || "").toUpperCase();
       if (s === "BUY" || s === "STRONG_BUY") buy++;
       if (it.mean_reversion?.triggered) mr++;
       if (isVolumeSurge(it)) vol++;
+      if (it.dividend_star || num(it.dividend_yield_pct, 0) >= 3.0) div++;
     }
     if ($("#qc-all")) $("#qc-all").textContent = String(state.items.length);
     if ($("#qc-fav")) $("#qc-fav").textContent = String(state.favorites.size);
     if ($("#qc-buy")) $("#qc-buy").textContent = String(buy);
     if ($("#qc-vol")) $("#qc-vol").textContent = String(vol);
     if ($("#qc-mr")) $("#qc-mr").textContent = String(mr);
+    if ($("#qc-div")) $("#qc-div").textContent = String(div);
   }
 
   function matchesFilters(it) {
@@ -1160,6 +1165,8 @@
       if (!isVolumeSurge(it)) return false;
     } else if (state.qf === "MR") {
       if (!it.mean_reversion?.triggered) return false;
+    } else if (state.qf === "DIV") {
+      if (!(it.dividend_star || num(it.dividend_yield_pct, 0) >= 3.0)) return false;
     } else if (state.qf === "BIST30") {
       if (!it.is_bist30) return false;
     } else if (state.qf === "BIST100") {
@@ -1299,10 +1306,12 @@
     const favBadge = isFav ? favEntryBadgeHtml(it.symbol, it.price) : "";
     const tags = [
       it.is_bist30 ? "B30" : it.is_bist100 ? "B100" : "",
+      num(it.dividend_yield_pct, 0) >= 3.0 ? `💰%${fmtNum(it.dividend_yield_pct, 1)}` : "",
+      it.earnings_soon && it.days_to_earnings !== null ? `📅${it.days_to_earnings}g` : "",
       isVolumeSurge(it) ? `🔥${fmtNum(it.rvol, 1)}x` : "",
       it.mean_reversion?.triggered ? "⚡Tepki" : "",
       it.sector || ""
-    ].filter(Boolean).slice(0, 2).join(" · ");
+    ].filter(Boolean).slice(0, 3).join(" · ");
 
     wrap.innerHTML = `
       <button type="button" class="fav-star ${isFav ? "active" : ""}" data-fav-sym="${esc(it.symbol)}" aria-label="Favori">${isFav ? "★" : "☆"}</button>
@@ -1844,6 +1853,10 @@
     const pe = fund.pe_ratio ?? fund.pe ?? fund.fk;
     const pb = fund.pb_ratio ?? fund.pb ?? fund.pddd;
     const roe = fund.roe_pct ?? fund.roe;
+    const divY = fund.dividend_yield_pct ?? state.itemMap.get(r.symbol)?.dividend_yield_pct;
+    const earnDt = r.next_earnings_date ?? state.itemMap.get(r.symbol)?.next_earnings_date;
+    const earnDays = r.days_to_earnings ?? state.itemMap.get(r.symbol)?.days_to_earnings;
+    const newsPts = num(r.kap_catalysts?.news_impact_pts);
     const fundGrade = r.fund_grade || fund.grade || "—";
 
     const usdPx = usd.price_usd ?? usd.usd_price ?? r.price_usd;
@@ -1856,11 +1869,18 @@
     const mlProb = ml.win_probability_pct ?? ml.prob_up ?? ml.probability;
     const mtfTxt = mtf.timeframe ? `4S Skor: ${mtf.score > 0 ? `+${mtf.score}` : mtf.score} (${mtf.aligned ? "Uyumlu" : "Karışık"})` : "Standart 1G";
 
+    const fundSubParts = [
+      roe !== undefined && roe !== null ? `ROE %${fmtNum(roe, 1)}` : "",
+      divY !== undefined && divY !== null && Number(divY) > 0 ? `💰 Temettü %${fmtNum(divY, 1)}` : "",
+      earnDt ? `📅 Bilanço ${earnDt}${earnDays !== null && earnDays !== undefined ? ` (${earnDays}g)` : ""}` : "",
+      newsPts !== null && Math.abs(newsPts) >= 1 ? `📰 Haber ${newsPts > 0 ? `+${newsPts}` : newsPts}p` : ""
+    ].filter(Boolean);
+
     grid.innerHTML = `
       <div class="intel-card">
-        <div class="intel-title">Temel Analiz (Not: ${esc(fundGrade)})</div>
+        <div class="intel-title">Temel, Temettü &amp; Bilanço (Not: ${esc(fundGrade)})</div>
         <div class="intel-row"><span>F/K: <strong>${pe !== undefined && pe !== null ? fmtNum(pe, 1) : "—"}</strong></span><span>PD/DD: <strong>${pb !== undefined && pb !== null ? fmtNum(pb, 2) : "—"}</strong></span></div>
-        <div class="intel-sub">${roe !== undefined && roe !== null ? `Özsermaye Kârlılığı: %${fmtNum(roe, 1)}` : esc(fund.summary_tr || fund.summary || "Bilanço rasyoları dengeli.")}</div>
+        <div class="intel-sub">${fundSubParts.length ? esc(fundSubParts.join(" · ")) : esc(fund.summary_tr || fund.summary || "Bilanço rasyoları dengeli.")}</div>
       </div>
       <div class="intel-card">
         <div class="intel-title">Dolar &amp; Endeks Kıyas</div>
@@ -2383,8 +2403,35 @@
       state.portfolio = data;
       updateLivePill(data);
       renderPortfolio(data);
+      loadPortfolioDoctor();
     } catch (err) {
       toast(`Portföy alınamadı: ${err.message}`, "error");
+    }
+  }
+
+  async function loadPortfolioDoctor() {
+    const badge = $("#pf-doc-badge");
+    const body = $("#pf-doc-body");
+    if (!body) return;
+    try {
+      const d = await api(`/api/portfolio/doctor?chat_id=${encodeURIComponent(state.chatId)}`, { timeoutMs: 15000 });
+      if (badge) {
+        const gCls = d.health_score >= 75 ? "" : d.health_score >= 55 ? "warn-g" : "neg-g";
+        badge.className = `doc-grade mono ${gCls}`;
+        badge.textContent = `Not ${d.grade} · ${d.health_score}/100`;
+      }
+      const items = [
+        ...(Array.isArray(d.risks) ? d.risks : []),
+        ...(Array.isArray(d.strengths) ? d.strengths : []),
+        ...(Array.isArray(d.recommendations) ? d.recommendations.map((x) => `💡 ${x}`) : [])
+      ];
+      body.className = "";
+      body.innerHTML = `
+        <div style="font-size:12.5px;font-weight:600;color:var(--text)">${esc(d.verdict_tr || "")}</div>
+        ${items.length ? `<ul class="doc-list">${items.slice(0, 5).map((ln) => `<li>${esc(ln)}</li>`).join("")}</ul>` : ""}`;
+    } catch {
+      body.className = "muted";
+      body.textContent = "Portföy doktoru verisi şu an alınamadı.";
     }
   }
 
@@ -2428,6 +2475,12 @@
               const sh = num(p.shares ?? p.quantity, 0);
               const avg = num(p.avg_entry ?? p.avg_price ?? p.entry_price, 0);
               const cur = num(p.last_price ?? p.current_price ?? p.price, avg);
+              const sl = num(p.stop_loss, 0);
+              const tp1 = num(p.tp1, 0);
+              const tp2 = num(p.tp2, 0);
+              const trailPct = num(p.trailing_stop_pct, 4.0);
+              const tp1Hit = Boolean(p.tp1_hit);
+              const stopLocked = sl >= avg && avg > 0;
               const uPnl = num(p.unrealized_pnl ?? p.pnl, (cur - avg) * sh);
               const uPct = num(p.unrealized_pnl_pct ?? p.pnl_pct, avg > 0 ? ((cur - avg) / avg) * 100 : 0);
               return `
@@ -2437,6 +2490,12 @@
                     <span class="${chgClass(uPnl)}"><strong>${esc(fmtMoney(uPnl))} (${esc(fmtPct(uPct))})</strong></span>
                   </div>
                   <div class="pf-card-sub">${fmtInt(sh)} Lot · Maliyet ${esc(fmtPx(avg))} · Canlı ${esc(fmtPx(cur))}</div>
+                  <div class="pf-stop-line mono">
+                    <span>🛡️ Stop ${esc(fmtPx(sl))} (İzleyen %${fmtNum(trailPct, 0)})</span>
+                    ${tp1 > 0 ? `<span>· H1 ${esc(fmtPx(tp1))}</span>` : ""}
+                    ${tp2 > 0 ? `<span>· H2 ${esc(fmtPx(tp2))}</span>` : ""}
+                    ${tp1Hit ? `<span class="pf-shield-tag">✅ TP1 Kâr Alındı (Sıfır Risk)</span>` : (stopLocked ? `<span class="pf-shield-tag">🛡️ Kâr Kilitli</span>` : "")}
+                  </div>
                   <div class="pf-card-actions">
                     <button type="button" class="btn-mini btn-sell" data-sell-sym="${esc(sym)}" data-sell-sh="${sh}" data-sell-px="${cur}">Tamamını Sat</button>
                   </div>
@@ -2468,12 +2527,12 @@
     }
   }
 
-  /* -------------------- Tools View (Heatmap, Custom Screener, Scorecard, Alerts, Backtest, Corr, Settings) -------------------- */
+  /* -------------------- Tools View (Rotation, Catalysts, Custom Screener, Scorecard, Alerts, Backtest, Corr, Settings) -------------------- */
 
   function switchTool(tool) {
     state.activeTool = tool;
     $$(".tool-tab").forEach((b) => b.classList.toggle("active", b.dataset.tool === tool));
-    ["sectors", "custom", "scorecard", "alerts", "backtest", "corr", "settings"].forEach((t) => {
+    ["sectors", "catalysts", "custom", "scorecard", "alerts", "backtest", "corr", "settings"].forEach((t) => {
       const el = $(`#tool-${t}`);
       if (!el) return;
       const show = t === tool;
@@ -2483,6 +2542,7 @@
       el.style.display = show ? "flex" : "none";
     });
     if (tool === "sectors") renderSectors();
+    if (tool === "catalysts") loadCatalystsRadar(false);
     if (tool === "scorecard") loadScorecard();
     if (tool === "alerts") loadAlerts();
     if (tool === "settings") {
@@ -2529,6 +2589,9 @@
       if (qEl) qEl.value = "BIST 30 güvenli";
       if (mktEl) mktEl.value = "BIST30";
       if (scEl) scEl.value = "10";
+      if (safeEl) safeEl.checked = true;
+    } else if (preset === "div") {
+      if (qEl) qEl.value = "temettü %4 üstü güvenli";
       if (safeEl) safeEl.checked = true;
     }
     runCustomScreener();
@@ -2642,6 +2705,8 @@
   async function loadScorecard() {
     const kpiEl = $("#sc-kpis");
     const listEl = $("#sc-list");
+    const learnSum = $("#sc-learn-summary");
+    const learnGrid = $("#sc-learn-grid");
     if (!listEl) return;
     listEl.innerHTML = `<div class="empty-msg">Canlı sinyal karnesi güncelleniyor…</div>`;
     try {
@@ -2653,6 +2718,45 @@
           <div class="kpi-tile"><span>Başarı Oranı</span><strong class="pos">%${fmtNum(s.win_rate_pct, 1)}</strong><small>TP1/TP2 veya Artı</small></div>
           <div class="kpi-tile"><span>Ort. Canlı Getiri</span><strong class="${chgClass(s.avg_return_pct)}">${esc(fmtPct(s.avg_return_pct))}</strong><small>Maks Ort: ${esc(fmtPct(s.avg_max_return_pct))}</small></div>
           <div class="kpi-tile"><span>Hedef / Stop</span><strong>${fmtInt((s.tp1_hit_count || 0) + (s.tp2_hit_count || 0))} / ${fmtInt(s.stop_hit_count)}</strong><small>${s.best_symbol ? `En iyi: ${esc(s.best_symbol)} (${esc(fmtPct(s.best_return_pct))})` : "Canlı takip"}</small></div>`;
+      }
+      if (learnSum && res.learning_summary_tr) {
+        learnSum.textContent = res.learning_summary_tr;
+      }
+      if (learnGrid) {
+        const setups = Object.values(res.setup_stats || {}).sort((a, b) => num(b.weight_multiplier, 1) - num(a.weight_multiplier, 1));
+        const sectors = Object.values(res.sector_stats || {})
+          .filter((x) => num(x.count, 0) >= 2)
+          .sort((a, b) => num(b.weight_multiplier, 1) - num(a.weight_multiplier, 1))
+          .slice(0, 4);
+        const cards = [
+          ...setups.map((st) => {
+            const m = num(st.weight_multiplier, 1.0);
+            const mCls = m > 1.02 ? "pos" : m < 0.98 ? "neg" : "muted";
+            return `
+              <div class="learn-card">
+                <div class="rot-top">
+                  <strong style="font-size:12.5px">${esc(st.label_tr || st.setup_type)}</strong>
+                  <span class="mono ${mCls}" style="font-weight:800;font-size:12px">${fmtNum(m, 2)}x</span>
+                </div>
+                <div class="rot-meta mono">${fmtInt(st.count)} Sinyal · Başarı %${fmtNum(st.win_rate_pct, 0)} · Ort ${esc(fmtPct(st.avg_return_pct))}</div>
+              </div>`;
+          }),
+          ...sectors.map((sc) => {
+            const m = num(sc.weight_multiplier, 1.0);
+            const mCls = m > 1.02 ? "pos" : m < 0.98 ? "neg" : "muted";
+            return `
+              <div class="learn-card">
+                <div class="rot-top">
+                  <strong style="font-size:12.5px">🏛️ ${esc(sc.sector)}</strong>
+                  <span class="mono ${mCls}" style="font-weight:800;font-size:12px">${fmtNum(m, 2)}x</span>
+                </div>
+                <div class="rot-meta mono">${fmtInt(sc.count)} Sinyal · Başarı %${fmtNum(sc.win_rate_pct, 0)} · Ort ${esc(fmtPct(sc.avg_return_pct))}</div>
+              </div>`;
+          })
+        ];
+        learnGrid.innerHTML = cards.length
+          ? cards.join("")
+          : `<div class="muted" style="font-size:12px">Henüz yeterli strateji örneği birikmedi; sinyaller geldikçe adaptif çarpanlar burada görünecek.</div>`;
       }
       const items = Array.isArray(res.items) ? res.items : [];
       if (!items.length) {
@@ -2683,6 +2787,119 @@
     } catch (err) {
       listEl.innerHTML = `<div class="neg" style="padding:12px">Karne yüklenemedi: ${esc(err.message)}</div>`;
     }
+  }
+
+  async function loadCatalystsRadar(force = false) {
+    const out = $("#cat-list");
+    if (!out) return;
+    if (!force && state.catalystsData) {
+      renderCatalystsTab();
+      return;
+    }
+    out.innerHTML = `<div class="empty-msg">Temettü, bilanço takvimi ve KAP haber fırsatları taranıyor…</div>`;
+    try {
+      const res = await api("/api/catalysts/radar?include_news=true", { timeoutMs: 18000 });
+      state.catalystsData = res;
+      renderCatalystsTab();
+    } catch (err) {
+      out.innerHTML = `<div class="neg" style="padding:12px">Katalizör radarı yüklenemedi: ${esc(err.message)}</div>`;
+    }
+  }
+
+  function renderCatalystsTab() {
+    const out = $("#cat-list");
+    const lbl = $("#cat-head-lbl");
+    const d = state.catalystsData;
+    if (!out || !d) return;
+    const tab = state.catTab || "dividends";
+    $$("#cat-subtabs .cat-subtab").forEach((b) => b.classList.toggle("active", b.dataset.cat === tab));
+
+    const titles = {
+      dividends: "💰 Temettü Şampiyonları (En Yüksek Verim %)",
+      earnings: "📅 Yaklaşan Bilanço Takvimi (Önümüzdeki 45 Gün)",
+      news: "📰 Haber-Destekli Fırsatlar (KAP Etki Puanlı)",
+      growth: "🚀 Bilanço Büyüme Yıldızları (Ciro + HBK)"
+    };
+    if (lbl) lbl.textContent = titles[tab] || "Katalizör Radarı";
+
+    if (tab === "news") {
+      const list = Array.isArray(d.news_opportunities) ? d.news_opportunities : [];
+      if (!list.length) {
+        out.innerHTML = `<div class="empty-msg">Şu an öne çıkan KAP/haber katalizörü tespit edilmedi.</div>`;
+        return;
+      }
+      out.innerHTML = list
+        .map((x) => {
+          const pts = num(x.news_impact_pts, 0);
+          const ptsTag =
+            pts > 0
+              ? `<span class="news-pts-pos mono">+${fmtNum(pts, 1)}p Haber</span>`
+              : pts < 0
+                ? `<span class="news-pts-neg mono">${fmtNum(pts, 1)}p Haber</span>`
+                : `<span class="mini-tag mono">Nötr Haber</span>`;
+          return `
+            <div class="cat-row" data-open-sym="${esc(x.symbol)}">
+              <div style="min-width:0">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                  <strong>${esc(x.symbol)}</strong>
+                  <span class="sig-pill ${sigClass(x.signal)}">${esc(x.signal_tr || x.signal)}</span>
+                  ${ptsTag}
+                  <span class="mini-tag mono">Skor ${fmtInt(x.adjusted_score)}</span>
+                </div>
+                <div class="cat-hl">${esc(x.top_headline || "")}</div>
+              </div>
+              <div style="text-align:right;flex-shrink:0">
+                <div class="mono" style="font-weight:700">${esc(fmtPx(x.price))}</div>
+                <div class="mono ${chgClass(x.change_pct)}" style="font-size:12px;font-weight:700">${esc(fmtPct(x.change_pct))}</div>
+              </div>
+            </div>`;
+        })
+        .join("");
+      return;
+    }
+
+    const list =
+      tab === "earnings"
+        ? d.upcoming_earnings || []
+        : tab === "growth"
+          ? d.growth_leaders || []
+          : d.dividends || [];
+    if (!list.length) {
+      out.innerHTML = `<div class="empty-msg">Bu kategoride şu an eşleşen hisse bulunmuyor.</div>`;
+      return;
+    }
+    out.innerHTML = list
+      .map((it) => {
+        const badge =
+          tab === "dividends"
+            ? `<span class="news-pts-pos mono">💰 Verim %${fmtNum(it.dividend_yield_pct, 1)}</span>`
+            : tab === "earnings"
+              ? `<span class="mini-tag mono">📅 ${fmtInt(it.days_to_earnings)} gün (${esc(it.next_earnings_date || "")})</span>`
+              : `<span class="news-pts-pos mono">🚀 HBK ${esc(fmtPct(it.eps_growth_pct))}</span>`;
+        const meta = [
+          it.sector,
+          it.pe_ratio ? `F/K ${fmtNum(it.pe_ratio, 1)}` : "",
+          it.roe_pct ? `ROE %${fmtNum(it.roe_pct, 0)}` : "",
+          it.revenue_growth_pct ? `Ciro ${fmtPct(it.revenue_growth_pct)}` : "",
+          it.fund_grade ? `Not ${it.fund_grade}` : ""
+        ].filter(Boolean);
+        return `
+          <div class="cat-row" data-open-sym="${esc(it.symbol)}">
+            <div style="min-width:0">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <strong>${esc(it.symbol)}</strong>
+                ${badge}
+                <span class="sig-pill ${sigClass(it.signal)}">${esc(sigLabel(it))}</span>
+              </div>
+              <div class="cat-hl">${esc(meta.join(" · "))}</div>
+            </div>
+            <div style="text-align:right;flex-shrink:0">
+              <div class="mono" style="font-weight:700">${esc(fmtPx(it.price, it.price_usd))}</div>
+              <div class="mono ${chgClass(it.change_pct)}" style="font-size:12px;font-weight:700">${esc(fmtPct(it.change_pct))}</div>
+            </div>
+          </div>`;
+      })
+      .join("");
   }
 
   async function loadSystemHealth() {
@@ -2859,9 +3076,53 @@
       .join("");
   }
 
+  function renderSectorRotation(secs) {
+    const box = $("#rotation-list");
+    if (!box) return;
+    if (!Array.isArray(secs) || !secs.length) {
+      box.innerHTML = `<div class="muted" style="font-size:12px">Rotasyon radarı hazırlanıyor…</div>`;
+      return;
+    }
+    const ranked = [...secs]
+      .sort((a, b) => num(b.money_flow_score, 50) - num(a.money_flow_score, 50))
+      .slice(0, 8);
+    box.innerHTML = ranked
+      .map((s) => {
+        const mf = Math.max(0, Math.min(100, num(s.money_flow_score, 50)));
+        const phase = String(s.rotation_phase || "LEADING");
+        const phaseShort =
+          phase === "LEADING"
+            ? "🚀 Lider"
+            : phase === "IMPROVING"
+              ? "📈 Güçleniyor"
+              : phase === "WEAKENING"
+                ? "⚠️ Zayıflıyor"
+                : "🔻 Geride";
+        const barCol =
+          phase === "LEADING"
+            ? "var(--buy)"
+            : phase === "IMPROVING"
+              ? "var(--primary)"
+              : phase === "WEAKENING"
+                ? "var(--hold)"
+                : "var(--sell)";
+        return `
+          <button type="button" class="rot-card" data-sec="${esc(s.sector)}">
+            <div class="rot-top">
+              <strong style="font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.sector)}</strong>
+              <span class="rot-badge rot-${esc(phase)}">${esc(phaseShort)}</span>
+            </div>
+            <div class="rot-bar"><span style="width:${mf}%;background:${barCol}"></span></div>
+            <div class="rot-meta mono">Akış ${fmtNum(mf, 0)} · 1H ${esc(fmtPct(s.avg_perf_1w_pct))} · RS ${esc(fmtPct(s.rs_vs_xu100_1m))} · RVOL ${fmtNum(s.avg_rvol, 1)}x</div>
+          </button>`;
+      })
+      .join("");
+  }
+
   function renderSectors() {
     const grid = $("#sector-grid");
     const secs = state.marketData?.sectors;
+    renderSectorRotation(secs);
     renderSectorHeatmap(secs);
     if (!grid) return;
     if (!Array.isArray(secs) || !secs.length) {
@@ -2877,7 +3138,7 @@
               <strong>${esc(s.sector)}</strong>
               <span class="${cc}">${esc(fmtPct(s.avg_change_pct))}</span>
             </div>
-            <div class="sec-meta">${fmtInt(s.count)} Hisse · Ort. Puan ${fmtInt(s.avg_score)} · ${fmtInt(s.advancing)} Yükselen</div>
+            <div class="sec-meta">${fmtInt(s.count)} Hisse · Akış ${fmtNum(s.money_flow_score, 0)} · 1H ${esc(fmtPct(s.avg_perf_1w_pct))}</div>
             ${s.top_symbol ? `<div class="sec-lead">Lider: ${esc(s.top_symbol)} (${esc(fmtPct(s.top_change_pct))})</div>` : ""}
           </button>`;
       })
@@ -3391,14 +3652,19 @@
         const summary = res?.summary || res;
         state.portfolio = summary;
         renderPortfolio(summary);
+        loadPortfolioDoctor();
         if (Array.isArray(res?.events) && res.events.length) {
           res.events.forEach((ev) => toast(ev, "info"));
         } else {
-          toast("Portföy canlı fiyatları ve SL/TP kontrolleri güncellendi", "success");
+          toast("Portföy canlı fiyatları ve İzleyen Stop / TP kontrolleri güncellendi", "success");
         }
       } catch (err) {
         toast(`Güncelleme hatası: ${err.message}`, "error");
       }
+    });
+    $("#btn-pf-doctor")?.addEventListener("click", () => {
+      loadPortfolioDoctor();
+      toast("🩺 AI Portföy Doktoru yenilendi", "info");
     });
     $("#btn-pf-reset")?.addEventListener("click", async () => {
       if (!window.confirm("Sanal portföy sıfırlansın mı?")) return;
@@ -3409,6 +3675,7 @@
         });
         state.portfolio = res;
         renderPortfolio(res);
+        loadPortfolioDoctor();
         toast("Sanal portföy sıfırlandı", "info");
       } catch (err) {
         toast(`Sıfırlama hatası: ${err.message}`, "error");
@@ -3436,6 +3703,7 @@
           });
           state.portfolio = res;
           renderPortfolio(res);
+          loadPortfolioDoctor();
           toast(`${sellBtn.dataset.sellSym} satışı gerçekleştirildi`, "success");
         } catch (err) {
           toast(`Satış hatası: ${err.message}`, "error");
@@ -3446,6 +3714,19 @@
     // Tools events
     $$(".tool-tab").forEach((b) => b.addEventListener("click", () => switchTool(b.dataset.tool)));
     $$(".bt-mode").forEach((b) => b.addEventListener("click", () => switchBtMode(b.dataset.bt)));
+
+    // Catalysts Radar events (v6.2)
+    $("#btn-cat-refresh")?.addEventListener("click", () => loadCatalystsRadar(true));
+    $("#cat-subtabs")?.addEventListener("click", (e) => {
+      const tab = e.target.closest("[data-cat]");
+      if (!tab) return;
+      state.catTab = tab.dataset.cat || "dividends";
+      renderCatalystsTab();
+    });
+    $("#cat-list")?.addEventListener("click", (e) => {
+      const row = e.target.closest("[data-open-sym]");
+      if (row) openAnalyze(row.dataset.openSym);
+    });
 
     // Custom Screener & Signal Scorecard events (v5.0)
     $("#btn-cs-run")?.addEventListener("click", runCustomScreener);
@@ -3490,6 +3771,7 @@
       switchView("market");
       applyFiltersAndRender(true);
     };
+    $("#rotation-list")?.addEventListener("click", onSectorPick);
     $("#sector-grid")?.addEventListener("click", onSectorPick);
     $("#sector-heatmap")?.addEventListener("click", onSectorPick);
 
@@ -3589,7 +3871,7 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v6.1";
+    if (hdrVer) hdrVer.textContent = "v6.2";
     const savedTheme = localStorage.getItem("bistq_theme") || tg?.colorScheme || "dark";
     applyTheme(savedTheme);
     applyCurrency(state.ccy);

@@ -497,10 +497,10 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     cfg = BotConfig(db_path=tmp_path / "v5_api.db", cache_db_path=tmp_path / "v5_cache.db")
     client = TestClient(create_app(config=cfg))
 
-    # Health reports v6.1 UI + DB + AI engine
+    # Health reports v6.2 UI + DB + AI engine
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "6.1"
+    assert h["ui_version"] == "6.2"
     assert "db_backend" in h and "ai_engine" in h
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -641,5 +641,93 @@ def test_v6_alpha_engine_chart_markers_digest_and_inline_callbacks(tmp_path: Pat
     ).json()
     assert cb_sub["handled"] is True
     assert client.get("/api/subscriptions?chat_id=555").json()["morning_enabled"] is False
+
+
+def test_v62_adaptive_learning_rotation_trailing_doctor_and_catalysts(tmp_path: Path):
+    from bist_bot.ai_analyst import parse_turkish_screener_query
+    from bist_bot.alerts_store import AlertsStore
+    from bist_bot.data.base import OHLCVResult
+    from bist_bot.signal_tracker import SignalTracker
+
+    cfg = BotConfig(db_path=tmp_path / "v62.db", cache_db_path=tmp_path / "v62_cache.db")
+    client = TestClient(create_app(config=cfg))
+
+    # 1. Self-learning setup & sector performance feedback
+    tracker = SignalTracker(db_path=tmp_path / "learn.db")
+    wins_batch = [
+        {"symbol": f"WIN{i}", "sector": "Havacılık", "price": 100.0, "setup_type": "VCP_SQUEEZE", "alpha_score": 80.0, "trade_plan": {"stop_loss": 95.0, "take_profit_1": 107.0, "take_profit_2": 115.0}}
+        for i in range(4)
+    ]
+    tracker.record_alpha_picks(wins_batch, regime_state="BULL")
+    tracker.sync_with_screener([{"symbol": f"WIN{i}", "sector": "Havacılık", "price": 116.0, "signal": "HOLD"} for i in range(4)])
+    setup_perf = tracker.get_setup_performance()
+    sec_perf = tracker.get_sector_performance()
+    assert setup_perf["VCP_SQUEEZE"]["weight_multiplier"] > 1.0
+    assert sec_perf["Havacılık"]["weight_multiplier"] > 1.0
+    sc_out = tracker.get_scorecard()
+    assert "sector_stats" in sc_out and "learning_summary_tr" in sc_out
+
+    # 2. Sector Rotation & Smart Money Flow Radar
+    rot = client.get("/api/sectors/rotation?demo=true")
+    assert rot.status_code == 200
+    rj = rot.json()
+    assert len(rj["sectors"]) >= 10
+    s0 = rj["sectors"][0]
+    assert "money_flow_score" in s0 and "rotation_phase" in s0 and "avg_perf_1w_pct" in s0 and "rs_vs_xu100_1m" in s0
+
+    # 3. Trailing Stop ratchet + AI Portfolio Doctor
+    pf = PaperPortfolio(db_path=tmp_path / "trail.db")
+    pf.buy("THYAO", shares=100, price=100.0, stop_loss=94.0, tp1=115.0, tp2=125.0, chat_id="doc1")
+
+    class _RallyProv:
+        def get_many_ohlcv(self, symbols, timeframe="1d"):
+            df = _make_trend_df(direction=0.0, bars=5, start_price=108.0)
+            df.iloc[-1, df.columns.get_loc("Close")] = 108.0  # +8% rally (< TP1 115) -> should ratchet 4% trailing stop to ~103.68!
+            return {s: OHLCVResult(symbol=s, timeframe="1d", df=df, source="test") for s in symbols}
+
+    ref = pf.refresh_and_check_stops(_RallyProv(), auto_execute=True, chat_id="doc1")
+    pos_after = ref["summary"]["positions"][0]
+    assert pos_after["stop_loss"] > 100.0  # Trailing stop moved above entry!
+    assert any("İzleyen Stop" in ev for ev in ref["events"])
+
+    # Portfolio Doctor endpoint
+    client.post(
+        "/api/portfolio/buy",
+        json={"symbol": "THYAO", "shares": 200, "price": 300.0, "stop_loss": 285.0, "tp1": 330.0, "tp2": 360.0, "chat_id": "doc_u"},
+    )
+    doc = client.get("/api/portfolio/doctor?chat_id=doc_u&demo=true")
+    assert doc.status_code == 200
+    dj = doc.json()
+    assert 0 <= dj["health_score"] <= 100 and dj["grade"] in ("A", "B", "C", "D")
+    assert dj["open_count"] == 1 and dj["verdict_tr"]
+
+    # 6. Dividend, Earnings & News-Boosted Opportunities Radar + NLP parsing
+    parsed_div = parse_turkish_screener_query("temettü %4 üstü güvenli")
+    assert parsed_div["min_dividend"] == pytest.approx(4.0)
+    assert parsed_div["only_safe"] is True
+    parsed_earn = parse_turkish_screener_query("yaklaşan bilanço büyüyen")
+    assert parsed_earn["earnings_soon"] is True and parsed_earn["min_rev_growth"] >= 30.0
+
+    cat = client.get("/api/catalysts/radar?demo=true")
+    assert cat.status_code == 200
+    cj = cat.json()
+    assert len(cj["dividends"]) >= 1
+    assert len(cj["upcoming_earnings"]) >= 1
+    assert len(cj["news_opportunities"]) >= 1
+    assert "news_impact_pts" in cj["news_opportunities"][0]
+
+    # Telegram v6.2 commands & callbacks (/rotasyon, /doktor, /temettu, /bilanco)
+    bot = InteractiveTelegramBot(
+        DemoMarketDataProvider(),
+        PaperPortfolio(tmp_path / "tp62.db"),
+        SettingsStore(tmp_path / "ts62.db"),
+        alerts_store=AlertsStore(tmp_path / "ta62.db"),
+        signal_tracker=SignalTracker(tmp_path / "tg62.db"),
+    )
+    assert "SEKTÖR ROTASYONU" in bot.handle_command("/rotasyon", sender_chat_id="999")
+    assert "PORTFÖY DOKTORU" in bot.handle_command("/doktor", sender_chat_id="999")
+    assert "TEMETTÜ" in bot.handle_command("/temettu", sender_chat_id="999")
+    assert "BİLANÇO" in bot.handle_command("/bilanco", sender_chat_id="999")
+
 
 

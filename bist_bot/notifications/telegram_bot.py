@@ -92,8 +92,12 @@ class InteractiveTelegramBot:
                 {"text": "📊 649 BIST Tarama", "callback_data": "tum"},
             ],
             [
+                {"text": "🔄 Sektör Rotasyonu", "callback_data": "rotasyon"},
+                {"text": "💰 Temettü & Bilanço", "callback_data": "temettu"},
+            ],
+            [
                 {"text": "🧭 Piyasa Rejimi", "callback_data": "rejim"},
-                {"text": "🏆 Sinyal Karnesi", "callback_data": "karne"},
+                {"text": "🏆 Karne & Öğrenme", "callback_data": "karne"},
             ],
             [
                 {"text": "⭐ Favorilerim", "callback_data": "favori"},
@@ -101,15 +105,18 @@ class InteractiveTelegramBot:
             ],
             [
                 {"text": "💼 Portföyüm", "callback_data": "portfoy"},
+                {"text": "🩺 Portföy Doktoru", "callback_data": "doktor"},
+            ],
+            [
                 {"text": "🗞️ Sabah/Akşam Bülten", "callback_data": "abone"},
             ],
         ]
         if self.public_base_url.startswith("https://"):
-            app_url = f"{self.public_base_url}/?v=610"
+            app_url = f"{self.public_base_url}/?v=620"
             btn = (
-                {"text": "📈 BIST Quant v6 Uygulamasını Aç", "web_app": {"url": app_url}}
+                {"text": "📈 BIST Quant v6.2 Uygulamasını Aç", "web_app": {"url": app_url}}
                 if is_private
-                else {"text": "📈 BIST Quant v6 Uygulamasını Aç", "url": app_url}
+                else {"text": "📈 BIST Quant v6.2 Uygulamasını Aç", "url": app_url}
             )
             rows.append([btn])
         return {"inline_keyboard": rows}
@@ -253,6 +260,14 @@ class InteractiveTelegramBot:
                 return self._cmd_natural_query(" ".join(args)), self._back_menu_markup()
             if cmd == "/karne":
                 return self._cmd_scorecard(), self._back_menu_markup()
+            if cmd in ("/rotasyon", "/sektor"):
+                return self._cmd_sector_rotation(), self._back_menu_markup()
+            if cmd in ("/doktor", "/portfoy_analiz"):
+                return self._cmd_portfolio_doctor(chat_id=user_chat), self._back_menu_markup()
+            if cmd in ("/temettu", "/temettü"):
+                return self._cmd_dividends_earnings(mode="dividends"), self._back_menu_markup()
+            if cmd in ("/bilanco", "/bilanço"):
+                return self._cmd_dividends_earnings(mode="earnings"), self._back_menu_markup()
             if cmd == "/backtest":
                 if not args:
                     return "⚠️ Kullanım: <code>/backtest ASELS</code>", self._back_menu_markup()
@@ -308,6 +323,12 @@ class InteractiveTelegramBot:
             return txt, mk, "💎 AI Altın Fırsatlar hazır", False
         if data == "tum":
             return self._cmd_screener_all(), self._back_menu_markup(), "📊 649 BIST taranıyor", False
+        if data == "rotasyon":
+            return self._cmd_sector_rotation(), self._back_menu_markup(), "🔄 Sektör Rotasyonu", False
+        if data == "temettu":
+            return self._cmd_dividends_earnings(mode="both"), self._back_menu_markup(), "💰 Temettü & Bilanço", False
+        if data == "doktor":
+            return self._cmd_portfolio_doctor(chat_id=user_chat), self._back_menu_markup(), "🩺 Portföy Doktoru", False
         if data == "rejim":
             return self._cmd_regime(), self._back_menu_markup(), "🧭 Piyasa Rejimi", False
         if data == "karne":
@@ -408,18 +429,128 @@ class InteractiveTelegramBot:
     def _help_text(self) -> str:
         return "\n".join(
             [
-                "🤖 <b>BIST Quant v6.0 — AI Alpha &amp; Komut Merkezi</b>",
+                "🤖 <b>BIST Quant v6.2 — AI Alpha &amp; Komut Merkezi</b>",
                 "",
                 "👇 <b>Aşağıdaki butonlardan tek dokunuşla seçim yapabilirsin!</b>",
                 "",
-                "• <b>💎 AI Altın Fırsatlar</b> — 649 hisseden 3'lü ML + Beklenen Getiri (EV%) onaylı en iyi 5 kurulum",
-                "• <b>📊 649 BIST Tarama</b> — Anlık AL &amp; ⚡ Tepki AL taraması",
-                "• <b>🗞️ Sabah/Akşam Bülten</b> — 09:45 ve 18:15 otomatik AI bülteni",
-                "• <b>⭐ Favoriler &amp; 🔔 Alarmlar</b> — Sinyal dönüşü ve KAP/VBTS radarı",
+                "• <b>💎 AI Altın Fırsatlar</b> — 3'lü ML + Adaptif Öğrenme + EV% onaylı en iyi 5 kurulum",
+                "• <b>🔄 Sektör Rotasyonu</b> — Akıllı para akışı &amp; lider sektör radarı (<code>/rotasyon</code>)",
+                "• <b>💰 Temettü &amp; Bilanço</b> — Temettü şampiyonları &amp; yaklaşan bilançolar (<code>/temettu</code>, <code>/bilanco</code>)",
+                "• <b>🩺 Portföy Doktoru</b> — İzleyen stop, yoğunlaşma ve risk röntgeni (<code>/doktor</code>)",
+                "• <b>⭐ Favoriler &amp; 🔔 Alarmlar</b> — Kayıt fiyatı kâr/zarar takibi ve KAP/VBTS radarı",
                 "",
-                "<i>💡 İpucu: Mesaj olarak direkt hisse kodu (ör. <code>THYAO</code>) veya Türkçe soru (ör. <code>BIST 100 ucuz hisseler</code>) yazabilirsin.</i>",
+                "<i>💡 İpucu: Mesaj olarak direkt hisse kodu (ör. <code>THYAO</code>) veya Türkçe soru (ör. <code>temettü %4 üstü güvenli</code>) yazabilirsin.</i>",
             ]
         )
+
+    def _cmd_sector_rotation(self) -> str:
+        rt = self.settings_store.load()
+        is_demo = self.provider.__class__.__name__ == "DemoMarketDataProvider"
+        data = self.screener.screen_all(
+            equity_try=self.portfolio.get_summary()["total_equity"],
+            risk_per_trade_pct=rt.risk_per_trade_pct,
+            demo=is_demo,
+        )
+        secs = sorted(
+            data.get("sectors") or [],
+            key=lambda s: float(s.get("money_flow_score") or 0.0),
+            reverse=True,
+        )
+        lines = [
+            "🔄 <b>BIST SEKTÖR ROTASYONU &amp; AKILLI PARA AKIŞI</b>",
+            "<i>1H momentum, XU100 rölatif güç ve hacim (RVOL) birleşimi:</i>",
+            "",
+            "🚀 <b>Para Girişi Liderleri:</b>",
+        ]
+        for s in secs[:6]:
+            lines.append(
+                f"• <b>{s['sector']}</b> — Akış <b>{s.get('money_flow_score', 50):.0f}/100</b> | {s.get('rotation_phase_tr', '')}\n"
+                f"   1H: {s.get('avg_perf_1w_pct', 0):+.1f}% | RS(1A): {s.get('rs_vs_xu100_1m', 0):+.1f}% | RVOL {s.get('avg_rvol', 1):.2f}x | Lider: <b>{s.get('top_symbol', '')}</b>"
+            )
+        if len(secs) > 8:
+            lines.append("")
+            lines.append("🔻 <b>Para Çıkışı / Geride Kalanlar:</b>")
+            for s in secs[-3:]:
+                lines.append(
+                    f"• <b>{s['sector']}</b> — Akış {s.get('money_flow_score', 50):.0f}/100 | 1H: {s.get('avg_perf_1w_pct', 0):+.1f}%"
+                )
+        return "\n".join(lines)
+
+    def _cmd_portfolio_doctor(self, chat_id: str) -> str:
+        is_demo = self.provider.__class__.__name__ == "DemoMarketDataProvider"
+        scr_items: list[dict[str, Any]] = []
+        try:
+            rt = self.settings_store.load()
+            scr_items = self.screener.screen_all(
+                equity_try=self.portfolio.get_summary(chat_id=chat_id)["total_equity"],
+                risk_per_trade_pct=rt.risk_per_trade_pct,
+                demo=is_demo,
+            ).get("items") or []
+        except Exception:
+            scr_items = []
+        d = self.portfolio.diagnose_portfolio(chat_id=chat_id, screener_items=scr_items)
+        lines = [
+            f"🩺 <b>AI PORTFÖY DOKTORU — Not {d['grade']} ({d['health_score']}/100)</b>",
+            f"<i>{d['verdict_tr']}</i>",
+            "",
+            f"• 💵 Nakit / Hisse: <b>%{d['cash_pct']:.0f}</b> / <b>%{d['invested_pct']:.0f}</b> | Açık: {d['open_count']} hisse",
+            f"• 🛡️ Korumalı Stop: <b>{d['trailing_protected_count']}</b> | ✅ TP1 Kâr Kilitli: <b>{d['tp1_secured_count']}</b>",
+        ]
+        if d.get("risks"):
+            lines.append("\n<b>⚠️ Tespit Edilen Riskler:</b>")
+            for r in d["risks"]:
+                lines.append(f"• {r}")
+        if d.get("strengths"):
+            lines.append("\n<b>✅ Güçlü Yönler:</b>")
+            for st in d["strengths"]:
+                lines.append(f"• {st}")
+        if d.get("recommendations"):
+            lines.append("\n<b>💡 Önerilen Aksiyonlar:</b>")
+            for rec in d["recommendations"]:
+                lines.append(f"• {rec}")
+        return "\n".join(lines)
+
+    def _cmd_dividends_earnings(self, mode: str = "both") -> str:
+        rt = self.settings_store.load()
+        is_demo = self.provider.__class__.__name__ == "DemoMarketDataProvider"
+        data = self.screener.screen_all(
+            equity_try=self.portfolio.get_summary()["total_equity"],
+            risk_per_trade_pct=rt.risk_per_trade_pct,
+            demo=is_demo,
+        )
+        safe = [x for x in data.get("items") or [] if x.get("submarket") not in ("WL", "PMTP", "BYF") and not x.get("safety_risk")]
+        lines: list[str] = ["💰 <b>BIST TEMETTÜ &amp; BİLANÇO RADARI</b>", ""]
+        if mode in ("dividends", "both"):
+            divs = sorted(
+                [x for x in safe if (x.get("dividend_yield_pct") or 0) >= 2.5],
+                key=lambda x: float(x.get("dividend_yield_pct") or 0.0),
+                reverse=True,
+            )[:6]
+            lines.append("🏦 <b>En Yüksek Temettü Verimi:</b>")
+            if divs:
+                for x in divs:
+                    lines.append(
+                        f"• <b>{x['symbol']}</b> — Verim <b>%{x['dividend_yield_pct']:.1f}</b> | ₺{x['price']:.2f} ({x['change_pct']:+.1f}%) | [{x['signal_tr']}]"
+                    )
+            else:
+                lines.append("• Güncel temettü verisi bulunamadı.")
+            lines.append("")
+        if mode in ("earnings", "both"):
+            earns = sorted(
+                [x for x in safe if x.get("days_to_earnings") is not None and 0 <= int(x["days_to_earnings"]) <= 45],
+                key=lambda x: int(x["days_to_earnings"]),
+            )[:6]
+            lines.append("📅 <b>Yaklaşan Bilanço Takvimi:</b>")
+            if earns:
+                for x in earns:
+                    eps_s = f" | HBK {x['eps_growth_pct']:+.0f}%" if x.get("eps_growth_pct") is not None else ""
+                    lines.append(
+                        f"• <b>{x['symbol']}</b> — <b>{x['days_to_earnings']} gün</b> ({x['next_earnings_date']}) | ₺{x['price']:.2f}{eps_s}"
+                    )
+            else:
+                lines.append("• Önümüzdeki 45 günde kayıtlı bilanço tarihi bulunamadı.")
+        lines.append("\n<i>Detay ve KAP haber etkisi için hisse kodunu yaz (ör. THYAO).</i>")
+        return "\n".join(lines)
 
     def _cmd_ai_brief(self, symbol: str) -> str:
         clean = normalize_symbol(symbol)
@@ -514,6 +645,8 @@ class InteractiveTelegramBot:
         ]
         if s.get("best_symbol"):
             lines.append(f"• En İyi Sinyal: <b>{s['best_symbol']}</b> ({s['best_return_pct']:+.2f}% zirve)")
+        if sc.get("learning_summary_tr"):
+            lines.append(f"• {sc['learning_summary_tr']}")
         lines.append("")
         for it in sc["items"][:6]:
             lines.append(
@@ -982,21 +1115,21 @@ class InteractiveTelegramBot:
         cmds = [
             {"command": "start", "description": "Tıklanabilir Ana Menü & Butonlar"},
             {"command": "firsatlar", "description": "💎 AI Altın Fırsatlar (ML + EV% En İyi 5)"},
-            {"command": "tum", "description": "649 BIST canlı tarama özeti (AL & Tepki)"},
-            {"command": "ai", "description": "Yapay Zekâ hisse özeti (ör: /ai THYAO)"},
-            {"command": "sor", "description": "Doğal Türkçe tarama (ör: /sor BIST 100 ucuz)"},
-            {"command": "karne", "description": "Canlı şeffaf sinyal performans karnesi"},
-            {"command": "abone", "description": "🗞️ 09:45 Sabah & 18:15 Kapanış AI Bülteni"},
-            {"command": "favori", "description": "Takip listem (AL & KAP/VBTS bildirimi)"},
-            {"command": "alarm", "description": "Fiyat veya AL alarmı kur (ör: /alarm THYAO 325)"},
-            {"command": "portfoy", "description": "Kişisel sanal portföyüm"},
+            {"command": "rotasyon", "description": "🔄 Sektör Rotasyonu & Akıllı Para Akışı"},
+            {"command": "temettu", "description": "💰 Temettü Şampiyonları Radarı"},
+            {"command": "bilanco", "description": "📅 Yaklaşan Bilanço Takvimi"},
+            {"command": "doktor", "description": "🩺 AI Portföy Doktoru & İzleyen Stop"},
+            {"command": "tum", "description": "649 BIST canlı tarama özeti"},
+            {"command": "karne", "description": "🏆 Sinyal Karnesi & Adaptif Öğrenme"},
+            {"command": "favori", "description": "⭐ Favorilerim (Kayıt Fiyatı & Kâr/Zarar)"},
+            {"command": "alarm", "description": "🔔 Fiyat / AL alarmı kur"},
         ]
         httpx.post(f"{api_base}/setMyCommands", json={"commands": cmds}, timeout=10.0)
-        app_url = f"{base_url}/?v=610"
+        app_url = f"{base_url}/?v=620"
         try:
             httpx.post(
                 f"{api_base}/setChatMenuButton",
-                json={"menu_button": {"type": "web_app", "text": "📈 BIST Quant v6", "web_app": {"url": app_url}}},
+                json={"menu_button": {"type": "web_app", "text": "📈 BIST Quant v6.2", "web_app": {"url": app_url}}},
                 timeout=10.0,
             )
         except Exception:
@@ -1009,7 +1142,7 @@ class InteractiveTelegramBot:
                         "chat_id": int(self.allowed_chat_id),
                         "menu_button": {
                             "type": "web_app",
-                            "text": "📈 BIST Quant v6",
+                            "text": "📈 BIST Quant v6.2",
                             "web_app": {"url": app_url},
                         },
                     },

@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=610" />
+  <link rel="stylesheet" href="/static/styles.css?v=620" />
   <script defer src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -23,7 +23,7 @@
       <div class="brand" onclick="switchView('market')">
         <span class="brand-mark" aria-hidden="true">BQ</span>
         <h1 class="brand-title">BIST Quant</h1>
-        <span class="brand-ver mono" id="hdr-ver">v6.1</span>
+        <span class="brand-ver mono" id="hdr-ver">v6.2</span>
         <span class="brand-count mono" id="hdr-count">649</span>
       </div>
 
@@ -119,6 +119,7 @@
         <button class="chip" data-qf="BUY">🟢 AL Fırsatı <span class="mono" id="qc-buy">0</span></button>
         <button class="chip" data-qf="VOL">🔥 Hacim Patlaması <span class="mono" id="qc-vol">0</span></button>
         <button class="chip" data-qf="MR">⚡ Tepki AL <span class="mono" id="qc-mr">0</span></button>
+        <button class="chip" data-qf="DIV">💰 Temettü <span class="mono" id="qc-div">0</span></button>
         <button class="chip" data-qf="BIST30">BIST 30</button>
         <button class="chip" data-qf="BIST100">BIST 100</button>
         <button class="chip" data-qf="BYF">BYF &amp; Altın</button>
@@ -352,9 +353,22 @@
         <div class="mono" id="pf-pnl" style="font-size:13px;font-weight:600;margin-bottom:10px">—</div>
         <div class="kv-grid" id="pf-sub-grid"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-          <button id="btn-pf-refresh" class="btn btn-primary btn-sm">Fiyatları Güncelle</button>
+          <button id="btn-pf-refresh" class="btn btn-primary btn-sm">🛡️ İzleyen Stop &amp; Fiyat Güncelle</button>
+          <button id="btn-pf-doctor" class="btn btn-secondary btn-sm" type="button">🩺 Portföy Doktoru</button>
           <button id="btn-pf-reset" class="btn btn-secondary btn-sm">Sıfırla</button>
         </div>
+      </div>
+
+      <!-- v6.2 AI Portföy Doktoru -->
+      <div class="card doc-card" id="pf-doctor-card">
+        <div class="card-header" style="margin-bottom:6px">
+          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+            <h3 class="card-title">🩺 AI Portföy Doktoru</h3>
+            <span class="doc-grade mono" id="pf-doc-badge">Skor —</span>
+          </div>
+          <span class="muted" style="font-size:11px">Otomatik %4 İzleyen Stop + TP1 %50</span>
+        </div>
+        <div id="pf-doc-body" class="muted" style="font-size:12.5px">Portföy sağlık röntgeni hazırlanıyor…</div>
       </div>
 
       <div class="card list-card">
@@ -371,9 +385,10 @@
     <!-- ==================== VIEW 4: ARAÇLAR ==================== -->
     <section id="view-tools" class="view-panel">
       <div class="chip-scroll">
-        <button class="chip tool-tab active" data-tool="sectors">🗺️ Isı Haritası &amp; Sektörler</button>
+        <button class="chip tool-tab active" data-tool="sectors">🔄 Rotasyon &amp; Sektörler</button>
+        <button class="chip tool-tab" data-tool="catalysts">💰 Temettü &amp; Bilanço</button>
         <button class="chip tool-tab" data-tool="custom">🎯 Özel Tarayıcı</button>
-        <button class="chip tool-tab" data-tool="scorecard">🏆 Sinyal Karnesi</button>
+        <button class="chip tool-tab" data-tool="scorecard">🏆 Karne &amp; Öğrenme</button>
         <button class="chip tool-tab" data-tool="alerts">🔔 Alarmlar <span class="mono" id="al-badge">0</span></button>
         <button class="chip tool-tab" data-tool="backtest">Geçmiş Testi</button>
         <button class="chip tool-tab" data-tool="corr">Korelasyon</button>
@@ -381,6 +396,14 @@
       </div>
 
       <div id="tool-sectors" class="tool-pane" style="display:flex;flex-direction:column;gap:12px">
+        <!-- v6.2 Akıllı Para & Sektör Rotasyon Radarı -->
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">🔄 Akıllı Para &amp; Sektör Rotasyonu</h3>
+            <span class="muted" style="font-size:11px">1H + RS(XU100) + RVOL</span>
+          </div>
+          <div id="rotation-list" class="rot-grid"><div class="muted" style="font-size:12px">Rotasyon radarı hesaplanıyor…</div></div>
+        </div>
         <div class="card">
           <div class="card-header">
             <h3 class="card-title">🗺️ BIST Sektör Isı Haritası (Treemap)</h3>
@@ -391,6 +414,29 @@
         <div id="sector-grid" class="sector-grid"></div>
       </div>
 
+      <!-- v6.2 Temettü, Bilanço & Haber-Destekli Fırsatlar Radarı -->
+      <div id="tool-catalysts" class="tool-pane hidden" style="display:flex;flex-direction:column;gap:12px">
+        <div class="card">
+          <div class="card-header" style="margin-bottom:8px">
+            <h3 class="card-title">💰 Temettü, Bilanço &amp; Haber Radarı</h3>
+            <button id="btn-cat-refresh" class="btn btn-secondary btn-sm" type="button">↻ Yenile</button>
+          </div>
+          <div class="chip-scroll" id="cat-subtabs">
+            <button type="button" class="chip cat-subtab active" data-cat="dividends">💰 Temettü Şampiyonları</button>
+            <button type="button" class="chip cat-subtab" data-cat="earnings">📅 Yaklaşan Bilançolar</button>
+            <button type="button" class="chip cat-subtab" data-cat="news">📰 Haber-Destekli Fırsatlar</button>
+            <button type="button" class="chip cat-subtab" data-cat="growth">🚀 Büyüme Yıldızları</button>
+          </div>
+        </div>
+        <div class="card list-card">
+          <div class="list-head-bar">
+            <strong style="color:var(--text)" id="cat-head-lbl">Temettü Şampiyonları</strong>
+            <span class="muted" style="font-size:11.5px">Detay için dokun</span>
+          </div>
+          <div id="cat-list" style="padding:10px 12px"><div class="empty-msg">Katalizör verileri yükleniyor…</div></div>
+        </div>
+      </div>
+
       <div id="tool-custom" class="tool-pane hidden" style="display:flex;flex-direction:column;gap:12px">
         <div class="card" style="display:flex;flex-direction:column;gap:10px">
           <div class="card-header" style="margin-bottom:0">
@@ -398,7 +444,7 @@
             <span class="muted mono" id="cs-count" style="font-size:11.5px">649 hisse hazır</span>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <input id="cs-query" type="text" placeholder="Türkçe yaz: Örn. BIST 100 F/K 10 altı RSI 45 altı güvenli" style="flex:1;min-width:210px" />
+            <input id="cs-query" type="text" placeholder="Türkçe yaz: Örn. temettü %4 üstü güvenli, BIST 100 F/K 10 altı" style="flex:1;min-width:210px" />
             <button id="btn-cs-run" class="btn btn-primary btn-sm" type="button">🔍 Tara</button>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -406,6 +452,7 @@
             <button type="button" class="btn-chip-sm" data-cs-preset="dip">⚡ Aşırı Satım Dip</button>
             <button type="button" class="btn-chip-sm" data-cs-preset="vol">🔥 Hacim Patlaması</button>
             <button type="button" class="btn-chip-sm" data-cs-preset="bist30">🏛️ BIST 30 Liderleri</button>
+            <button type="button" class="btn-chip-sm" data-cs-preset="div">💰 Yüksek Temettü</button>
           </div>
           <div class="form-grid">
             <label class="field">
@@ -443,9 +490,18 @@
             <button id="btn-sc-refresh" class="btn btn-secondary btn-sm" type="button">↻ Yenile</button>
           </div>
           <p class="muted" style="font-size:12px;margin:0 0 10px">
-            Botun her gün ürettiği AL ve Tepki AL sinyalleri otomatik kaydedilir ve gerçek ileri fiyatlarla TP1 / TP2 / Stop performansı şeffafça ölçülür.
+            Botun ürettiği AL ve AI Alpha sinyalleri otomatik kaydedilir; gerçek ileri sonuçlar Adaptif Öğrenme motorunu doğrudan besler.
           </p>
           <div id="sc-kpis" class="kpi-grid"></div>
+        </div>
+        <!-- v6.2 Kendi Sinyallerinden Öğrenen Adaptif Motor Paneli -->
+        <div class="card" id="sc-learn-card">
+          <div class="card-header" style="margin-bottom:6px">
+            <h3 class="card-title">🧠 Adaptif Öğrenme Ağırlıkları</h3>
+            <span class="mini-tag mono">Self-Learning</span>
+          </div>
+          <p class="muted" id="sc-learn-summary" style="font-size:12px;margin:0 0 8px">Adaptif strateji ağırlıkları yükleniyor…</p>
+          <div id="sc-learn-grid" class="learn-grid"></div>
         </div>
         <div class="card list-card">
           <div class="list-head-bar"><strong style="color:var(--text)">Takip Edilen Son Sinyaller</strong><span class="muted" style="font-size:11.5px">Canlı getiri &amp; hedef durumu</span></div>
@@ -534,7 +590,7 @@
       <div id="tool-settings" class="tool-pane hidden" style="display:flex;flex-direction:column;gap:12px">
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">⚡ Sistem Altyapısı &amp; Mobil Uygulama (v6.1)</h3>
+            <h3 class="card-title">⚡ Sistem Altyapısı &amp; Mobil Uygulama (v6.2)</h3>
             <button id="btn-pwa-install" class="btn btn-buy btn-sm hidden" type="button">📲 Telefona Kur</button>
           </div>
           <div class="sys-strip">
@@ -592,6 +648,6 @@
     <button class="bnav-btn" data-view="tools"><span class="bnav-ico">⚙️</span><span>Araçlar</span></button>
   </nav>
 
-  <script defer src="/static/app.js?v=610"></script>
+  <script defer src="/static/app.js?v=620"></script>
 </body>
 </html>

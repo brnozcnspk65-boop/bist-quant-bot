@@ -56,6 +56,8 @@ class PaperPortfolio:
                     tp1 REAL NOT NULL,
                     tp2 REAL NOT NULL,
                     tp1_hit INTEGER NOT NULL DEFAULT 0,
+                    peak_price REAL NOT NULL DEFAULT 0,
+                    trailing_stop_pct REAL NOT NULL DEFAULT 4.0,
                     opened_at TEXT NOT NULL,
                     note TEXT DEFAULT '',
                     UNIQUE (chat_id, symbol)
@@ -78,6 +80,14 @@ class PaperPortfolio:
                 """,
             ]
         )
+        for alter_sql in (
+            "ALTER TABLE user_positions ADD COLUMN peak_price REAL NOT NULL DEFAULT 0",
+            "ALTER TABLE user_positions ADD COLUMN trailing_stop_pct REAL NOT NULL DEFAULT 4.0",
+        ):
+            try:
+                self.db.execute(alter_sql)
+            except Exception:
+                pass
         self._ensure_account("default")
 
     def _ensure_account(self, chat_id: str) -> dict[str, Any]:
@@ -240,22 +250,23 @@ class PaperPortfolio:
         if existing:
             new_shares = existing["shares"] + shares
             new_avg = (existing["shares"] * existing["avg_entry"] + gross) / new_shares
+            new_peak = max(float(existing.get("peak_price") or exec_price), exec_price)
             self.db.execute(
                 """
                 UPDATE user_positions
-                SET shares = ?, avg_entry = ?, last_price = ?, stop_loss = ?, tp1 = ?, tp2 = ?, note = ?
+                SET shares = ?, avg_entry = ?, last_price = ?, peak_price = ?, stop_loss = ?, tp1 = ?, tp2 = ?, note = ?
                 WHERE chat_id = ? AND symbol = ?
                 """,
-                (new_shares, round(new_avg, 2), exec_price, stop_loss, tp1, tp2, note, cid, clean),
+                (new_shares, round(new_avg, 2), exec_price, new_peak, stop_loss, tp1, tp2, note, cid, clean),
             )
         else:
             self.db.execute(
                 """
                 INSERT INTO user_positions
-                (chat_id, symbol, name, sector, shares, avg_entry, last_price, stop_loss, tp1, tp2, tp1_hit, opened_at, note)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                (chat_id, symbol, name, sector, shares, avg_entry, last_price, stop_loss, tp1, tp2, tp1_hit, peak_price, trailing_stop_pct, opened_at, note)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 4.0, ?, ?)
                 """,
-                (cid, clean, info.name, info.sector, shares, exec_price, exec_price, stop_loss, tp1, tp2, now, note),
+                (cid, clean, info.name, info.sector, shares, exec_price, exec_price, stop_loss, tp1, tp2, exec_price, now, note),
             )
 
         self.db.execute(
@@ -336,7 +347,7 @@ class PaperPortfolio:
         auto_execute: bool = True,
         chat_id: str | None = None,
     ) -> dict[str, Any]:
-        """Fetch latest prices for all open positions and optionally trigger SL/TP1/TP2."""
+        """Fetch latest prices, ratchet trailing stops upward on winners, and trigger SL/TP1/TP2."""
         cid = self._clean_chat(chat_id)
         summary = self.get_summary(chat_id=cid)
         positions = summary["positions"]
@@ -354,16 +365,34 @@ class PaperPortfolio:
             if res is None or res.df.empty:
                 continue
             latest_price = round(float(res.df["Close"].iloc[-1]), 2)
+            prev_peak = float(p.get("peak_price") or p.get("avg_entry") or latest_price)
+            new_peak = round(max(prev_peak, latest_price), 2)
+            trail_pct = float(p.get("trailing_stop_pct") or 4.0)
+            cur_stop = float(p["stop_loss"])
+            avg_entry = float(p["avg_entry"])
+            gain_pct = ((latest_price / avg_entry) - 1.0) * 100.0 if avg_entry > 0 else 0.0
+
+            # Ratchet Trailing Stop upward when TP1 hit or gain >= +3% (never lowers stop!)
+            if trail_pct > 0 and (p.get("tp1_hit") or gain_pct >= 3.0):
+                candidate_stop = round(new_peak * (1.0 - trail_pct / 100.0), 2)
+                if candidate_stop > cur_stop + 0.05 and candidate_stop < latest_price:
+                    events.append(
+                        f"🛡️ {sym} İzleyen Stop yukarı çekildi: ₺{cur_stop:.2f} → ₺{candidate_stop:.2f} (Zirve ₺{new_peak:.2f})"
+                    )
+                    cur_stop = candidate_stop
+
             self.db.execute(
-                "UPDATE user_positions SET last_price = ? WHERE chat_id = ? AND symbol = ?",
-                (latest_price, cid, sym),
+                "UPDATE user_positions SET last_price = ?, peak_price = ?, stop_loss = ? WHERE chat_id = ? AND symbol = ?",
+                (latest_price, new_peak, cur_stop, cid, sym),
             )
             self.db.execute("UPDATE user_accounts SET updated_at = ? WHERE chat_id = ?", (now, cid))
 
             if auto_execute:
-                if latest_price <= p["stop_loss"]:
-                    self.sell(sym, price=latest_price, reason="AUTO_STOP_LOSS", chat_id=cid)
-                    events.append(f"🛑 {sym} Stop-Loss tetiklendi (₺{latest_price:.2f} ≤ ₺{p['stop_loss']:.2f})")
+                if latest_price <= cur_stop:
+                    reason = "AUTO_TRAILING_STOP" if (p.get("tp1_hit") or cur_stop >= avg_entry) else "AUTO_STOP_LOSS"
+                    self.sell(sym, price=latest_price, reason=reason, chat_id=cid)
+                    lbl = "İzleyen Stop (Kâr Koruması)" if reason == "AUTO_TRAILING_STOP" else "Stop-Loss"
+                    events.append(f"🛑 {sym} {lbl} tetiklendi (₺{latest_price:.2f} ≤ ₺{cur_stop:.2f})")
                 elif latest_price >= p["tp2"]:
                     self.sell(sym, price=latest_price, reason="AUTO_TP2", chat_id=cid)
                     events.append(f"🎯 {sym} TP2 hedefi tamamlandı (₺{latest_price:.2f} ≥ ₺{p['tp2']:.2f})")
@@ -371,7 +400,150 @@ class PaperPortfolio:
                     half = p["shares"] // 2
                     self.sell(sym, price=latest_price, shares=half, reason="AUTO_TP1", chat_id=cid)
                     events.append(
-                        f"✅ {sym} TP1 kısmi kâr al ({half} lot @ ₺{latest_price:.2f}); stop başabaşa çekildi."
+                        f"✅ {sym} TP1 kısmi kâr al ({half} lot @ ₺{latest_price:.2f}); kalan stop başabaşa çekildi (sıfır risk)."
                     )
 
         return {"summary": self.get_summary(chat_id=cid), "events": events}
+
+    def diagnose_portfolio(
+        self,
+        chat_id: str | None = None,
+        screener_items: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """AI Portfolio Doctor (v6.2): evaluates sector concentration, cash buffer, stop protection & signal drift."""
+        cid = self._clean_chat(chat_id)
+        summary = self.get_summary(chat_id=cid)
+        positions = summary["positions"]
+        equity = max(1.0, float(summary["total_equity"]))
+        cash = float(summary["cash"])
+        cash_pct = round((cash / equity) * 100.0, 1)
+        invested_pct = round(100.0 - cash_pct, 1)
+        sec_alloc: dict[str, float] = summary.get("sector_allocation_pct") or {}
+
+        item_map = {str(x.get("symbol") or "").upper(): x for x in (screener_items or []) if x.get("symbol")}
+
+        score = 82.0
+        risks: list[str] = []
+        strengths: list[str] = []
+        recommendations: list[str] = []
+
+        if not positions:
+            return {
+                "chat_id": cid,
+                "health_score": 100,
+                "grade": "A",
+                "grade_label_tr": "Tam Nakit / Beklemede",
+                "cash_pct": 100.0,
+                "invested_pct": 0.0,
+                "top_sector": None,
+                "top_sector_pct": 0.0,
+                "open_count": 0,
+                "tp1_secured_count": 0,
+                "trailing_protected_count": 0,
+                "risks": [],
+                "strengths": ["Portföy %100 nakitte — piyasa fırsatlarını beklemek için tam esnekliğe sahipsin."],
+                "recommendations": [
+                    "💎 AI Altın Fırsatlar veya 🟢 AL sinyali veren 2–3 farklı sektör hissesiyle kademeli başlangıç yapabilirsin."
+                ],
+                "verdict_tr": "Sanal portföyünde açık pozisyon yok. İlk alımında sistem otomatik %4 İzleyen Stop ve TP1 %50 Kâr Al korumasını devreye alacaktır.",
+            }
+
+        top_sector = next(iter(sec_alloc.keys()), None)
+        top_sector_pct = float(sec_alloc.get(top_sector, 0.0)) if top_sector else 0.0
+
+        # 1. Sector concentration analysis
+        if top_sector and top_sector_pct >= 45.0:
+            score -= 22.0
+            risks.append(f"⚠️ {top_sector} ağırlığı %{top_sector_pct:.1f} ile çok yüksek (tek sektör şoku riski).")
+            recommendations.append(f"{top_sector} pozisyonlarında kısmi kâr alıp farklı lider sektörlere dağıtmayı değerlendir.")
+        elif top_sector and top_sector_pct >= 32.0:
+            score -= 10.0
+            risks.append(f"⚡ {top_sector} sektörü portföyün %{top_sector_pct:.1f}'ini oluşturuyor.")
+        else:
+            strengths.append("Sektör dağılımı dengeli; tek sektör yoğunlaşması sınır içinde.")
+
+        # 2. Cash buffer check
+        if cash_pct < 12.0:
+            score -= 12.0
+            risks.append(f"⚠️ Nakit tamponu düşük (%{cash_pct:.1f}); ani düşüşlerde ortalama/fırsat alanı dar.")
+            recommendations.append("En az %15–20 nakit (veya PPF) tamponu tutmak dalgalı BIST seanslarında avantaj sağlar.")
+        elif 15.0 <= cash_pct <= 55.0:
+            strengths.append(f"Sağlıklı nakit tamponu (%{cash_pct:.1f}) mevcut.")
+
+        # 3. Position-level stop, trailing & signal health
+        tp1_secured = 0
+        trailing_protected = 0
+        near_stop_syms: list[str] = []
+        sell_signal_syms: list[str] = []
+
+        for p in positions:
+            sym = p["symbol"]
+            px = float(p["last_price"])
+            avg = float(p["avg_entry"])
+            sl = float(p["stop_loss"])
+            if p.get("tp1_hit"):
+                tp1_secured += 1
+            if sl >= avg:
+                trailing_protected += 1
+            if px > 0 and sl > 0 and ((px - sl) / px) * 100.0 <= 2.2:
+                near_stop_syms.append(sym)
+            scr = item_map.get(sym)
+            if scr and str(scr.get("signal") or "").upper() in ("SELL", "STRONG_SELL"):
+                sell_signal_syms.append(sym)
+
+        if tp1_secured > 0:
+            score += min(8.0, tp1_secured * 4.0)
+            strengths.append(f"✅ {tp1_secured} pozisyonda TP1 kısmi kâr alındı ve stop başabaşa çekildi (sıfır risk).")
+        if trailing_protected > 0:
+            strengths.append(f"🛡️ {trailing_protected} pozisyonda İzleyen Stop kârı kilitliyor.")
+        if near_stop_syms:
+            score -= min(15.0, len(near_stop_syms) * 6.0)
+            risks.append(f"🛑 Stop seviyesine çok yakın (≤%2.2) pozisyonlar: {', '.join(near_stop_syms)}.")
+        if sell_signal_syms:
+            score -= min(18.0, len(sell_signal_syms) * 8.0)
+            risks.append(f"📉 Teknik olarak SAT sinyaline dönen hisseler: {', '.join(sell_signal_syms)}.")
+            recommendations.append(f"{', '.join(sell_signal_syms)} için stop disiplinini sıkılaştır veya kâr/zarar realize etmeyi değerlendir.")
+
+        if len(positions) == 1 and invested_pct > 30.0:
+            score -= 8.0
+            recommendations.append("Tek hisseye bağlı riski azaltmak için farklı sektörlerden 2–4 pozisyona bölmek daha sağlıklıdır.")
+        elif len(positions) >= 3:
+            strengths.append(f"{len(positions)} hisseyle çeşitlendirme aktif.")
+
+        if not recommendations:
+            recommendations.append("Portföy dengesi ve stop disiplini iyi görünüyor; Fiyatları Güncelle ile İzleyen Stop'u düzenli çalıştır.")
+
+        final_score = int(round(max(15.0, min(100.0, score))))
+        if final_score >= 80:
+            grade, glbl = "A", "Çok Sağlıklı"
+        elif final_score >= 65:
+            grade, glbl = "B", "Dengeli"
+        elif final_score >= 48:
+            grade, glbl = "C", "Dikkat Gerekli"
+        else:
+            grade, glbl = "D", "Yüksek Risk"
+
+        verdict = (
+            f"Portföy Sağlık Skoru {final_score}/100 ({glbl}). "
+            f"Toplam %{invested_pct:.0f} hissede, %{cash_pct:.0f} nakitte; "
+            f"{len(risks)} risk uyarısı ve {len(strengths)} güçlü yön tespit edildi."
+        )
+
+        return {
+            "chat_id": cid,
+            "health_score": final_score,
+            "grade": grade,
+            "grade_label_tr": glbl,
+            "cash_pct": cash_pct,
+            "invested_pct": invested_pct,
+            "top_sector": top_sector,
+            "top_sector_pct": top_sector_pct,
+            "open_count": len(positions),
+            "tp1_secured_count": tp1_secured,
+            "trailing_protected_count": trailing_protected,
+            "risks": risks[:5],
+            "strengths": strengths[:4],
+            "recommendations": recommendations[:4],
+            "verdict_tr": verdict,
+        }
+

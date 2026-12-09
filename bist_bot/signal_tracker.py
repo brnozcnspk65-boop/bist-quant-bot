@@ -50,15 +50,17 @@ class SignalTracker:
                     closed_at REAL,
                     setup_type TEXT NOT NULL DEFAULT 'GENERAL',
                     regime_state TEXT NOT NULL DEFAULT 'CAUTION',
+                    sector TEXT NOT NULL DEFAULT '',
                     UNIQUE (symbol, created_date, signal)
                 )
                 """
             ]
         )
-        # Safe forward migration for existing v5.0 DBs
+        # Safe forward migration for existing DBs
         for alter_sql in (
             "ALTER TABLE signal_journal ADD COLUMN setup_type TEXT NOT NULL DEFAULT 'GENERAL'",
             "ALTER TABLE signal_journal ADD COLUMN regime_state TEXT NOT NULL DEFAULT 'CAUTION'",
+            "ALTER TABLE signal_journal ADD COLUMN sector TEXT NOT NULL DEFAULT ''",
         ):
             try:
                 self.db.execute(alter_sql)
@@ -66,7 +68,7 @@ class SignalTracker:
                 pass
 
     def record_alpha_picks(self, picks: list[dict[str, Any]], regime_state: str = "CAUTION") -> int:
-        """Record AI Alpha Engine top picks with their exact setup_type for self-learning."""
+        """Record AI Alpha Engine top picks with exact setup_type & sector for self-learning."""
         if not picks:
             return 0
         now = time.time()
@@ -78,6 +80,7 @@ class SignalTracker:
             if not sym or px <= 0:
                 continue
             setup = str(p.get("setup_type") or "ALPHA_PICK").upper()
+            sector = str(p.get("sector") or "").strip()
             sig_key = f"ALPHA_{setup}"
             exists = self.db.fetchone(
                 "SELECT id FROM signal_journal WHERE symbol = ? AND created_date = ? AND signal = ?",
@@ -94,8 +97,8 @@ class SignalTracker:
                 INSERT INTO signal_journal
                 (symbol, signal, signal_tr, score, entry_price, stop_loss, tp1, tp2,
                  created_date, created_at, last_price, peak_price, current_return_pct, max_return_pct,
-                 status, setup_type, regime_state)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'OPEN', ?, ?)
+                 status, setup_type, regime_state, sector)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'OPEN', ?, ?, ?)
                 """,
                 (
                     sym,
@@ -112,16 +115,25 @@ class SignalTracker:
                     px,
                     setup,
                     str(regime_state or "CAUTION").upper(),
+                    sector,
                 ),
             )
             recorded += 1
         return recorded
 
     def get_setup_performance(self) -> dict[str, dict[str, Any]]:
-        """Compute live empirical win-rate & adaptive weight multiplier per setup_type."""
+        """Compute live empirical win-rate & adaptive weight multiplier per setup_type (30d+ history)."""
         rows = self.db.fetchall(
             "SELECT setup_type, status, current_return_pct, max_return_pct FROM signal_journal"
         )
+        labels_tr = {
+            "VCP_SQUEEZE": "⚡ Sıkışma Kırılımı (VCP)",
+            "TREND_PULLBACK": "🎯 Trend Pullback",
+            "SECTOR_LEADER": "👑 Sektör Lideri + Değer",
+            "DIP_REVERSAL": "🔄 Onaylı Dip Dönüşü",
+            "MOMENTUM": "🟢 Trend / Momentum AL",
+            "GENERAL": "📊 Genel Sinyal",
+        }
         buckets: dict[str, list[dict[str, Any]]] = {}
         for r in rows:
             st = str(r.get("setup_type") or "GENERAL").upper()
@@ -130,6 +142,8 @@ class SignalTracker:
         stats: dict[str, dict[str, Any]] = {}
         for st, items in buckets.items():
             n = len(items)
+            tp_hits = sum(1 for x in items if x["status"] in ("TP1_HIT", "TP2_HIT"))
+            stops = sum(1 for x in items if x["status"] == "STOP_HIT")
             wins = sum(
                 1
                 for x in items
@@ -137,12 +151,52 @@ class SignalTracker:
             )
             wr = round((wins / n) * 100.0, 1) if n > 0 else 50.0
             avg_ret = round(sum(float(x["current_return_pct"]) for x in items) / n, 2) if n > 0 else 0.0
-            # Adaptive Bayesian shrinkage toward 1.0x until at least 5 real samples accumulate
+            # Bayesian shrinkage toward 1.0x: gentle adaptation from n>=3, full strength at n>=10
             mult = 1.0
-            if n >= 5:
-                edge = (wr - 50.0) / 100.0
-                mult = round(max(0.80, min(1.25, 1.0 + edge * 0.6)), 3)
+            if n >= 3:
+                conf = min(1.0, n / 10.0)
+                edge = (wr - 50.0) / 100.0 + max(-0.15, min(0.15, avg_ret / 40.0))
+                mult = round(max(0.82, min(1.25, 1.0 + edge * 0.55 * conf)), 3)
             stats[st] = {
+                "setup_type": st,
+                "label_tr": labels_tr.get(st, st),
+                "count": n,
+                "tp_hits": tp_hits,
+                "stops": stops,
+                "win_rate_pct": wr,
+                "avg_return_pct": avg_ret,
+                "weight_multiplier": mult,
+            }
+        return stats
+
+    def get_sector_performance(self) -> dict[str, dict[str, Any]]:
+        """Compute live empirical win-rate & adaptive weight multiplier per BIST sector."""
+        rows = self.db.fetchall(
+            "SELECT sector, status, current_return_pct, max_return_pct FROM signal_journal WHERE sector != ''"
+        )
+        buckets: dict[str, list[dict[str, Any]]] = {}
+        for r in rows:
+            sec = str(r.get("sector") or "").strip()
+            if sec:
+                buckets.setdefault(sec, []).append(r)
+
+        stats: dict[str, dict[str, Any]] = {}
+        for sec, items in buckets.items():
+            n = len(items)
+            wins = sum(
+                1
+                for x in items
+                if x["status"] in ("TP1_HIT", "TP2_HIT") or float(x["current_return_pct"]) > 0.2
+            )
+            wr = round((wins / n) * 100.0, 1) if n > 0 else 50.0
+            avg_ret = round(sum(float(x["current_return_pct"]) for x in items) / n, 2) if n > 0 else 0.0
+            mult = 1.0
+            if n >= 3:
+                conf = min(1.0, n / 8.0)
+                edge = (wr - 50.0) / 100.0 + max(-0.12, min(0.12, avg_ret / 45.0))
+                mult = round(max(0.85, min(1.20, 1.0 + edge * 0.45 * conf)), 3)
+            stats[sec] = {
+                "sector": sec,
                 "count": n,
                 "win_rate_pct": wr,
                 "avg_return_pct": avg_ret,
@@ -175,6 +229,7 @@ class SignalTracker:
             px = float(it.get("price") or 0.0)
             if px <= 0:
                 continue
+            sector = str(it.get("sector") or "").strip()
             tp = it.get("trade_plan") or {}
             sl = float(tp.get("stop_loss") or round(px * 0.95, 2))
             tp1 = float(tp.get("take_profit_1") or round(px * 1.06, 2))
@@ -197,10 +252,10 @@ class SignalTracker:
                 INSERT INTO signal_journal
                 (symbol, signal, signal_tr, score, entry_price, stop_loss, tp1, tp2,
                  created_date, created_at, last_price, peak_price, current_return_pct, max_return_pct,
-                 status, setup_type)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'OPEN', ?)
+                 status, setup_type, sector)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'OPEN', ?, ?)
                 """,
-                (sym, sig, sig_tr, float(it.get("composite_score") or 0.0), px, sl, tp1, tp2, today_str, now, px, px, setup_t),
+                (sym, sig, sig_tr, float(it.get("composite_score") or 0.0), px, sl, tp1, tp2, today_str, now, px, px, setup_t, sector),
             )
             recorded += 1
 
@@ -222,6 +277,7 @@ class SignalTracker:
             max_ret = round(((peak / entry) - 1.0) * 100.0, 2)
             status = str(r["status"])
             closed_at = r.get("closed_at")
+            sec_val = str(r.get("sector") or it.get("sector") or "").strip()
 
             if cur_px >= float(r["tp2"]):
                 status = "TP2_HIT"
@@ -235,17 +291,17 @@ class SignalTracker:
             self.db.execute(
                 """
                 UPDATE signal_journal
-                SET last_price = ?, peak_price = ?, current_return_pct = ?, max_return_pct = ?, status = ?, closed_at = ?
+                SET last_price = ?, peak_price = ?, current_return_pct = ?, max_return_pct = ?, status = ?, closed_at = ?, sector = ?
                 WHERE id = ?
                 """,
-                (cur_px, peak, cur_ret, max_ret, status, closed_at, r["id"]),
+                (cur_px, peak, cur_ret, max_ret, status, closed_at, sec_val, r["id"]),
             )
             updated += 1
 
         return {"recorded": recorded, "updated": updated}
 
     def get_scorecard(self, limit: int = 40) -> dict[str, Any]:
-        """Return live transparent signal scorecard metrics, setup breakdown, and recent tracked signals."""
+        """Return live transparent signal scorecard metrics, adaptive self-learning weights, and recent signals."""
         rows = self.db.fetchall(
             "SELECT * FROM signal_journal ORDER BY id DESC LIMIT ?",
             (int(limit),),
@@ -270,6 +326,20 @@ class SignalTracker:
             "STOP_HIT": "🛑 Stop Oldu",
         }
         items_out = [{**r, "status_tr": status_labels.get(r["status"], r["status"])} for r in rows]
+        setup_stats = self.get_setup_performance()
+        sector_stats = self.get_sector_performance()
+
+        active_adapted = [s for s in setup_stats.values() if s["count"] >= 3]
+        if active_adapted:
+            top_st = max(active_adapted, key=lambda x: x["weight_multiplier"])
+            learn_summary = (
+                f"🧠 Adaptif Motor aktif: En verimli strateji {top_st['label_tr']} "
+                f"(%{top_st['win_rate_pct']:.0f} başarı, {top_st['weight_multiplier']:.2f}x ağırlık)."
+            )
+        else:
+            learn_summary = (
+                "🧠 Adaptif Öğrenme hazır: Her strateji 3+ gerçek sinyale ulaştığında kazanan kurulumların ve sektörlerin ağırlığı otomatik artar."
+            )
 
         return {
             "summary": {
@@ -284,6 +354,9 @@ class SignalTracker:
                 "best_symbol": best["symbol"] if best else None,
                 "best_return_pct": round(float(best["max_return_pct"]), 2) if best else None,
             },
-            "setup_stats": self.get_setup_performance(),
+            "setup_stats": setup_stats,
+            "sector_stats": sector_stats,
+            "learning_summary_tr": learn_summary,
             "items": items_out,
         }
+

@@ -44,8 +44,9 @@ def _classify_stage1_candidate(
     it: dict[str, Any],
     leading_sectors: set[str],
     setup_multipliers: dict[str, float],
+    sector_multipliers: dict[str, float] | None = None,
 ) -> tuple[float, str, list[str]]:
-    """Score a screener item on early high-R:R alpha setups (anti-chasing)."""
+    """Score a screener item on early high-R:R alpha setups (anti-chasing + self-learning)."""
     sub = str(it.get("submarket") or "")
     if sub in ("WL", "PMTP") or it.get("safety_risk"):
         return -999.0, "SKIP", []
@@ -82,7 +83,7 @@ def _classify_stage1_candidate(
         s_vcp = 45.0 + score * 0.45 + min(22.0, (rvol - 1.0) * 16.0) + (8.0 if in_lead_sec else 0.0)
         notes = [f"Taze hacimli çıkış (RVOL {rvol:.1f}x, RSI {rsi:.0f})"]
         if in_lead_sec:
-            notes.append(f"Lider sektör rüzgârı ({sector})")
+            notes.append(f"Akıllı para rotasyonu ({sector})")
         setups.append(("VCP_SQUEEZE", s_vcp, notes))
 
     # 2. Trend Pullback (uptrending stock pausing gently near support)
@@ -114,11 +115,16 @@ def _classify_stage1_candidate(
             return -999.0, "SKIP", []
 
     best_type, best_val, best_notes = max(setups, key=lambda x: x[1])
-    # Apply self-learning empirical multiplier from SignalTracker
-    learn_mult = float(setup_multipliers.get(best_type, 1.0))
-    # Slight liquidity/index quality bonus for BIST100/STARS
+    # Self-learning empirical multipliers from SignalTracker (setup + sector)
+    setup_mult = float(setup_multipliers.get(best_type, 1.0))
+    sec_mult = float((sector_multipliers or {}).get(sector, 1.0))
+    learn_mult = max(0.78, min(1.32, setup_mult * sec_mult))
+    # Catalyst & quality bonuses (BIST100, dividend star, strong growth)
     tier_bonus = 6.0 if it.get("is_bist100") else (3.0 if sub == "STARS" else 0.0)
-    final_s1 = (best_val + tier_bonus - chase_penalty - illusion_penalty) * learn_mult
+    catalyst_bonus = 3.0 if it.get("dividend_star") else 0.0
+    if it.get("earnings_soon"):
+        catalyst_bonus += 2.0
+    final_s1 = (best_val + tier_bonus + catalyst_bonus - chase_penalty - illusion_penalty) * learn_mult
     return round(final_s1, 2), best_type, best_notes
 
 
@@ -166,24 +172,32 @@ class AlphaEngine:
         regime = scr_data.get("regime") or {}
         regime_state = str(regime.get("state") or "CAUTION").upper()
 
-        # Sector rotation leaderboard (top 6 leading sectors)
+        # Sector rotation & smart-money leaderboard (top 6 by money_flow_score + rotation phase)
         sectors = scr_data.get("sectors") or []
         ranked_sectors = sorted(
             sectors,
-            key=lambda s: (float(s.get("avg_score") or 0.0) * 0.6 + float(s.get("avg_change_pct") or 0.0) * 8.0),
+            key=lambda s: (
+                float(s.get("money_flow_score") or 50.0) * 1.1
+                + float(s.get("avg_score") or 0.0) * 0.4
+                + float(s.get("avg_change_pct") or 0.0) * 5.0
+            ),
             reverse=True,
         )
         leading_sectors = {str(s["sector"]) for s in ranked_sectors[:6] if s.get("sector")}
         top_sector_names = [str(s["sector"]) for s in ranked_sectors[:4] if s.get("sector")]
 
-        # Self-learning empirical weights from SignalTracker
+        # Self-learning empirical weights from SignalTracker (setup + sector feedback)
         setup_perf = self.signal_tracker.get_setup_performance()
+        sector_perf = self.signal_tracker.get_sector_performance()
         setup_multipliers = {k: float(v.get("weight_multiplier", 1.0)) for k, v in setup_perf.items()}
+        sector_multipliers = {k: float(v.get("weight_multiplier", 1.0)) for k, v in sector_perf.items()}
 
         # Stage 1: Score all 649 stocks & shortlist top 7 sector-diversified candidates (fast <15ms)
         stage1: list[tuple[float, str, list[str], dict[str, Any]]] = []
         for it in items:
-            s1, stype, snotes = _classify_stage1_candidate(it, leading_sectors, setup_multipliers)
+            s1, stype, snotes = _classify_stage1_candidate(
+                it, leading_sectors, setup_multipliers, sector_multipliers=sector_multipliers
+            )
             if s1 > 0:
                 stage1.append((s1, stype, snotes, it))
         stage1.sort(key=lambda x: x[0], reverse=True)
@@ -428,7 +442,18 @@ class AlphaEngine:
             "validated_count": len(validated),
             "regime": regime,
             "leading_sectors": top_sector_names,
+            "rotation_leaders": [
+                {
+                    "sector": s.get("sector"),
+                    "money_flow_score": s.get("money_flow_score"),
+                    "rotation_phase": s.get("rotation_phase"),
+                    "rotation_phase_tr": s.get("rotation_phase_tr"),
+                    "avg_perf_1w_pct": s.get("avg_perf_1w_pct"),
+                }
+                for s in ranked_sectors[:5]
+            ],
             "setup_learning": setup_perf,
+            "sector_learning": sector_perf,
             "ai_council_note": ai_headline,
             "picks": picks,
         }
@@ -450,8 +475,8 @@ def _build_alpha_council_headline(
     avg_p = sum(p["win_probability_pct"] for p in picks) / len(picks)
     avg_ev = sum(p["expected_value_pct"] for p in picks) / len(picks)
     fallback = (
-        f"Piyasa rejimi {reg_lbl}; para girişinin öne çıktığı sektörler: {sec_txt}. "
-        f"Seçilen {len(picks)} aday 3'lü Topluluk ML filtresinden geçti (Ort. Kazanma Olasılığı %{avg_p:.0f}, Ort. Beklenen Getiri {avg_ev:+.2f}%)."
+        f"Piyasa rejimi {reg_lbl}; akıllı para rotasyonunda öne çıkan sektörler: {sec_txt}. "
+        f"Seçilen {len(picks)} aday 3'lü Topluluk ML + adaptif öğrenme filtresinden geçti (Ort. Kazanma Olasılığı %{avg_p:.0f}, Ort. Beklenen Getiri {avg_ev:+.2f}%)."
     )
 
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
@@ -490,8 +515,8 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
     picks = alpha_data.get("picks") or []
     reg = alpha_data.get("regime") or {}
     lines = [
-        "💎 <b>BIST QUANT v6.0 — AI ALTIN FIRSATLAR</b>",
-        f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 12 → <b>En İyi {len(picks)}</b>",
+        "💎 <b>BIST QUANT v6.2 — AI ALTIN FIRSATLAR</b>",
+        f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",
     ]

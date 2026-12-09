@@ -439,7 +439,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "6.1",
+            "ui_version": "6.2",
             "universe_size": len(BIST_STOCKS),
             "market_open": _is_bist_session_open(),
             "telegram_webhook_ready": bool(pub.startswith("https://") and (os.getenv("TELEGRAM_BOT_TOKEN") or cfg.telegram_bot_token)),
@@ -796,6 +796,151 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         results.sort(key=lambda r: (1 if r.get("has_vbts_news") else 0, abs(float(r.get("catalyst_score") or 0.0))), reverse=True)
         return {"count": len(results), "items": results}
 
+    @app.get("/api/sectors/rotation")
+    def api_sector_rotation(demo: bool = Query(False)) -> dict[str, Any]:
+        rt = settings_store.load()
+        data = bist_screener.screen_all(
+            equity_try=portfolio.get_summary()["total_equity"],
+            risk_per_trade_pct=rt.risk_per_trade_pct,
+            demo=demo,
+        )
+        sectors = list(data.get("sectors") or [])
+        sectors.sort(key=lambda s: (float(s.get("money_flow_score") or 0.0), float(s.get("avg_perf_1w_pct") or 0.0)), reverse=True)
+        leading = [s for s in sectors if s.get("rotation_phase") == "LEADING"]
+        improving = [s for s in sectors if s.get("rotation_phase") == "IMPROVING"]
+        weakening = [s for s in sectors if s.get("rotation_phase") == "WEAKENING"]
+        lagging = [s for s in sectors if s.get("rotation_phase") == "LAGGING"]
+        return {
+            "as_of": data.get("as_of"),
+            "regime": data.get("regime"),
+            "summary": {
+                "leading_count": len(leading),
+                "improving_count": len(improving),
+                "weakening_count": len(weakening),
+                "lagging_count": len(lagging),
+                "top_inflow_sector": sectors[0]["sector"] if sectors else None,
+            },
+            "sectors": sectors,
+        }
+
+    @app.get("/api/catalysts/radar")
+    def api_catalysts_radar(
+        demo: bool = Query(False),
+        include_news: bool = Query(True),
+    ) -> dict[str, Any]:
+        rt = settings_store.load()
+        data = bist_screener.screen_all(
+            equity_try=portfolio.get_summary()["total_equity"],
+            risk_per_trade_pct=rt.risk_per_trade_pct,
+            demo=demo,
+        )
+        items = data.get("items") or []
+        safe_items = [
+            x for x in items
+            if x.get("submarket") not in ("WL", "PMTP", "BYF") and not x.get("safety_risk")
+        ]
+
+        # 1. Top Dividend Champions (yield >= 2.5% & solid liquidity/fundamentals)
+        dividends = sorted(
+            [x for x in safe_items if (x.get("dividend_yield_pct") or 0) >= 2.5],
+            key=lambda x: (float(x.get("dividend_yield_pct") or 0.0), float(x.get("fund_score") or 50.0)),
+            reverse=True,
+        )[:14]
+
+        # 2. Upcoming Earnings Calendar Radar (closest earnings date within 45 days)
+        upcoming_earnings = sorted(
+            [
+                x for x in safe_items
+                if x.get("days_to_earnings") is not None and 0 <= int(x["days_to_earnings"]) <= 45
+            ],
+            key=lambda x: (int(x["days_to_earnings"]), -float(x.get("composite_score") or 0.0)),
+        )[:14]
+
+        # 3. Fundamental Growth Stars (revenue + EPS growth leaders)
+        growth_leaders = sorted(
+            [
+                x for x in safe_items
+                if (x.get("revenue_growth_pct") or 0) >= 25.0 and (x.get("eps_growth_pct") or 0) >= 25.0
+            ],
+            key=lambda x: (
+                min(250.0, float(x.get("eps_growth_pct") or 0.0)) * 0.5
+                + min(150.0, float(x.get("revenue_growth_pct") or 0.0)) * 0.5
+                + float(x.get("composite_score") or 0.0) * 0.4
+            ),
+            reverse=True,
+        )[:12]
+
+        # 4. News-Boosted Opportunities (fast cached KAP/news impact scoring on top 6 active stocks)
+        news_opps: list[dict[str, Any]] = []
+        top_active = sorted(
+            safe_items,
+            key=lambda x: (float(x.get("composite_score") or 0.0) + float(x.get("rvol") or 1.0) * 12.0),
+            reverse=True,
+        )[:6]
+
+        if include_news and top_active:
+            if demo:
+                for idx, it in enumerate(top_active[:5]):
+                    impact = round(6.5 - idx * 1.4, 1)
+                    news_opps.append(
+                        {
+                            "symbol": it["symbol"],
+                            "name": it["name"],
+                            "sector": it["sector"],
+                            "price": it["price"],
+                            "change_pct": it["change_pct"],
+                            "signal": it["signal"],
+                            "signal_tr": it["signal_tr"],
+                            "base_score": it["composite_score"],
+                            "news_impact_pts": impact,
+                            "adjusted_score": round(float(it["composite_score"]) + impact, 1),
+                            "kap_label_tr": "Pozitif Katalizör" if impact > 0 else "Nötr",
+                            "has_vbts_news": False,
+                            "top_headline": f"{it['symbol']} yeni iş ilişkisi ve kapasite artışı KAP bildirimi (Demo).",
+                        }
+                    )
+            else:
+                pool = ThreadPoolExecutor(max_workers=min(4, len(top_active)))
+                try:
+                    futs = {pool.submit(kap_monitor.fetch_catalysts, it["symbol"], force_refresh=False): it for it in top_active}
+                    for fut, it in futs.items():
+                        try:
+                            kap = fut.result(timeout=1.8).to_dict()
+                        except Exception:
+                            kap = {"catalyst_score": 0.0, "label_tr": "Nötr", "has_vbts_news": False, "headlines": []}
+                        cat_sc = float(kap.get("catalyst_score") or 0.0)
+                        has_vbts = bool(kap.get("has_vbts_news"))
+                        impact = -15.0 if has_vbts else round(max(-10.0, min(10.0, cat_sc * 0.25)), 1)
+                        heads = kap.get("headlines") or []
+                        news_opps.append(
+                            {
+                                "symbol": it["symbol"],
+                                "name": it["name"],
+                                "sector": it["sector"],
+                                "price": it["price"],
+                                "change_pct": it["change_pct"],
+                                "signal": it["signal"],
+                                "signal_tr": it["signal_tr"],
+                                "base_score": it["composite_score"],
+                                "news_impact_pts": impact,
+                                "adjusted_score": round(max(-100.0, min(100.0, float(it["composite_score"]) + impact)), 1),
+                                "kap_label_tr": kap.get("label_tr") or "Nötr",
+                                "has_vbts_news": has_vbts,
+                                "top_headline": str(heads[0].get("title") or "")[:110] if heads else "Güncel olumsuz KAP/tedbir akışı yok.",
+                            }
+                        )
+                finally:
+                    pool.shutdown(wait=False, cancel_futures=True)
+            news_opps.sort(key=lambda x: (x["adjusted_score"], x["news_impact_pts"]), reverse=True)
+
+        return {
+            "as_of": data.get("as_of"),
+            "dividends": dividends,
+            "upcoming_earnings": upcoming_earnings,
+            "growth_leaders": growth_leaders,
+            "news_opportunities": news_opps,
+        }
+
     @app.get("/api/stream/ticks")
     async def api_stream_ticks(
         request: Request,
@@ -935,13 +1080,16 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         live_bar = None if demo else bist_screener.get_live_bar(clean, force_refresh=refresh)
 
         tv_fund_prof = None
-        if live_bar and any(live_bar.get(k) is not None for k in ("pe_ratio", "pb_ratio", "roe_pct")):
+        if live_bar and any(live_bar.get(k) is not None for k in ("pe_ratio", "pb_ratio", "roe_pct", "dividend_yield_pct")):
             tv_fund_prof = fund_provider._score_profile(
                 FundamentalProfile(
                     symbol=clean,
                     pe_ratio=live_bar.get("pe_ratio"),
                     pb_ratio=live_bar.get("pb_ratio"),
                     roe_pct=live_bar.get("roe_pct"),
+                    revenue_growth_pct=live_bar.get("revenue_growth_pct"),
+                    earnings_growth_pct=live_bar.get("eps_growth_pct"),
+                    dividend_yield_pct=live_bar.get("dividend_yield_pct"),
                     market_cap_try=live_bar.get("market_cap"),
                     source="tv_live",
                 )
@@ -1043,7 +1191,18 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             ml_res = evaluate_meta_probability(clean, analysis_df, benchmark_df=bench_rs, ind=full_ind)
             report.ml_meta = ml_res.to_dict()
         if kap_res is not None:
-            report.kap_catalysts = kap_res.to_dict()
+            kap_dict = kap_res.to_dict()
+            cat_sc = float(kap_dict.get("catalyst_score") or 0.0)
+            has_vbts = bool(kap_dict.get("has_vbts_news"))
+            news_pts = -15.0 if has_vbts else round(max(-10.0, min(10.0, cat_sc * 0.25)), 1)
+            kap_dict["news_impact_pts"] = news_pts
+            report.kap_catalysts = kap_dict
+            if abs(news_pts) >= 2.0:
+                report.composite_score = round(max(-100.0, min(100.0, report.composite_score + news_pts)), 1)
+                if news_pts > 0:
+                    report.reasons.append(f"📰 Pozitif KAP/haber etkisi (+{news_pts:.1f} puan): {kap_dict.get('label_tr', '')}.")
+                else:
+                    report.warnings.append(f"📰 Olumsuz KAP/VBTS haber etkisi ({news_pts:.1f} puan): {kap_dict.get('label_tr', '')}.")
 
         ind = full_ind.tail(bars)
         markers = detect_chart_markers(ind, max_markers=24)
@@ -1077,8 +1236,22 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             }
             for ts, row in ind.iterrows()
         ]
+        report_dict = report.to_dict()
+        if live_bar and live_bar.get("next_earnings_ts"):
+            try:
+                from datetime import datetime
+                from zoneinfo import ZoneInfo
+
+                dt_e = datetime.fromtimestamp(float(live_bar["next_earnings_ts"]), tz=ZoneInfo("Europe/Istanbul"))
+                diff_d = (dt_e.date() - datetime.now(ZoneInfo("Europe/Istanbul")).date()).days
+                if -5 <= diff_d <= 180:
+                    report_dict["next_earnings_date"] = dt_e.strftime("%Y-%m-%d")
+                    report_dict["days_to_earnings"] = diff_d
+            except Exception:
+                pass
+
         payload = {
-            "report": report.to_dict(),
+            "report": report_dict,
             "regime": regime.to_dict(),
             "candles": candles,
             "markers": markers,
@@ -1313,6 +1486,24 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     @app.post("/api/portfolio/reset")
     def api_portfolio_reset(req: PortfolioResetRequest) -> dict[str, Any]:
         return portfolio.reset(initial_capital=req.initial_capital, chat_id=req.chat_id or "default")
+
+    @app.get("/api/portfolio/doctor")
+    def api_portfolio_doctor(
+        chat_id: str | None = Query(None),
+        demo: bool = Query(False),
+    ) -> dict[str, Any]:
+        cid = chat_id or "default"
+        scr_items: list[dict[str, Any]] = []
+        try:
+            rt = settings_store.load()
+            scr_items = bist_screener.screen_all(
+                equity_try=portfolio.get_summary(chat_id=cid)["total_equity"],
+                risk_per_trade_pct=rt.risk_per_trade_pct,
+                demo=demo,
+            ).get("items") or []
+        except Exception:
+            scr_items = []
+        return portfolio.diagnose_portfolio(chat_id=cid, screener_items=scr_items)
 
     @app.get("/api/watchlist")
     def api_get_watchlist(chat_id: str | None = Query(None)) -> dict[str, Any]:
