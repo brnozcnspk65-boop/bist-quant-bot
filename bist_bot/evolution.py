@@ -389,7 +389,7 @@ class EvolutionEngine:
             "has_token": bool(token),
         }
 
-    def trigger_github_self_evolve(self, idea_text: str = "", auto_merge: bool = False) -> dict[str, Any]:
+    def trigger_github_self_evolve(self, idea_text: str = "", auto_merge: bool = True) -> dict[str, Any]:
         """Trigger .github/workflows/self_evolve.yml remotely via GitHub Actions workflow_dispatch API."""
         token = os.getenv("GITHUB_PAT", "").strip() or os.getenv("GITHUB_TOKEN", "").strip()
         repo = os.getenv("GITHUB_REPO", "").strip()
@@ -421,13 +421,16 @@ class EvolutionEngine:
             timeout=15.0,
         )
         if r.status_code in (200, 201, 204):
+            mode_note = (
+                "4 kalite kapısını geçerse onay beklemeden otomatik yayınlayıp Telegram'dan raporlayacak."
+                if auto_merge
+                else "Kod yazıp tüm testleri geçtikten sonra PR açıp Telegram'a Onay/Reddet butonu gönderecek."
+            )
             return {
                 "triggered": True,
                 "repo": repo,
-                "message_tr": (
-                    "🤖 GitHub Actions otonom AI geliştirici başlatıldı! "
-                    "Kod yazıp tüm testleri geçtikten sonra PR açıp Telegram'a Onay/Reddet butonu gönderecek."
-                ),
+                "auto_merge": auto_merge,
+                "message_tr": f"👑 Tam Otonom AI Geliştirici başlatıldı! {mode_note}",
             }
         return {
             "triggered": False,

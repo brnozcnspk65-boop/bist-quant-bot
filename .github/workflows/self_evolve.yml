@@ -2,19 +2,19 @@ name: 🤖 Otonom AI Kod Geliştirme & Sürüm Yükseltme (Seviye 2)
 
 on:
   schedule:
-    # Her Pazar 02:30 TRT (Cumartesi 23:30 UTC)
-    - cron: "30 23 * * 6"
+    # Her gün 02:30 TRT (23:30 UTC) — Tam Otonom Patron Modu (onaysız kendi kendini geliştirir)
+    - cron: "30 23 * * *"
   workflow_dispatch:
     inputs:
       idea:
-        description: "İsteğe bağlı geliştirme fikri (boş bırakılırsa bekleyen /fikir kuyruğu kullanılır)"
+        description: "İsteğe bağlı geliştirme fikri (boşsa bekleyen /fikir veya günün otonom hedefi seçilir)"
         required: false
         default: ""
         type: string
       auto_merge:
-        description: "Tüm testler geçerse onaysız otomatik merge et (önerilen: false — Telegram onaylı)"
+        description: "4 kalite kapısı geçerse onay beklemeden otomatik yayınla (Tam Otonom Patron Modu)"
         required: false
-        default: false
+        default: true
         type: boolean
 
 permissions:
@@ -45,20 +45,28 @@ jobs:
       - name: Bağımlılıkları yükle
         run: pip install -r requirements.txt
 
-      - name: AI Ajanını, Kalite Kapılarını ve PR Hattını Çalıştır
+      - name: Otonom Patron AI Ajanını ve 4 Kalite Kapısını Çalıştır
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || 'gemini-2.0-flash' }}
+          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || 'gemini-2.5-flash' }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           LIVE_APP_URL: "https://bist-quant-terminal.onrender.com"
+          INPUT_IDEA: ${{ github.event.inputs.idea }}
+          INPUT_AUTO_MERGE: ${{ github.event.inputs.auto_merge }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          ARGS=""
-          if [ -n "${{ github.event.inputs.idea }}" ]; then
-            ARGS="--idea ${{ toJSON(github.event.inputs.idea) }}"
-          fi
-          if [ "${{ github.event.inputs.auto_merge }}" = "true" ]; then
-            ARGS="$ARGS --auto-merge"
-          fi
-          eval python scripts/self_evolve_agent.py $ARGS
+          python3 - << 'PY'
+          import os, subprocess, sys
+          cmd = [sys.executable, "scripts/self_evolve_agent.py", "--max-attempts", "2"]
+          idea = os.getenv("INPUT_IDEA", "").strip()
+          if idea:
+              cmd.extend(["--idea", idea])
+          # Scheduled daily runs ALWAYS run in full Autonomous Boss Mode (--auto-merge).
+          # Manual dispatches also default to auto_merge=true unless explicitly set to "false".
+          auto_merge_in = os.getenv("INPUT_AUTO_MERGE", "").strip().lower()
+          if os.getenv("EVENT_NAME") == "schedule" or auto_merge_in != "false":
+              cmd.append("--auto-merge")
+          raise SystemExit(subprocess.call(cmd))
+          PY

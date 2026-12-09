@@ -500,7 +500,7 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     # Health reports v6.2 UI + DB + AI engine
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "6.3"
+    assert h["ui_version"] == "6.4"
     assert "db_backend" in h and "ai_engine" in h
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -743,7 +743,7 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
 
     # 1. Health exposes ui_version 6.3 and active genome_version
     h = client.get("/api/health").json()
-    assert h["ui_version"] == "6.3"
+    assert h["ui_version"] == "6.4"
     assert h["genome_version"].startswith("6.3.")
 
     # 2. Level 1 — Strategy Genome Tournament API (Champion vs Challengers)
@@ -807,7 +807,7 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
     if repo_root not in sys.path:
         sys.path.insert(0, repo_root)
     from scripts.bump_version import compute_next_minor, to_cache_code
-    from scripts.self_evolve_agent import _is_safe_path
+    from scripts.self_evolve_agent import DAILY_AUTONOMOUS_GOALS, _is_safe_path, _pick_daily_goal
 
     assert compute_next_minor("6.3") == "6.4"
     assert to_cache_code("6.4") == "640"
@@ -817,6 +817,9 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
     assert _is_safe_path(".github/workflows/self_evolve.yml") is False
     assert _is_safe_path("scripts/bump_version.py") is False
     assert _is_safe_path("../outside.py") is False
+    assert len(DAILY_AUTONOMOUS_GOALS) == 7
+    goal, _ = _pick_daily_goal("", {"pending_ideas": [{"idea_text": "Zaten yapılan fikir"}]}, "🤖 v6.4: Zaten yapılan fikir")
+    assert goal and "Zaten yapılan fikir" not in goal
 
 
 

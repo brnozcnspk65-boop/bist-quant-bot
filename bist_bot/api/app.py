@@ -217,7 +217,8 @@ class EvolutionIdeaRequest(BaseModel):
 
 class EvolutionCodeTriggerRequest(BaseModel):
     idea: str = ""
-    auto_merge: bool = False
+    idea_text: str = ""
+    auto_merge: bool = True
 
 
 def _detect_public_base_url() -> str:
@@ -454,7 +455,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "6.3",
+            "ui_version": "6.4",
             "genome_version": champ.get("genome_version", "6.3.0"),
             "universe_size": len(BIST_STOCKS),
             "market_open": _is_bist_session_open(),
@@ -497,7 +498,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     @app.post("/api/evolution/trigger-code-evolve")
     def api_evolution_trigger_code(req: EvolutionCodeTriggerRequest) -> dict[str, Any]:
         return evolution_engine.trigger_github_self_evolve(
-            idea_text=req.idea,
+            idea_text=(req.idea or req.idea_text),
             auto_merge=req.auto_merge,
         )
 

@@ -4,6 +4,11 @@ on:
   push:
     branches:
       - main
+  workflow_run:
+    workflows:
+      - "🤖 Otonom AI Kod Geliştirme & Sürüm Yükseltme (Seviye 2)"
+    types:
+      - completed
 
 permissions:
   contents: write
@@ -13,10 +18,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Depoyu indir
+      - name: Depoyu indir (en güncel main)
         uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          ref: main
+          fetch-depth: 3
 
       - name: Render dağıtımı için bekle ve /api/health doğrula
         env:
@@ -50,22 +56,20 @@ jobs:
               if not token or not ver:
                   return
               parts = ver.split(".")
-              code = f"{parts[0]}{parts[1]}0" if len(parts) == 2 else "630"
-              try:
-                  req = urllib.request.Request(
-                      f"https://api.telegram.org/bot{token}/setChatMenuButton",
-                      data=json.dumps({
-                          "menu_button": {
-                              "type": "web_app",
-                              "text": f"📈 BIST Quant v{ver}",
-                              "web_app": {"url": f"{base}/?v={code}"}
-                          }
-                      }).encode(),
-                      headers={"Content-Type": "application/json"},
-                  )
-                  urllib.request.urlopen(req, timeout=15)
-              except Exception:
-                  pass
+              code = f"{parts[0]}{parts[1]}0" if len(parts) == 2 else "640"
+              for body in [
+                  {"menu_button": {"type": "web_app", "text": f"📈 BIST Quant v{ver}", "web_app": {"url": f"{base}/?v={code}"}}},
+                  *([{"chat_id": int(chat_id), "menu_button": {"type": "web_app", "text": f"📈 BIST Quant v{ver}", "web_app": {"url": f"{base}/?v={code}"}}}] if chat_id.lstrip("-").isdigit() else []),
+              ]:
+                  try:
+                      req = urllib.request.Request(
+                          f"https://api.telegram.org/bot{token}/setChatMenuButton",
+                          data=json.dumps(body).encode(),
+                          headers={"Content-Type": "application/json"},
+                      )
+                      urllib.request.urlopen(req, timeout=15)
+                  except Exception:
+                      pass
 
           # Wait for Render build & boot
           time.sleep(75)
@@ -89,7 +93,7 @@ jobs:
               send_tg(
                   f"✅ <b>Canlı Yayın Doğrulandı: BIST Quant v{live_ver or target_ver}</b>\n"
                   f"• Sunucu durumu: <code>HTTP 200 OK</code>\n"
-                  f"• Menü butonu otomatik güncellendi.\n"
+                  f"• Telegram menü butonu <code>v{live_ver or target_ver}</code> olarak otomatik güncellendi.\n"
                   f"• Commit: <code>{commit_msg[:90]}</code>"
               )
           else:
@@ -102,7 +106,7 @@ jobs:
                   subprocess.run(["git", "push", "origin", "main"], check=True)
                   send_tg(
                       f"🚨 <b>OTOMATİK ROLLBACK DEVREYE GİRDİ!</b>\n"
-                      f"Son otonom sürüm (<code>{commit_msg[:80]}</code>) sağlık kontrolünü geçemedi ve güvenli şekilde geri alındı."
+                      f"Son otonom sürüm (<code>{commit_msg[:80]}</code>) canlı sağlık kontrolünü geçemedi ve önceki sağlam sürüme otomatik geri alındı."
                   )
               else:
                   send_tg(

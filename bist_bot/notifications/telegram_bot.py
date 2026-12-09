@@ -116,11 +116,11 @@ class InteractiveTelegramBot:
             ],
         ]
         if self.public_base_url.startswith("https://"):
-            app_url = f"{self.public_base_url}/?v=630"
+            app_url = f"{self.public_base_url}/?v=640"
             btn = (
-                {"text": "📈 BIST Quant v6.3 Uygulamasını Aç", "web_app": {"url": app_url}}
+                {"text": "📈 BIST Quant v6.4 Uygulamasını Aç", "web_app": {"url": app_url}}
                 if is_private
-                else {"text": "📈 BIST Quant v6.3 Uygulamasını Aç", "url": app_url}
+                else {"text": "📈 BIST Quant v6.4 Uygulamasını Aç", "url": app_url}
             )
             rows.append([btn])
         return {"inline_keyboard": rows}
@@ -378,8 +378,8 @@ class InteractiveTelegramBot:
                 return "🔒 AI kod geliştirme hattını yalnızca bot yöneticisi başlatabilir.", self._back_menu_markup(), "🔒 Yalnızca yönetici", False
             pending = self.evolution_engine.list_ideas(status="PENDING", limit=1)
             idea_txt = str(pending[0]["idea_text"]) if pending else ""
-            res = self.evolution_engine.trigger_github_self_evolve(idea_text=idea_txt, auto_merge=False)
-            return f"🤖 <b>Otonom AI Kod Geliştirme</b>\n{res['message_tr']}", self._evolution_markup(), "🤖 AI geliştirici", False
+            res = self.evolution_engine.trigger_github_self_evolve(idea_text=idea_txt, auto_merge=True)
+            return f"👑 <b>Tam Otonom AI Geliştirici</b>\n{res['message_tr']}", self._evolution_markup(), "👑 Otonom sürüm başlatıldı", False
         if data == "rejim":
             return self._cmd_regime(), self._back_menu_markup(), "🧭 Piyasa Rejimi", False
         if data == "karne":
@@ -494,7 +494,7 @@ class InteractiveTelegramBot:
     def _help_text(self) -> str:
         return "\n".join(
             [
-                "🤖 <b>BIST Quant v6.3 — AI Alpha &amp; Otonom Evrim Merkezi</b>",
+                "🤖 <b>BIST Quant v6.4 — AI Alpha &amp; Otonom Evrim Merkezi</b>",
                 "",
                 "👇 <b>Aşağıdaki butonlardan tek dokunuşla seçim yapabilirsin!</b>",
                 "",
@@ -528,6 +528,7 @@ class InteractiveTelegramBot:
             f"Getiri <b>{float(ch.get('return_pct', 0.0)):+.1f}%</b> | "
             f"Sharpe <b>{float(ch.get('sharpe_ratio', 0.0)):.2f}</b>",
             f"• <b>Seviye 2 GitHub AI Hattı:</b> {gh_txt}",
+            "• <b>Mod:</b> 👑 <b>Tam Otonom Patron</b> (Her Gün 01:00 Strateji + 02:30 AI Kod &amp; Onaysız Yayın)",
         ]
         if ideas:
             lines.append(f"\n💡 <b>Bekleyen Geliştirme Fikirleri ({len(ideas)}):</b>")
@@ -1145,7 +1146,7 @@ class InteractiveTelegramBot:
             if reply_markup:
                 body["reply_markup"] = reply_markup
             if self.public_base_url.startswith("https://") and cmd_head in ("/start", "/yardim", "/help", "/menu"):
-                app_url = f"{self.public_base_url}/?v=630"
+                app_url = f"{self.public_base_url}/?v=640"
                 if is_private and chat_id.isdigit():
                     try:
                         httpx.post(
@@ -1154,7 +1155,7 @@ class InteractiveTelegramBot:
                                 "chat_id": int(chat_id),
                                 "menu_button": {
                                     "type": "web_app",
-                                    "text": "📈 BIST Quant v6.3",
+                                    "text": "📈 BIST Quant v6.4",
                                     "web_app": {"url": app_url},
                                 },
                             },
@@ -1222,11 +1223,11 @@ class InteractiveTelegramBot:
             {"command": "alarm", "description": "🔔 Fiyat / AL alarmı kur"},
         ]
         httpx.post(f"{api_base}/setMyCommands", json={"commands": cmds}, timeout=10.0)
-        app_url = f"{base_url}/?v=630"
+        app_url = f"{base_url}/?v=640"
         try:
             httpx.post(
                 f"{api_base}/setChatMenuButton",
-                json={"menu_button": {"type": "web_app", "text": "📈 BIST Quant v6.3", "web_app": {"url": app_url}}},
+                json={"menu_button": {"type": "web_app", "text": "📈 BIST Quant v6.4", "web_app": {"url": app_url}}},
                 timeout=10.0,
             )
         except Exception:
@@ -1239,7 +1240,7 @@ class InteractiveTelegramBot:
                         "chat_id": int(self.allowed_chat_id),
                         "menu_button": {
                             "type": "web_app",
-                            "text": "📈 BIST Quant v6.3",
+                            "text": "📈 BIST Quant v6.4",
                             "web_app": {"url": app_url},
                         },
                     },

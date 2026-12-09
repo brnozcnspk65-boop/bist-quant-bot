@@ -1,9 +1,9 @@
-name: 🧬 Haftalık Otonom Strateji Evrimi (Seviye 1)
+name: 🧬 Günlük Otonom Strateji Evrimi (Seviye 1)
 
 on:
   schedule:
-    # Her Pazar 01:00 TRT (Cumartesi 22:00 UTC)
-    - cron: "0 22 * * 6"
+    # Her gün 01:00 TRT (22:00 UTC) — piyasa kapalıyken strateji genomu turnuvası
+    - cron: "0 22 * * *"
   workflow_dispatch:
     inputs:
       apply_winner:
@@ -46,7 +46,7 @@ jobs:
             git config user.email "evolver@bist-quant.local"
             git add data/strategy_genome.json
             if ! git diff --cached --quiet; then
-              git commit -m "🧬 Otonom strateji genomu güncellendi"
+              git commit -m "🧬 Günlük otonom strateji genomu güncellendi"
               git push
             fi
           fi
