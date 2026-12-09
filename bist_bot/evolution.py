@@ -1,11 +1,14 @@
-"""Dual-Layer Autonomous Evolution Engine for BIST Quant (v6.3).
+"""Dual-Layer Autonomous Evolution Engine for BIST Quant (v7.0).
 
-Level 1 — Self-Evolving Strategy Genome (Zero Code Risk):
-  - Runs Champion vs. Challenger backtest tournaments across liquid BIST leaders.
-  - Promotes a Challenger ONLY if it beats the current Champion on risk-adjusted fitness
-    (Return + Sharpe - Drawdown penalty) without excessive drawdown.
-  - Auto-increments genome_version (e.g. 6.3.0 -> 6.3.1), updates SettingsStore within
-    hard safety guardrails, and writes strategy_genome.json.
+Level 1 — Walk-Forward Self-Evolving 5-Pillar Strategy Genome (Zero Code Risk):
+  - Runs Champion vs. Challenger Walk-Forward (65% In-Sample / 35% Out-of-Sample)
+    backtest tournaments across 18 liquid multi-sector BIST leaders.
+  - Evolves ATR stop, buy threshold, trailing stop AND all 5 scoring pillar weights
+    (trend, momentum, volume, structure, relative_strength) within hard safety bounds.
+  - Promotes a Challenger ONLY if composite fitness (70% OOS + 30% IS) beats Champion
+    by min_improvement AND OOS fitness does not degrade AND drawdown stays bounded.
+  - Persists winning genome to UnifiedDB, SettingsStore, and data/strategy_genome.json,
+    and automatically syncs from data/strategy_genome.json on app startup.
 
 Level 2 — Improvement Backlog & GitHub Self-Evolution / PR Approval Bridge:
   - Stores user ideas (/fikir) and telemetry observations in UnifiedDB.
@@ -18,6 +21,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -26,13 +30,28 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from bist_bot.backtest.engine import run_backtest
-from bist_bot.config import BotConfig, DEFAULT_CONFIG
+from bist_bot.config import BotConfig, DEFAULT_CONFIG, PROJECT_ROOT, StrategyWeights
 from bist_bot.data.base import MarketDataProvider
 from bist_bot.db import UnifiedDB
+from bist_bot.indicators.technical import compute_indicators
 from bist_bot.settings_store import SettingsStore
 
 
-DEFAULT_BENCHMARK_SYMBOLS = ["THYAO", "ASELS", "TUPRS", "GARAN", "BIMAS", "KCHOL"]
+DEFAULT_BENCHMARK_SYMBOLS = [
+    "THYAO", "ASELS", "TUPRS", "GARAN", "BIMAS", "KCHOL",
+    "AKBNK", "ISCTR", "YKBNK", "SAHOL", "EREGL", "FROTO",
+    "TOASO", "TCELL", "TTKOM", "SISE", "PGSUS", "MGROS",
+]
+
+DEFAULT_WEIGHTS: dict[str, float] = {
+    "weight_trend": 0.30,
+    "weight_momentum": 0.25,
+    "weight_volume": 0.20,
+    "weight_structure": 0.15,
+    "weight_relative_strength": 0.10,
+}
+
+WEIGHT_KEYS = tuple(DEFAULT_WEIGHTS.keys())
 
 
 def _bump_patch_version(ver: str) -> str:
@@ -42,8 +61,37 @@ def _bump_patch_version(ver: str) -> str:
     return f"{parts[0]}.{parts[1]}.{int(parts[2]) + 1}"
 
 
+def _parse_ver_tuple(ver: str) -> tuple[int, int, int]:
+    parts = [int(p) for p in str(ver or "0.0.0").strip().lstrip("v").split(".") if p.isdigit()]
+    while len(parts) < 3:
+        parts.append(0)
+    return (parts[0], parts[1], parts[2])
+
+
 def _clamp(val: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, val))
+
+
+def _normalize_weights(raw: dict[str, Any] | None) -> dict[str, float]:
+    """Clamp 5-pillar weights inside safe guardrails and normalize sum to 1.0."""
+    src = raw if isinstance(raw, dict) else {}
+    clamped: dict[str, float] = {}
+    for k, default_v in DEFAULT_WEIGHTS.items():
+        try:
+            v = float(src.get(k, default_v))
+        except Exception:
+            v = default_v
+        clamped[k] = _clamp(v, 0.05, 0.50)
+    total = sum(clamped.values()) or 1.0
+    norm = {k: round(v / total, 3) for k, v in clamped.items()}
+    diff = round(1.0 - sum(norm.values()), 3)
+    norm["weight_trend"] = round(_clamp(norm["weight_trend"] + diff, 0.05, 0.55), 3)
+    return norm
+
+
+def _mutate_weights(base: dict[str, float], deltas: dict[str, float]) -> dict[str, float]:
+    merged = {k: float(base.get(k, DEFAULT_WEIGHTS[k])) + float(deltas.get(k, 0.0)) for k in WEIGHT_KEYS}
+    return _normalize_weights(merged)
 
 
 def _compute_fitness(avg_ret: float, avg_sharpe: float, avg_dd: float) -> float:
@@ -53,6 +101,18 @@ def _compute_fitness(avg_ret: float, avg_sharpe: float, avg_dd: float) -> float:
 
 class EvolutionEngine:
     """Manages Strategy Genome tournaments (Level 1) and Autonomous Code Backlog / GitHub Bridge (Level 2)."""
+
+    @staticmethod
+    def _resolve_genome_json_path(
+        db_path_arg: Path | None,
+        resolved_db_path: Path,
+        genome_json_path: Path | None,
+    ) -> Path:
+        if genome_json_path is not None:
+            return Path(genome_json_path)
+        if db_path_arg is None and resolved_db_path.resolve().parent == PROJECT_ROOT.resolve():
+            return PROJECT_ROOT / "data" / "strategy_genome.json"
+        return resolved_db_path.parent / "strategy_genome.json"
 
     def __init__(
         self,
@@ -64,7 +124,7 @@ class EvolutionEngine:
         self.db_path = Path(db_path) if db_path else self.config.db_path
         use_pg = db_path is None
         self.db = UnifiedDB(self.db_path, use_env_postgres=use_pg)
-        self.genome_json_path = Path(genome_json_path) if genome_json_path else (self.db_path.parent / "strategy_genome.json")
+        self.genome_json_path = self._resolve_genome_json_path(db_path, self.db_path, genome_json_path)
         self._init_db()
 
     def _init_db(self) -> None:
@@ -77,7 +137,9 @@ class EvolutionEngine:
                     atr_stop_multiplier REAL NOT NULL,
                     buy_threshold REAL NOT NULL,
                     trailing_stop_pct REAL NOT NULL,
+                    weights_json TEXT DEFAULT '',
                     fitness_score REAL NOT NULL DEFAULT 0,
+                    oos_fitness REAL NOT NULL DEFAULT 0,
                     return_pct REAL NOT NULL DEFAULT 0,
                     sharpe_ratio REAL NOT NULL DEFAULT 0,
                     max_drawdown_pct REAL NOT NULL DEFAULT 0,
@@ -101,6 +163,16 @@ class EvolutionEngine:
                 """,
             ]
         )
+        # Forward-compatible column migrations for existing SQLite / PostgreSQL instances
+        for alter_sql in (
+            "ALTER TABLE strategy_genomes ADD COLUMN weights_json TEXT DEFAULT ''",
+            "ALTER TABLE strategy_genomes ADD COLUMN oos_fitness REAL NOT NULL DEFAULT 0",
+        ):
+            try:
+                self.db.execute(alter_sql)
+            except Exception:
+                pass
+
         # Ensure initial baseline champion exists
         existing = self.db.fetchone("SELECT id FROM strategy_genomes WHERE status = 'CHAMPION' ORDER BY id DESC LIMIT 1")
         if existing is None:
@@ -108,14 +180,33 @@ class EvolutionEngine:
             self.db.execute(
                 """
                 INSERT INTO strategy_genomes
-                (genome_version, atr_stop_multiplier, buy_threshold, trailing_stop_pct,
-                 fitness_score, return_pct, sharpe_ratio, max_drawdown_pct, status, notes, created_at)
-                VALUES ('6.3.0', 2.0, 42.0, 4.0, 0.0, 0.0, 0.0, 0.0, 'CHAMPION', 'Başlangıç v6.3 şampiyon genomu', ?)
+                (genome_version, atr_stop_multiplier, buy_threshold, trailing_stop_pct, weights_json,
+                 fitness_score, oos_fitness, return_pct, sharpe_ratio, max_drawdown_pct, status, notes, created_at)
+                VALUES ('6.3.0', 2.0, 42.0, 4.0, ?, 0.0, 0.0, 0.0, 0.0, 0.0, 'CHAMPION', 'Başlangıç 5-sütun şampiyon genomu', ?)
                 """,
-                (now,),
+                (json.dumps(DEFAULT_WEIGHTS), now),
             )
 
-    # ---------------- Level 1: Strategy Genome Evolution ----------------
+    # ---------------- Level 1: Walk-Forward Strategy Genome Evolution ----------------
+
+    def _hydrate_genome_row(self, row: dict[str, Any]) -> dict[str, Any]:
+        raw_w = row.get("weights_json") or ""
+        parsed_w: dict[str, Any] = {}
+        if isinstance(raw_w, str) and raw_w.strip():
+            try:
+                parsed_w = json.loads(raw_w)
+            except Exception:
+                parsed_w = {}
+        elif isinstance(raw_w, dict):
+            parsed_w = raw_w
+        weights = _normalize_weights(parsed_w)
+        dt_str = datetime.fromtimestamp(float(row["created_at"]), tz=ZoneInfo("Europe/Istanbul")).strftime("%Y-%m-%d %H:%M")
+        return {
+            **row,
+            "weights": weights,
+            "oos_fitness": float(row.get("oos_fitness") or 0.0),
+            "created_at_str": dt_str,
+        }
 
     def get_active_champion(self) -> dict[str, Any]:
         row = self.db.fetchone("SELECT * FROM strategy_genomes WHERE status = 'CHAMPION' ORDER BY id DESC LIMIT 1")
@@ -125,23 +216,126 @@ class EvolutionEngine:
                 "atr_stop_multiplier": 2.0,
                 "buy_threshold": 42.0,
                 "trailing_stop_pct": 4.0,
+                "weights": dict(DEFAULT_WEIGHTS),
+                "weights_json": json.dumps(DEFAULT_WEIGHTS),
                 "fitness_score": 0.0,
+                "oos_fitness": 0.0,
                 "return_pct": 0.0,
                 "sharpe_ratio": 0.0,
                 "max_drawdown_pct": 0.0,
                 "status": "CHAMPION",
                 "notes": "Varsayılan genom",
             }
-        dt_str = datetime.fromtimestamp(float(row["created_at"]), tz=ZoneInfo("Europe/Istanbul")).strftime("%Y-%m-%d %H:%M")
-        return {**row, "created_at_str": dt_str}
+        return self._hydrate_genome_row(row)
 
     def list_genome_history(self, limit: int = 12) -> list[dict[str, Any]]:
         rows = self.db.fetchall("SELECT * FROM strategy_genomes ORDER BY id DESC LIMIT ?", (int(limit),))
-        out = []
-        for r in rows:
-            dt_str = datetime.fromtimestamp(float(r["created_at"]), tz=ZoneInfo("Europe/Istanbul")).strftime("%Y-%m-%d %H:%M")
-            out.append({**r, "created_at_str": dt_str})
-        return out
+        return [self._hydrate_genome_row(r) for r in rows]
+
+    def sync_from_genome_json(self, settings_store: SettingsStore | None = None) -> bool:
+        """Auto-load committed data/strategy_genome.json on startup when newer/better than active DB champion."""
+        if not self.genome_json_path.exists():
+            return False
+        try:
+            payload = json.loads(self.genome_json_path.read_text(encoding="utf-8"))
+        except Exception:
+            return False
+        if not isinstance(payload, dict) or not payload.get("genome_version"):
+            return False
+
+        json_ver = str(payload.get("genome_version")).strip().lstrip("v")
+        cur = self.get_active_champion()
+        cur_ver = str(cur.get("genome_version") or "6.3.0").strip().lstrip("v")
+
+        json_fit = float(payload.get("fitness_score") or 0.0)
+        cur_fit = float(cur.get("fitness_score") or 0.0)
+        is_newer = _parse_ver_tuple(json_ver) > _parse_ver_tuple(cur_ver)
+        is_fresh_seed = (cur_ver == json_ver and cur_fit == 0.0 and json_fit != 0.0)
+        if not (is_newer or is_fresh_seed):
+            return False
+
+        atr_mult = _clamp(float(payload.get("atr_stop_multiplier", 2.0)), 1.4, 3.0)
+        buy_thr = _clamp(float(payload.get("buy_threshold", 42.0)), 30.0, 58.0)
+        trail_pct = _clamp(float(payload.get("trailing_stop_pct", 4.0)), 2.5, 6.5)
+
+        raw_w = payload.get("weights")
+        if not isinstance(raw_w, dict):
+            try:
+                raw_w = json.loads(str(payload.get("weights_json") or "{}"))
+            except Exception:
+                raw_w = {}
+        weights = _normalize_weights(raw_w)
+
+        self.db.execute("UPDATE strategy_genomes SET status = 'ARCHIVED' WHERE status = 'CHAMPION'")
+        self.db.execute(
+            """
+            INSERT INTO strategy_genomes
+            (genome_version, atr_stop_multiplier, buy_threshold, trailing_stop_pct, weights_json,
+             fitness_score, oos_fitness, return_pct, sharpe_ratio, max_drawdown_pct, status, notes, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CHAMPION', ?, ?)
+            """,
+            (
+                json_ver,
+                atr_mult,
+                buy_thr,
+                trail_pct,
+                json.dumps(weights),
+                json_fit,
+                float(payload.get("oos_fitness") or json_fit),
+                float(payload.get("return_pct") or 0.0),
+                float(payload.get("sharpe_ratio") or 0.0),
+                float(payload.get("max_drawdown_pct") or 0.0),
+                str(payload.get("notes") or f"Startup sync: data/strategy_genome.json (v{json_ver})"),
+                float(payload.get("created_at") or time.time()),
+            ),
+        )
+        if settings_store is not None:
+            settings_store.save({"atr_stop_multiplier": atr_mult, **weights})
+        return True
+
+    def _prepare_walk_forward_windows(
+        self,
+        df_map: dict[str, Any],
+        bench_df: Any,
+    ) -> tuple[dict[str, dict[str, Any]], Any, Any]:
+        """Precompute IS (65%) and OOS (35%) indicator slices once per tournament for fast, zero-lookahead scoring."""
+        bench_bull: Any = None
+        if bench_df is not None and len(bench_df) >= 60:
+            try:
+                b_ind = compute_indicators(bench_df)
+                bench_bull = (b_ind["Close"] >= b_ind["EMA50"]) | (b_ind["EMA50"] >= b_ind["EMA200"])
+            except Exception:
+                bench_bull = None
+
+        windows: dict[str, dict[str, Any]] = {}
+        for sym, df in df_map.items():
+            if df is None or len(df) < 80:
+                continue
+            try:
+                if len(df) >= 160:
+                    split = int(len(df) * 0.65)
+                    oos_len = len(df) - split
+                    oos_warmup = min(65, max(25, oos_len // 4))
+                    is_df = df.iloc[:split]
+                    oos_df = df.iloc[max(0, split - oos_warmup):]
+                    is_bench = bench_df.loc[bench_df.index <= is_df.index[-1]] if (bench_df is not None and len(bench_df) >= 60) else None
+                    oos_bench = bench_df.loc[bench_df.index >= oos_df.index[0]] if (bench_df is not None and len(bench_df) >= 60) else None
+                    windows[sym] = {
+                        "walk_forward": True,
+                        "is_df": is_df,
+                        "oos_df": oos_df,
+                        "is_ind": compute_indicators(is_df, benchmark_df=is_bench),
+                        "oos_ind": compute_indicators(oos_df, benchmark_df=oos_bench),
+                    }
+                else:
+                    windows[sym] = {
+                        "walk_forward": False,
+                        "full_df": df,
+                        "full_ind": compute_indicators(df, benchmark_df=bench_df),
+                    }
+            except Exception:
+                continue
+        return windows, bench_df, bench_bull
 
     def _evaluate_candidate(
         self,
@@ -149,52 +343,125 @@ class EvolutionEngine:
         bench_df: Any,
         atr_mult: float,
         buy_thresh: float,
+        weights: dict[str, float] | None = None,
+        prepared_windows: dict[str, dict[str, Any]] | None = None,
+        bench_bull: Any = None,
     ) -> dict[str, float]:
-        rets: list[float] = []
-        sharpes: list[float] = []
-        dds: list[float] = []
+        is_rets: list[float] = []
+        is_sharpes: list[float] = []
+        is_dds: list[float] = []
+        oos_rets: list[float] = []
+        oos_sharpes: list[float] = []
+        oos_dds: list[float] = []
         trades_tot = 0
 
-        # Clone config with challenger ATR multiplier
-        from copy import deepcopy
-
+        w = _normalize_weights(weights)
         test_cfg = deepcopy(self.config)
         test_cfg.risk.atr_stop_multiplier = float(atr_mult)
+        test_cfg.weights = StrategyWeights(
+            trend=w["weight_trend"],
+            momentum=w["weight_momentum"],
+            volume=w["weight_volume"],
+            structure=w["weight_structure"],
+            relative_strength=w["weight_relative_strength"],
+        )
 
-        for sym, df in df_map.items():
-            if df is None or len(df) < 80:
-                continue
+        if prepared_windows is None:
+            prepared_windows, _, bench_bull = self._prepare_walk_forward_windows(df_map, bench_df)
+
+        for sym, pack in prepared_windows.items():
             try:
-                bt = run_backtest(
-                    symbol=sym,
-                    df=df,
-                    benchmark_df=bench_df,
-                    timeframe="1d",
-                    initial_capital=250_000.0,
-                    buy_threshold=float(buy_thresh),
-                    sell_threshold=-25.0,
-                    use_regime_filter=True,
-                    config=test_cfg,
-                )
-                rets.append(float(bt.total_return_pct))
-                sharpes.append(float(bt.sharpe_ratio))
-                dds.append(float(bt.max_drawdown_pct))
-                trades_tot += int(bt.total_trades)
+                if pack.get("walk_forward"):
+                    bt_is = run_backtest(
+                        symbol=sym,
+                        df=pack["is_df"],
+                        benchmark_df=bench_df,
+                        timeframe="1d",
+                        initial_capital=250_000.0,
+                        buy_threshold=float(buy_thresh),
+                        sell_threshold=-25.0,
+                        use_regime_filter=True,
+                        config=test_cfg,
+                        precomputed_ind=pack["is_ind"],
+                        precomputed_bench_bull=bench_bull,
+                    )
+                    bt_oos = run_backtest(
+                        symbol=sym,
+                        df=pack["oos_df"],
+                        benchmark_df=bench_df,
+                        timeframe="1d",
+                        initial_capital=250_000.0,
+                        buy_threshold=float(buy_thresh),
+                        sell_threshold=-25.0,
+                        use_regime_filter=True,
+                        config=test_cfg,
+                        precomputed_ind=pack["oos_ind"],
+                        precomputed_bench_bull=bench_bull,
+                    )
+                    is_rets.append(float(bt_is.total_return_pct))
+                    is_sharpes.append(float(bt_is.sharpe_ratio))
+                    is_dds.append(float(bt_is.max_drawdown_pct))
+                    oos_rets.append(float(bt_oos.total_return_pct))
+                    oos_sharpes.append(float(bt_oos.sharpe_ratio))
+                    oos_dds.append(float(bt_oos.max_drawdown_pct))
+                    trades_tot += int(bt_is.total_trades) + int(bt_oos.total_trades)
+                else:
+                    bt = run_backtest(
+                        symbol=sym,
+                        df=pack["full_df"],
+                        benchmark_df=bench_df,
+                        timeframe="1d",
+                        initial_capital=250_000.0,
+                        buy_threshold=float(buy_thresh),
+                        sell_threshold=-25.0,
+                        use_regime_filter=True,
+                        config=test_cfg,
+                        precomputed_ind=pack["full_ind"],
+                        precomputed_bench_bull=bench_bull,
+                    )
+                    is_rets.append(float(bt.total_return_pct))
+                    is_sharpes.append(float(bt.sharpe_ratio))
+                    is_dds.append(float(bt.max_drawdown_pct))
+                    oos_rets.append(float(bt.total_return_pct))
+                    oos_sharpes.append(float(bt.sharpe_ratio))
+                    oos_dds.append(float(bt.max_drawdown_pct))
+                    trades_tot += int(bt.total_trades)
             except Exception:
                 continue
 
-        if not rets:
-            return {"avg_return_pct": 0.0, "avg_sharpe": 0.0, "avg_max_dd_pct": 0.0, "fitness": -999.0, "trades": 0}
+        if not oos_rets:
+            return {
+                "avg_return_pct": 0.0,
+                "avg_sharpe": 0.0,
+                "avg_max_dd_pct": 0.0,
+                "is_fitness": -999.0,
+                "oos_fitness": -999.0,
+                "fitness": -999.0,
+                "trades": 0,
+            }
 
-        avg_ret = round(sum(rets) / len(rets), 2)
-        avg_sh = round(sum(sharpes) / len(sharpes), 2)
-        avg_dd = round(sum(dds) / len(dds), 2)
-        fit = _compute_fitness(avg_ret, avg_sh, avg_dd)
+        is_ret = round(sum(is_rets) / len(is_rets), 2)
+        is_sh = round(sum(is_sharpes) / len(is_sharpes), 2)
+        is_dd = round(sum(is_dds) / len(is_dds), 2)
+        oos_ret = round(sum(oos_rets) / len(oos_rets), 2)
+        oos_sh = round(sum(oos_sharpes) / len(oos_sharpes), 2)
+        oos_dd = round(sum(oos_dds) / len(oos_dds), 2)
+
+        is_fit = _compute_fitness(is_ret, is_sh, is_dd)
+        oos_fit = _compute_fitness(oos_ret, oos_sh, oos_dd)
+        # Walk-Forward primary metric: 70% Out-of-Sample + 30% In-Sample to prevent overfitting
+        composite_fit = round(0.70 * oos_fit + 0.30 * is_fit, 2)
+        avg_ret = round(0.70 * oos_ret + 0.30 * is_ret, 2)
+        avg_sh = round(0.70 * oos_sh + 0.30 * is_sh, 2)
+        avg_dd = round(min(oos_dd, is_dd * 0.30 + oos_dd * 0.70), 2)
+
         return {
             "avg_return_pct": avg_ret,
             "avg_sharpe": avg_sh,
             "avg_max_dd_pct": avg_dd,
-            "fitness": fit,
+            "is_fitness": is_fit,
+            "oos_fitness": oos_fit,
+            "fitness": composite_fit,
             "trades": trades_tot,
         }
 
@@ -203,45 +470,88 @@ class EvolutionEngine:
         provider: MarketDataProvider,
         settings_store: SettingsStore | None = None,
         symbols: list[str] | None = None,
-        period: str = "1y",
+        period: str = "2y",
         apply_winner: bool = True,
         min_improvement: float = 1.5,
     ) -> dict[str, Any]:
-        """Run Level-1 Champion vs. Challenger walk-forward/backtest tournament across liquid BIST leaders."""
+        """Run Level-1 Champion vs. Challenger Walk-Forward 5-pillar tournament across liquid BIST leaders."""
         champ = self.get_active_champion()
         syms = symbols or DEFAULT_BENCHMARK_SYMBOLS
         bench_df = provider.get_benchmark(timeframe="1d", period=period).df
         raw_map = provider.get_many_ohlcv(syms, timeframe="1d", period=period)
         df_map = {k: v.df for k, v in raw_map.items() if v is not None and not v.df.empty}
 
+        prepared_windows, _, bench_bull = self._prepare_walk_forward_windows(df_map, bench_df)
+
         c_atr = float(champ["atr_stop_multiplier"])
         c_buy = float(champ["buy_threshold"])
         c_trail = float(champ["trailing_stop_pct"])
+        c_weights = _normalize_weights(champ.get("weights"))
 
-        # Deterministic, bounded Challenger mutations around current Champion
-        candidates = [
-            ("CHAMPION", c_atr, c_buy, c_trail),
-            ("TIGHT_STOP", _clamp(round(c_atr - 0.3, 2), 1.4, 3.0), c_buy, _clamp(round(c_trail - 0.5, 1), 2.5, 6.5)),
-            ("WIDE_TREND", _clamp(round(c_atr + 0.3, 2), 1.4, 3.0), _clamp(c_buy - 4.0, 30.0, 58.0), _clamp(round(c_trail + 0.5, 1), 2.5, 6.5)),
-            ("SELECTIVE_ALPHA", c_atr, _clamp(c_buy + 5.0, 30.0, 58.0), c_trail),
-            ("FAST_CAPTURE", _clamp(round(c_atr - 0.2, 2), 1.4, 3.0), _clamp(c_buy - 3.0, 30.0, 58.0), _clamp(round(c_trail - 0.5, 1), 2.5, 6.5)),
+        # Deterministic, bounded Challenger mutations exploring risk + threshold + 5-pillar weights
+        candidates: list[tuple[str, float, float, float, dict[str, float]]] = [
+            ("CHAMPION", c_atr, c_buy, c_trail, c_weights),
+            (
+                "TIGHT_STOP",
+                _clamp(round(c_atr - 0.3, 2), 1.4, 3.0),
+                c_buy,
+                _clamp(round(c_trail - 0.5, 1), 2.5, 6.5),
+                _mutate_weights(c_weights, {"weight_structure": 0.04, "weight_trend": -0.02, "weight_momentum": -0.02}),
+            ),
+            (
+                "WIDE_TREND",
+                _clamp(round(c_atr + 0.3, 2), 1.4, 3.0),
+                _clamp(c_buy - 4.0, 30.0, 58.0),
+                _clamp(round(c_trail + 0.5, 1), 2.5, 6.5),
+                _mutate_weights(c_weights, {"weight_trend": 0.06, "weight_relative_strength": 0.03, "weight_momentum": -0.05, "weight_structure": -0.04}),
+            ),
+            (
+                "SELECTIVE_ALPHA",
+                c_atr,
+                _clamp(c_buy + 5.0, 30.0, 58.0),
+                c_trail,
+                _mutate_weights(c_weights, {"weight_trend": 0.04, "weight_volume": 0.04, "weight_momentum": -0.04, "weight_structure": -0.04}),
+            ),
+            (
+                "MOMENTUM_FLOW",
+                _clamp(round(c_atr - 0.2, 2), 1.4, 3.0),
+                _clamp(c_buy - 3.0, 30.0, 58.0),
+                _clamp(round(c_trail - 0.5, 1), 2.5, 6.5),
+                _mutate_weights(c_weights, {"weight_momentum": 0.06, "weight_volume": 0.04, "weight_trend": -0.05, "weight_structure": -0.05}),
+            ),
+            (
+                "DEFENSIVE_STRUCT",
+                _clamp(round(c_atr + 0.2, 2), 1.4, 3.0),
+                _clamp(c_buy + 3.0, 30.0, 58.0),
+                _clamp(round(c_trail + 0.4, 1), 2.5, 6.5),
+                _mutate_weights(c_weights, {"weight_structure": 0.06, "weight_relative_strength": 0.04, "weight_momentum": -0.06, "weight_volume": -0.04}),
+            ),
         ]
 
-        # Deduplicate parameter tuples
-        seen_params: set[tuple[float, float, float]] = set()
+        # Deduplicate parameter + weight tuples
+        seen_params: set[tuple[Any, ...]] = set()
         results: list[dict[str, Any]] = []
-        for label, atr_m, buy_t, tr_p in candidates:
-            key = (atr_m, buy_t, tr_p)
+        for label, atr_m, buy_t, tr_p, w_dict in candidates:
+            key = (atr_m, buy_t, tr_p, tuple(w_dict[k] for k in WEIGHT_KEYS))
             if key in seen_params and label != "CHAMPION":
                 continue
             seen_params.add(key)
-            metrics = self._evaluate_candidate(df_map, bench_df, atr_m, buy_t)
+            metrics = self._evaluate_candidate(
+                df_map,
+                bench_df,
+                atr_m,
+                buy_t,
+                weights=w_dict,
+                prepared_windows=prepared_windows,
+                bench_bull=bench_bull,
+            )
             results.append(
                 {
                     "label": label,
                     "atr_stop_multiplier": atr_m,
                     "buy_threshold": buy_t,
                     "trailing_stop_pct": tr_p,
+                    "weights": w_dict,
                     **metrics,
                 }
             )
@@ -250,12 +560,13 @@ class EvolutionEngine:
         challengers = [r for r in results if r["label"] != "CHAMPION"]
         best_chal = max(challengers, key=lambda r: r["fitness"]) if challengers else champ_res
 
-        # Strict Promotion Gate: higher fitness by min_improvement, better return, no reckless drawdown spike
+        # Strict Walk-Forward Promotion Gate: higher composite fitness, non-degrading OOS fitness, better return, bounded DD
         promoted = bool(
             challengers
             and best_chal["fitness"] >= champ_res["fitness"] + float(min_improvement)
+            and best_chal["oos_fitness"] >= champ_res["oos_fitness"]
             and best_chal["avg_return_pct"] > champ_res["avg_return_pct"]
-            and best_chal["avg_max_dd_pct"] >= champ_res["avg_max_dd_pct"] - 3.0
+            and best_chal["avg_max_dd_pct"] >= champ_res["avg_max_dd_pct"] - 2.5
         )
 
         now = time.time()
@@ -264,23 +575,27 @@ class EvolutionEngine:
         if promoted and apply_winner:
             new_version = _bump_patch_version(champ["genome_version"])
             self.db.execute("UPDATE strategy_genomes SET status = 'ARCHIVED' WHERE status = 'CHAMPION'")
+            win_w = _normalize_weights(best_chal.get("weights"))
             note = (
-                f"🧬 {best_chal['label']} kazandı: Fitness {champ_res['fitness']:.1f} → {best_chal['fitness']:.1f} "
-                f"(Getiri {champ_res['avg_return_pct']:+.1f}% → {best_chal['avg_return_pct']:+.1f}%, Sharpe {best_chal['avg_sharpe']:.2f})"
+                f"🧬 {best_chal['label']} Walk-Forward kazandı: Fitness {champ_res['fitness']:.1f} → {best_chal['fitness']:.1f} "
+                f"(OOS {champ_res['oos_fitness']:.1f} → {best_chal['oos_fitness']:.1f}, "
+                f"Getiri {champ_res['avg_return_pct']:+.1f}% → {best_chal['avg_return_pct']:+.1f}%, Sharpe {best_chal['avg_sharpe']:.2f})"
             )
             self.db.execute(
                 """
                 INSERT INTO strategy_genomes
-                (genome_version, atr_stop_multiplier, buy_threshold, trailing_stop_pct,
-                 fitness_score, return_pct, sharpe_ratio, max_drawdown_pct, status, notes, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'CHAMPION', ?, ?)
+                (genome_version, atr_stop_multiplier, buy_threshold, trailing_stop_pct, weights_json,
+                 fitness_score, oos_fitness, return_pct, sharpe_ratio, max_drawdown_pct, status, notes, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CHAMPION', ?, ?)
                 """,
                 (
                     new_version,
                     best_chal["atr_stop_multiplier"],
                     best_chal["buy_threshold"],
                     best_chal["trailing_stop_pct"],
+                    json.dumps(win_w),
                     best_chal["fitness"],
+                    best_chal["oos_fitness"],
                     best_chal["avg_return_pct"],
                     best_chal["avg_sharpe"],
                     best_chal["avg_max_dd_pct"],
@@ -289,18 +604,19 @@ class EvolutionEngine:
                 ),
             )
             if settings_store is not None:
-                settings_store.save({"atr_stop_multiplier": best_chal["atr_stop_multiplier"]})
+                settings_store.save({"atr_stop_multiplier": best_chal["atr_stop_multiplier"], **win_w})
             self._export_genome_json(self.get_active_champion())
         else:
-            # Refresh Champion metrics in place and log best challenger as evaluated
+            # Refresh Champion metrics in place
             self.db.execute(
                 """
                 UPDATE strategy_genomes
-                SET fitness_score = ?, return_pct = ?, sharpe_ratio = ?, max_drawdown_pct = ?
+                SET fitness_score = ?, oos_fitness = ?, return_pct = ?, sharpe_ratio = ?, max_drawdown_pct = ?
                 WHERE id = ?
                 """,
                 (
                     champ_res["fitness"],
+                    champ_res["oos_fitness"],
                     champ_res["avg_return_pct"],
                     champ_res["avg_sharpe"],
                     champ_res["avg_max_dd_pct"],
@@ -309,17 +625,19 @@ class EvolutionEngine:
             )
 
         summary_tr = (
-            f"🚀 Yeni Strateji Nesli Terfi Etti: v{new_version} ({best_chal['label']})! "
-            f"Fitness {champ_res['fitness']:.1f} → {best_chal['fitness']:.1f}, "
+            f"🚀 Yeni Walk-Forward Strateji Nesli Terfi Etti: v{new_version} ({best_chal['label']})! "
+            f"Fitness {champ_res['fitness']:.1f} → {best_chal['fitness']:.1f} "
+            f"(OOS {champ_res['oos_fitness']:.1f} → {best_chal['oos_fitness']:.1f}), "
             f"Ort. Getiri {champ_res['avg_return_pct']:+.1f}% → {best_chal['avg_return_pct']:+.1f}%."
             if promoted
-            else f"🛡️ Mevcut Şampiyon (v{new_version}) korundu — hiçbir aday +{min_improvement:.1f} fitness eşiğiyle geçemedi "
-            f"(Şampiyon Fitness {champ_res['fitness']:.1f}, En İyi Aday {best_chal['fitness']:.1f})."
+            else f"🛡️ Mevcut Şampiyon (v{new_version}) korundu — hiçbir aday Walk-Forward +{min_improvement:.1f} fitness & OOS kapısını geçemedi "
+            f"(Şampiyon Fitness {champ_res['fitness']:.1f} / OOS {champ_res['oos_fitness']:.1f}, En İyi Aday {best_chal['fitness']:.1f})."
         )
 
         return {
             "promoted": promoted,
             "genome_version": new_version,
+            "walk_forward": True,
             "symbols_tested": list(df_map.keys()),
             "champion_metrics": champ_res,
             "best_challenger": best_chal,
@@ -422,15 +740,15 @@ class EvolutionEngine:
         )
         if r.status_code in (200, 201, 204):
             mode_note = (
-                "4 kalite kapısını geçerse onay beklemeden otomatik yayınlayıp Telegram'dan raporlayacak."
+                "5 kalite kapısını (Backtest Regresyon Koruması dahil) ve bağımsız AI Reviewer denetimini geçerse onay beklemeden otomatik yayınlayıp Telegram'dan raporlayacak."
                 if auto_merge
-                else "Kod yazıp tüm testleri geçtikten sonra PR açıp Telegram'a Onay/Reddet butonu gönderecek."
+                else "Kod yazıp tüm kalite kapılarını geçtikten sonra PR açıp Telegram'a Onay/Reddet butonu gönderecek."
             )
             return {
                 "triggered": True,
                 "repo": repo,
                 "auto_merge": auto_merge,
-                "message_tr": f"👑 Tam Otonom AI Geliştirici başlatıldı! {mode_note}",
+                "message_tr": f"👑 v7.0 Tam Otonom 3 Aşamalı AI Mimar başlatıldı! {mode_note}",
             }
         return {
             "triggered": False,

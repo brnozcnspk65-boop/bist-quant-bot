@@ -341,14 +341,21 @@ def cmd_evolve_strategy(args: argparse.Namespace) -> None:
         apply_winner=not args.dry_run,
     )
     champ = res["active_champion"]
+    w = champ.get("weights") or {}
+    w_str = (
+        f"T:{w.get('weight_trend', 0.30):.2f} M:{w.get('weight_momentum', 0.25):.2f} "
+        f"H:{w.get('weight_volume', 0.20):.2f} Y:{w.get('weight_structure', 0.15):.2f} "
+        f"RS:{w.get('weight_relative_strength', 0.10):.2f}"
+    )
     lines = [
-        "🧬 <b>BIST QUANT — HAFTALIK STRATEJİ EVRİM RAPORU</b>",
+        "🧬 <b>BIST QUANT — WALK-FORWARD STRATEJİ EVRİM RAPORU</b>",
         "",
         res["summary_tr"],
         "",
-        f"• Aktif Genom: <b>v{champ['genome_version']}</b>",
+        f"• Aktif Genom: <b>v{champ['genome_version']}</b> ({len(res.get('symbols_tested') or [])} lider hisse · {args.period})",
         f"• ATR Stop: <b>{champ['atr_stop_multiplier']}x</b> | AL Eşiği: <b>{champ['buy_threshold']:.0f}</b> | İzleyen Stop: <b>%{champ['trailing_stop_pct']:.1f}</b>",
-        f"• Fitness: <b>{champ['fitness_score']:.1f}</b> | Ort. Getiri: <b>{champ['return_pct']:+.1f}%</b> | Sharpe: <b>{champ['sharpe_ratio']:.2f}</b>",
+        f"• 5-Sütun Ağırlıkları: <code>{w_str}</code>",
+        f"• Fitness: <b>{champ['fitness_score']:.1f}</b> (OOS: <b>{float(champ.get('oos_fitness') or 0.0):.1f}</b>) | Ort. Getiri: <b>{champ['return_pct']:+.1f}%</b> | Sharpe: <b>{champ['sharpe_ratio']:.2f}</b>",
     ]
     msg_html = "\n".join(lines)
     print(msg_html)
@@ -431,8 +438,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp_ns.add_argument("--demo", action="store_true")
     sp_ns.set_defaults(func=cmd_notify_scan)
 
-    sp_ev = sub.add_parser("evolve-strategy", help="Seviye 1: Şampiyon vs Aday otonom strateji evrim turnuvası")
-    sp_ev.add_argument("--period", default="1y")
+    sp_ev = sub.add_parser("evolve-strategy", help="Seviye 1: Walk-Forward 5-Sütun Şampiyon vs Aday strateji evrim turnuvası")
+    sp_ev.add_argument("--period", default="2y")
     sp_ev.add_argument("--notify", action="store_true")
     sp_ev.add_argument("--dry-run", action="store_true")
     sp_ev.add_argument("--demo", action="store_true")

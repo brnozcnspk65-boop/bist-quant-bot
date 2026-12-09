@@ -75,6 +75,10 @@ jobs:
           time.sleep(75)
           healthy = False
           live_ver = ""
+          screener_source = ""
+          screener_count = 0
+          fail_reason = ""
+
           for attempt in range(6):
               try:
                   with urllib.request.urlopen(f"{base}/api/health", timeout=15) as r:
@@ -88,16 +92,40 @@ jobs:
                   print(f"Health check attempt {attempt+1} failed: {exc}")
               time.sleep(20)
 
+          if not healthy:
+              fail_reason = f"/api/health beklenen sürümü (v{target_ver}) doğrulamadı (görülen: v{live_ver or '?'})."
+          else:
+              # Verify live screener is returning real BIST data (not demo_bulk_fallback)
+              screener_ok = False
+              for s_attempt in range(3):
+                  try:
+                      with urllib.request.urlopen(f"{base}/api/screener/all?q=KTLEV", timeout=35) as sr:
+                          if sr.status == 200:
+                              sj = json.loads(sr.read().decode())
+                              screener_source = str(sj.get("source") or "")
+                              screener_count = int(sj.get("total_count") or 0)
+                              if screener_count >= 500 and "demo" not in screener_source.lower():
+                                  screener_ok = True
+                                  break
+                              fail_reason = f"Canlı tarayıcı hatalı kaynakta: source={screener_source}, total={screener_count}"
+                  except Exception as exc:
+                      fail_reason = f"/api/screener/all kontrolü başarısız: {exc}"
+                      print(f"Screener check attempt {s_attempt+1} failed: {exc}")
+                  time.sleep(15)
+              if not screener_ok:
+                  healthy = False
+
           if healthy:
               sync_menu(live_ver or target_ver)
               send_tg(
                   f"✅ <b>Canlı Yayın Doğrulandı: BIST Quant v{live_ver or target_ver}</b>\n"
                   f"• Sunucu durumu: <code>HTTP 200 OK</code>\n"
+                  f"• Canlı Tarayıcı: <code>{screener_source}</code> ({screener_count} hisse)\n"
                   f"• Telegram menü butonu <code>v{live_ver or target_ver}</code> olarak otomatik güncellendi.\n"
                   f"• Commit: <code>{commit_msg[:90]}</code>"
               )
           else:
-              print("HEALTH CHECK FAILED!")
+              print(f"HEALTH CHECK FAILED: {fail_reason}")
               # Auto-revert ONLY autonomous auto-release commits to protect production!
               if "Auto-Release" in commit_msg or "🤖 v" in commit_msg:
                   subprocess.run(["git", "config", "user.name", "BIST Quant Rollback Guard"], check=True)
@@ -106,11 +134,12 @@ jobs:
                   subprocess.run(["git", "push", "origin", "main"], check=True)
                   send_tg(
                       f"🚨 <b>OTOMATİK ROLLBACK DEVREYE GİRDİ!</b>\n"
-                      f"Son otonom sürüm (<code>{commit_msg[:80]}</code>) canlı sağlık kontrolünü geçemedi ve önceki sağlam sürüme otomatik geri alındı."
+                      f"Son otonom sürüm (<code>{commit_msg[:80]}</code>) canlı sağlık/tarayıcı kontrolünü geçemedi ve önceki sağlam sürüme otomatik geri alındı.\n"
+                      f"Sebep: <code>{fail_reason[:200]}</code>"
                   )
               else:
                   send_tg(
                       f"⚠️ <b>Yayın Sağlık Uyarısı</b>\n"
-                      f"<code>{base}/api/health</code> beklenen sürümü (v{target_ver}) henüz doğrulayamadı (görülen: v{live_ver or '?'})."
+                      f"<code>{fail_reason[:240]}</code>"
                   )
           EOF

@@ -18,7 +18,7 @@ permissions:
 jobs:
   evolve-strategy:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Depoyu indir
         uses: actions/checkout@v4
@@ -32,12 +32,17 @@ jobs:
       - name: Bağımlılıkları yükle
         run: pip install -r requirements.txt
 
-      - name: Şampiyon vs Aday Strateji Turnuvasını Çalıştır
+      - name: Walk-Forward 5-Sütun Şampiyon vs Aday Strateji Turnuvasını Çalıştır
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          INPUT_APPLY_WINNER: ${{ github.event.inputs.apply_winner }}
         run: |
-          python run.py evolve-strategy --notify
+          if [ "${INPUT_APPLY_WINNER}" = "false" ]; then
+            python run.py evolve-strategy --period 2y --dry-run --notify
+          else
+            python run.py evolve-strategy --period 2y --notify
+          fi
 
       - name: Yeni Şampiyon Genomu Varsa Depoya Kaydet
         run: |
@@ -46,7 +51,7 @@ jobs:
             git config user.email "evolver@bist-quant.local"
             git add data/strategy_genome.json
             if ! git diff --cached --quiet; then
-              git commit -m "🧬 Günlük otonom strateji genomu güncellendi"
+              git commit -m "🧬 Walk-Forward 5-sütun strateji genomu güncellendi"
               git push
             fi
           fi

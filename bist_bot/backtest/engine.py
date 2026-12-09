@@ -78,17 +78,22 @@ def run_backtest(
     sell_threshold: float = -30.0,
     use_regime_filter: bool = True,
     config: BotConfig | None = None,
+    precomputed_ind: pd.DataFrame | None = None,
+    precomputed_bench_bull: pd.Series | None = None,
 ) -> BacktestResult:
     """Execute an event-driven bar-by-bar backtest on a single BIST stock."""
     cfg = config or DEFAULT_CONFIG
-    ind = compute_indicators(df, benchmark_df=benchmark_df)
+    ind = precomputed_ind if precomputed_ind is not None else compute_indicators(df, benchmark_df=benchmark_df)
 
     # Pre-compute benchmark EMA50/EMA200 for zero-lookahead daily regime gating
     bench_bull_series: pd.Series | None = None
-    if use_regime_filter and benchmark_df is not None and len(benchmark_df) >= 60:
-        b_ind = compute_indicators(benchmark_df)
-        b_ok = (b_ind["Close"] >= b_ind["EMA50"]) | (b_ind["EMA50"] >= b_ind["EMA200"])
-        bench_bull_series = b_ok.reindex(ind.index, method="ffill").fillna(True)
+    if use_regime_filter:
+        if precomputed_bench_bull is not None:
+            bench_bull_series = precomputed_bench_bull.reindex(ind.index, method="ffill").fillna(True)
+        elif benchmark_df is not None and len(benchmark_df) >= 60:
+            b_ind = compute_indicators(benchmark_df)
+            b_ok = (b_ind["Close"] >= b_ind["EMA50"]) | (b_ind["EMA50"] >= b_ind["EMA200"])
+            bench_bull_series = b_ok.reindex(ind.index, method="ffill").fillna(True)
 
     warmup = min(65, max(25, len(ind) // 5))
     if len(ind) <= warmup + 5:

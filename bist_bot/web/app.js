@@ -5,7 +5,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v65";
+  const CACHE_KEY = "bistq_mkt_v70";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
   const FAV_META_KEY = "bistq_favmeta_v61";
   const CACHE_TTL_OPEN_MS = 18 * 1000;
@@ -4022,7 +4022,7 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v6.5";
+    if (hdrVer) hdrVer.textContent = "v7.0";
     const savedTheme = localStorage.getItem("bistq_theme") || tg?.colorScheme || "dark";
     applyTheme(savedTheme);
     applyCurrency(state.ccy);

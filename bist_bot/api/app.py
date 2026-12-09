@@ -242,6 +242,10 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     alerts_store = AlertsStore(config=cfg)
     signal_tracker = SignalTracker(config=cfg)
     evolution_engine = EvolutionEngine(config=cfg)
+    try:
+        evolution_engine.sync_from_genome_json(settings_store)
+    except Exception:
+        pass
     fund_provider = FundamentalProvider(config=cfg)
     kap_monitor = KAPNewsMonitor(config=cfg)
     bist_screener = AllBistScreener(config=cfg)
@@ -460,7 +464,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "6.5",
+            "ui_version": "7.0",
             "genome_version": champ.get("genome_version", "6.3.0"),
             "universe_size": len(BIST_STOCKS),
             "market_open": _is_bist_session_open(),
@@ -479,12 +483,13 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     def api_evolution_run_strategy(
         demo: bool = Query(False),
         apply_winner: bool = Query(True),
+        period: str = Query("2y"),
     ) -> dict[str, Any]:
         prov = _get_provider(demo)
         return evolution_engine.run_strategy_tournament(
             provider=prov,
             settings_store=settings_store,
-            period="1y",
+            period=period,
             apply_winner=apply_winner,
         )
 

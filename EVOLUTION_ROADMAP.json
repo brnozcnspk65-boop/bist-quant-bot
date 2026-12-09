@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "architecture_version": "7.0",
+  "strategic_epics": [
+    {
+      "id": "EPIC-1",
+      "title": "Akıllı Para Akışı & Hacim Profili (Smart Money / Accumulation) Dedektörü",
+      "description": "649 BIST hissesinde kurumsal birikim (OBV + MFI + göreceli hacim + dar aralık kırılımı) tespiti ekleyip AI Alpha ve analiz raporlarına entegre et.",
+      "target_files": [
+        "bist_bot/indicators/technical.py",
+        "bist_bot/alpha_engine.py",
+        "tests/test_bist_bot.py"
+      ],
+      "status": "PENDING",
+      "priority": 1
+    },
+    {
+      "id": "EPIC-2",
+      "title": "Çoklu Piyasa Rejimi & Volatilite Adaptif Risk Motoru",
+      "description": "XU100 gerçekleşen volatilite ve piyasa genişliği (breadth) birleşimiyle dinamik pozisyon boyutu ve dinamik stop çarpanı katmanı ekle.",
+      "target_files": [
+        "bist_bot/strategy/regime.py",
+        "bist_bot/risk/manager.py",
+        "tests/test_bist_bot.py"
+      ],
+      "status": "PENDING",
+      "priority": 2
+    },
+    {
+      "id": "EPIC-3",
+      "title": "Otomatik Portföy Dengeleme & Korelasyon Riski Uyarıcısı",
+      "description": "AI Portföy Doktoru'na sektör yoğunlaşması ve yüksek korelasyonlu pozisyonlar için somut lot azaltma/dengeleme planı ekle.",
+      "target_files": [
+        "bist_bot/paper/portfolio.py",
+        "bist_bot/risk/portfolio_risk.py",
+        "tests/test_bist_bot.py"
+      ],
+      "status": "PENDING",
+      "priority": 3
+    },
+    {
+      "id": "EPIC-4",
+      "title": "BIST Sektör İçi Göreceli Liderlik & Çift İşlem (Pair Alpha) Analizi",
+      "description": "Her hissenin kendi sektör medyanına göre F/K, PD/DD ve 1 aylık rölatif güç farkını hesaplayıp AI Analist ve tarayıcı kartlarına ekle.",
+      "target_files": [
+        "bist_bot/data/bist_screener.py",
+        "bist_bot/ai_analyst.py",
+        "tests/test_bist_bot.py"
+      ],
+      "status": "PENDING",
+      "priority": 4
+    },
+    {
+      "id": "EPIC-5",
+      "title": "Sinyal Karnesi Otomatik Performans Kalibrasyonu",
+      "description": "Sinyal günlüğündeki gerçek TP1/Stop sonuçlarına göre kurulum ve sektör güven katsayılarını Telegram bültenine ve Alpha sıralamasına yansıt.",
+      "target_files": [
+        "bist_bot/signal_tracker.py",
+        "bist_bot/alpha_engine.py",
+        "bist_bot/notifications/telegram_bot.py",
+        "tests/test_bist_bot.py"
+      ],
+      "status": "PENDING",
+      "priority": 5
+    }
+  ],
+  "history": [
+    {
+      "version": "6.5",
+      "date": "2026-12-09",
+      "tier": "MAJOR",
+      "goal": "Gerçek fiyat uyuşmazlığı & GÜÇLÜ AL sinyal şişmesi düzeltmesi (Yahoo Spark canlı yedek + sıkı kalite kapıları)",
+      "files": [
+        "bist_bot/data/bist_screener.py",
+        "bist_bot/strategy/scoring.py",
+        "bist_bot/api/app.py",
+        "bist_bot/web/app.js"
+      ],
+      "outcome": "MERGED"
+    },
+    {
+      "version": "7.0",
+      "date": "2026-12-09",
+      "tier": "MAJOR",
+      "goal": "3 aşamalı Mimar->Kodlayıcı->Denetçi AI ajanı, yeni dosya oluşturma, canlı anomali öz-denetimi, Walk-Forward 5-sütun genom evrimi ve backtest regresyon kapısı",
+      "files": [
+        "scripts/self_evolve_agent.py",
+        "bist_bot/evolution.py",
+        "bist_bot/settings_store.py",
+        "bist_bot/api/app.py",
+        "EVOLUTION_ROADMAP.json"
+      ],
+      "outcome": "MERGED"
+    }
+  ]
+}

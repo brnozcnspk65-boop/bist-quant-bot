@@ -12,7 +12,7 @@ on:
         default: ""
         type: string
       auto_merge:
-        description: "4 kalite kapısı geçerse onay beklemeden otomatik yayınla (Tam Otonom Patron Modu)"
+        description: "5 kalite kapısı ve AI Reviewer geçerse onay beklemeden otomatik yayınla (Tam Otonom Patron Modu)"
         required: false
         default: true
         type: boolean
@@ -24,7 +24,7 @@ permissions:
 jobs:
   self-evolve:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Depoyu indir
         uses: actions/checkout@v4
@@ -45,10 +45,12 @@ jobs:
       - name: Bağımlılıkları yükle
         run: pip install -r requirements.txt
 
-      - name: Otonom Patron AI Ajanını ve 4 Kalite Kapısını Çalıştır
+      - name: v7.0 3 Aşamalı Otonom Mimar AI Ajanını ve 5 Kalite Kapısını Çalıştır
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_ARCHITECT_MODEL: ${{ secrets.GEMINI_ARCHITECT_MODEL || 'gemini-2.5-pro' }}
           GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || 'gemini-2.5-flash' }}
+          GEMINI_REVIEWER_MODEL: ${{ secrets.GEMINI_REVIEWER_MODEL || 'gemini-2.5-flash' }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -59,7 +61,7 @@ jobs:
         run: |
           python3 - << 'PY'
           import os, subprocess, sys
-          cmd = [sys.executable, "scripts/self_evolve_agent.py", "--max-attempts", "2"]
+          cmd = [sys.executable, "scripts/self_evolve_agent.py", "--max-attempts", "3"]
           idea = os.getenv("INPUT_IDEA", "").strip()
           if idea:
               cmd.extend(["--idea", idea])

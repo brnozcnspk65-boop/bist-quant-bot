@@ -1,14 +1,14 @@
-"""SQLite-persisted runtime settings store for strategy weights, risk limits, and BIST guards."""
+"""Unified SQLite / PostgreSQL persisted runtime settings store for strategy weights, risk limits, and BIST guards."""
 
 from __future__ import annotations
 
 import json
-import sqlite3
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 from bist_bot.config import BotConfig, DEFAULT_CONFIG, RiskConfig, StrategyWeights
+from bist_bot.db import UnifiedDB
 
 
 @dataclass
@@ -82,33 +82,33 @@ class RuntimeSettings:
 
 
 class SettingsStore:
-    """Persists and loads RuntimeSettings in SQLite so Web UI & CLI share one source of truth."""
+    """Persists and loads RuntimeSettings in UnifiedDB (PostgreSQL or SQLite) as one source of truth."""
 
     def __init__(self, db_path: Path | None = None, config: BotConfig | None = None) -> None:
         self.config = config or DEFAULT_CONFIG
         self.db_path = Path(db_path) if db_path else self.config.db_path
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        use_pg = db_path is None
+        self.db = UnifiedDB(self.db_path, use_env_postgres=use_pg)
         self._init_db()
 
     def _init_db(self) -> None:
-        with sqlite3.connect(self.db_path) as conn:
-            conn.execute(
+        self.db.execute_script(
+            [
                 """
                 CREATE TABLE IF NOT EXISTS runtime_settings (
                     id INTEGER PRIMARY KEY CHECK (id = 1),
                     payload TEXT NOT NULL
                 )
                 """
-            )
-            conn.commit()
+            ]
+        )
 
     def load(self) -> RuntimeSettings:
-        with sqlite3.connect(self.db_path) as conn:
-            row = conn.execute("SELECT payload FROM runtime_settings WHERE id = 1").fetchone()
+        row = self.db.fetchone("SELECT payload FROM runtime_settings WHERE id = 1")
         if not row:
             return RuntimeSettings()
         try:
-            raw = json.loads(row[0])
+            raw = json.loads(row["payload"])
             valid_fields = set(RuntimeSettings.__dataclass_fields__.keys())
             filtered = {k: v for k, v in raw.items() if k in valid_fields}
             return RuntimeSettings(**filtered)
@@ -122,17 +122,15 @@ class SettingsStore:
             if k in valid_fields and v is not None:
                 current[k] = v
         settings = RuntimeSettings(**current)
-        with sqlite3.connect(self.db_path) as conn:
-            conn.execute(
-                "INSERT OR REPLACE INTO runtime_settings (id, payload) VALUES (1, ?)",
-                (json.dumps(settings.to_dict()),),
-            )
-            conn.commit()
+        payload = json.dumps(settings.to_dict())
+        exists = self.db.fetchone("SELECT id FROM runtime_settings WHERE id = 1")
+        if exists:
+            self.db.execute("UPDATE runtime_settings SET payload = ? WHERE id = 1", (payload,))
+        else:
+            self.db.execute("INSERT INTO runtime_settings (id, payload) VALUES (1, ?)", (payload,))
         return settings
 
     def reset(self) -> RuntimeSettings:
         default = RuntimeSettings()
-        with sqlite3.connect(self.db_path) as conn:
-            conn.execute("DELETE FROM runtime_settings WHERE id = 1")
-            conn.commit()
+        self.db.execute("DELETE FROM runtime_settings WHERE id = 1")
         return default

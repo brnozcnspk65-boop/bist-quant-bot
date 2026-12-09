@@ -500,7 +500,7 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     # Health reports v6.2 UI + DB + AI engine
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "6.5"
+    assert h["ui_version"] == "7.0"
     assert "db_backend" in h and "ai_engine" in h
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -743,7 +743,7 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
 
     # 1. Health exposes ui_version 6.3 and active genome_version
     h = client.get("/api/health").json()
-    assert h["ui_version"] == "6.5"
+    assert h["ui_version"] == "7.0"
     assert h["genome_version"].startswith("6.3.")
 
     # 2. Level 1 — Strategy Genome Tournament API (Champion vs Challengers)
@@ -945,6 +945,231 @@ def test_live_fallback_price_consistency_and_strong_buy_gates(tmp_path: Path, mo
     assert sig_tavan != "STRONG_BUY"
     sig_clean, _ = classify_signal(78.0, 50.0, 2.5, regime=bull_regime, rsi_val=62.0, change_pct=2.5)
     assert sig_clean == "STRONG_BUY"
+
+
+def test_v70_autonomous_architect_walkforward_and_self_audit(tmp_path: Path):
+    import json
+    import sys
+
+    from bist_bot.api.app import create_app
+    from bist_bot.config import BotConfig, PROJECT_ROOT
+    from bist_bot.data.demo_provider import DemoMarketDataProvider
+    from bist_bot.evolution import DEFAULT_BENCHMARK_SYMBOLS, DEFAULT_WEIGHTS, EvolutionEngine, _normalize_weights
+    from bist_bot.settings_store import SettingsStore
+
+    # 1. SettingsStore UnifiedDB persistence (load / save / reset)
+    s_store = SettingsStore(db_path=tmp_path / "settings_v70.db")
+    init_rt = s_store.load()
+    assert init_rt.weight_trend == pytest.approx(0.30)
+    saved_rt = s_store.save({"atr_stop_multiplier": 2.3, "weight_trend": 0.36, "weight_momentum": 0.22})
+    assert saved_rt.atr_stop_multiplier == pytest.approx(2.3)
+    assert saved_rt.weight_trend == pytest.approx(0.36)
+    reloaded_rt = SettingsStore(db_path=tmp_path / "settings_v70.db").load()
+    assert reloaded_rt.atr_stop_multiplier == pytest.approx(2.3)
+    assert reloaded_rt.weight_trend == pytest.approx(0.36)
+    reset_rt = s_store.reset()
+    assert reset_rt.atr_stop_multiplier == pytest.approx(2.0)
+
+    # 2. EvolutionEngine v7.0: 18 leaders, Walk-Forward IS/OOS, 5-pillar weights, default path & startup sync
+    assert len(DEFAULT_BENCHMARK_SYMBOLS) == 18
+    norm_w = _normalize_weights({"weight_trend": 0.9, "weight_momentum": 0.01})
+    assert sum(norm_w.values()) == pytest.approx(1.0, abs=0.01)
+
+    assert EvolutionEngine._resolve_genome_json_path(None, PROJECT_ROOT / "bist_bot.db", None) == PROJECT_ROOT / "data" / "strategy_genome.json"
+    assert EvolutionEngine._resolve_genome_json_path(tmp_path / "x.db", tmp_path / "x.db", None) == tmp_path / "strategy_genome.json"
+
+    genome_file = tmp_path / "strategy_genome.json"
+    evo = EvolutionEngine(db_path=tmp_path / "evo_v70.db", genome_json_path=genome_file)
+    tour = evo.run_strategy_tournament(
+        provider=DemoMarketDataProvider(),
+        settings_store=s_store,
+        symbols=["THYAO", "ASELS", "TUPRS", "GARAN"],
+        period="1y",
+        apply_winner=True,
+    )
+    assert tour["walk_forward"] is True
+    assert len(tour["candidates"]) == 6
+    for cand in tour["candidates"]:
+        assert "is_fitness" in cand and "oos_fitness" in cand and "weights" in cand
+        assert sum(cand["weights"].values()) == pytest.approx(1.0, abs=0.01)
+
+    # Startup auto-sync from committed strategy_genome.json
+    sync_cfg = BotConfig(db_path=tmp_path / "sync_v70.db", cache_db_path=tmp_path / "sync_cache.db")
+    committed_genome = {
+        "genome_version": "6.3.9",
+        "atr_stop_multiplier": 2.4,
+        "buy_threshold": 45.0,
+        "trailing_stop_pct": 4.5,
+        "weights": {
+            "weight_trend": 0.35,
+            "weight_momentum": 0.25,
+            "weight_volume": 0.15,
+            "weight_structure": 0.15,
+            "weight_relative_strength": 0.10,
+        },
+        "fitness_score": 48.2,
+        "oos_fitness": 44.5,
+        "return_pct": 22.4,
+        "sharpe_ratio": 1.45,
+        "max_drawdown_pct": -7.2,
+        "notes": "Test Walk-Forward Champion",
+    }
+    (tmp_path / "strategy_genome.json").write_text(json.dumps(committed_genome), encoding="utf-8")
+    app = create_app(config=sync_cfg)
+    client = TestClient(app)
+    health_j = client.get("/api/health").json()
+    assert health_j["ui_version"] == "7.0"
+    assert health_j["genome_version"] == "6.3.9"
+    synced_settings = SettingsStore(config=sync_cfg).load()
+    assert synced_settings.atr_stop_multiplier == pytest.approx(2.4)
+    assert synced_settings.weight_trend == pytest.approx(0.35)
+
+    # 3. Autonomous Chief Architect v7.0 agent guards, repo map, new-file creation & cleanup, live self-audit & Gate 5
+    repo_root = str(Path(__file__).resolve().parent.parent)
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
+    from scripts.self_evolve_agent import (
+        _apply_patch,
+        _build_repo_map,
+        _cleanup_workspace,
+        _extract_file_context,
+        _is_safe_path,
+        _is_safe_write_path,
+        _load_roadmap,
+        _pick_daily_goal,
+        _record_roadmap_release,
+        check_backtest_regression,
+        run_live_self_audit,
+    )
+
+    repo_map = _build_repo_map()
+    assert "bist_bot/api/app.py" in repo_map and "bist_bot/evolution.py" in repo_map
+    assert "routes(" in repo_map
+
+    # Expanded safe write guardrails: allow new files under bist_bot/ & tests/, block dangerous paths/extensions
+    assert _is_safe_write_path("bist_bot/strategy/new_v70_helper.py", allow_create=True) is True
+    assert _is_safe_write_path("tests/test_new_feature.py", allow_create=True) is True
+    assert _is_safe_path("EVOLUTION_ROADMAP.json", allow_create=False) is True
+    assert _is_safe_write_path("bist_bot/evil.sh", allow_create=True) is False
+    assert _is_safe_write_path(".github/workflows/evil.yml", allow_create=True) is False
+    assert _is_safe_write_path("scripts/evil.py", allow_create=True) is False
+    assert _is_safe_write_path("bist_bot/my_secret_token.py", allow_create=True) is False
+
+    # Targeted file context reader handles both full small files & large file windows
+    small_ctx = _extract_file_context("bist_bot/settings_store.py")
+    assert "FULL FILE" in small_ctx and "class SettingsStore" in small_ctx
+    large_ctx = _extract_file_context("bist_bot/api/app.py", search_terms=["api_evolution_run_strategy"], max_chars=22000)
+    assert "api_evolution_run_strategy" in large_ctx
+
+    # New file creation & clean rollback via _apply_patch + _cleanup_workspace
+    created: list[str] = []
+    temp_new_rel = "bist_bot/_tmp_v70_test_probe.py"
+    touched = _apply_patch(
+        {"new_files": [{"file": temp_new_rel, "content": "PROBE_OK = True\n"}], "changes": []},
+        created_tracker=created,
+    )
+    assert temp_new_rel in touched and created == [temp_new_rel]
+    assert (PROJECT_ROOT / temp_new_rel).exists()
+    # Refuses overwriting existing file via new_files
+    with pytest.raises(RuntimeError):
+        _apply_patch({"new_files": [{"file": temp_new_rel, "content": "OVERWRITE\n"}]})
+    _cleanup_workspace(created, revert_git=False)
+    assert not (PROJECT_ROOT / temp_new_rel).exists()
+
+    # Live Production Self-Audit detects demo fallback, KTLEV price mismatch (>10%), and STRONG_BUY surge
+    class _FakeResp:
+        def __init__(self, status_code: int, data: dict):
+            self.status_code = status_code
+            self._data = data
+
+        def json(self):
+            return self._data
+
+    def _bad_http_get(url: str, timeout: float = 15.0):
+        if "/api/health" in url:
+            return _FakeResp(200, {"status": "ok", "ui_version": "7.0", "db_backend": "sqlite"})
+        if "/api/screener/all" in url:
+            return _FakeResp(
+                200,
+                {
+                    "source": "demo_bulk_fallback",
+                    "total_count": 649,
+                    "regime": {"regime": "BEAR"},
+                    "counts": {"STRONG_BUY": 45, "BUY": 80},
+                    "items": [{"symbol": "KTLEV", "price": 88.4}],
+                },
+            )
+        if "/api/analyze/KTLEV" in url:
+            return _FakeResp(200, {"report": {"price": 13.37}})
+        return _FakeResp(404, {})
+
+    bad_audit = run_live_self_audit("https://example.test", http_get=_bad_http_get)
+    assert bad_audit["checked"] is True and bad_audit["healthy"] is False
+    codes = {a["code"] for a in bad_audit["anomalies"]}
+    assert {"demo_fallback_active", "price_mismatch", "strong_buy_inflation"} <= codes
+    # Anomaly takes P0 priority over pending /fikir and roadmap epics!
+    p0_goal, p0_files = _pick_daily_goal("", {"self_audit": bad_audit, "pending_ideas": [{"idea_text": "Normal fikir"}]}, "")
+    assert "ACİL CANLI ÜRETİM ANOMALİSİ" in p0_goal
+    assert p0_files and "bist_bot/data/bist_screener.py" in p0_files
+
+    def _good_http_get(url: str, timeout: float = 15.0):
+        if "/api/health" in url:
+            return _FakeResp(200, {"status": "ok", "ui_version": "7.0", "db_backend": "postgres"})
+        if "/api/screener/all" in url:
+            return _FakeResp(
+                200,
+                {
+                    "source": "bist_live_yahoo",
+                    "total_count": 649,
+                    "regime": {"regime": "BEAR"},
+                    "counts": {"STRONG_BUY": 0, "BUY": 2},
+                    "items": [{"symbol": "KTLEV", "price": 13.37}],
+                },
+            )
+        if "/api/analyze/KTLEV" in url:
+            return _FakeResp(200, {"report": {"price": 13.37}})
+        return _FakeResp(404, {})
+
+    good_audit = run_live_self_audit("https://example.test", http_get=_good_http_get)
+    assert good_audit["checked"] is True and good_audit["healthy"] is True and good_audit["anomalies"] == []
+
+    # Gate 5: Backtest Regression Guard
+    ok_bt, msg_bt = check_backtest_regression(
+        {"avg_fitness": 20.0, "avg_max_dd_pct": -8.0},
+        {"avg_fitness": 21.5, "avg_max_dd_pct": -7.5},
+    )
+    assert ok_bt is True and "BT Guard OK" in msg_bt
+    bad_bt_fit, _ = check_backtest_regression(
+        {"avg_fitness": 20.0, "avg_max_dd_pct": -8.0},
+        {"avg_fitness": 15.0, "avg_max_dd_pct": -8.0},
+    )
+    assert bad_bt_fit is False
+    bad_bt_dd, _ = check_backtest_regression(
+        {"avg_fitness": 20.0, "avg_max_dd_pct": -8.0},
+        {"avg_fitness": 20.0, "avg_max_dd_pct": -12.0},
+    )
+    assert bad_bt_dd is False
+
+    # Persistent Roadmap Memory (real repo file + temp release recording)
+    real_rm = _load_roadmap()
+    assert real_rm["architecture_version"] == "7.0" and len(real_rm["strategic_epics"]) >= 5
+    tmp_rm_path = tmp_path / "EVOLUTION_ROADMAP.json"
+    tmp_rm_path.write_text(json.dumps(real_rm), encoding="utf-8")
+    _record_roadmap_release(
+        version="7.1",
+        tier="MAJOR",
+        goal="Smart Money Detector",
+        files=["bist_bot/indicators/technical.py"],
+        outcome="MERGED",
+        epic_id="EPIC-1",
+        epic_completed=True,
+        path=tmp_rm_path,
+    )
+    updated_rm = _load_roadmap(tmp_rm_path)
+    ep1 = next(e for e in updated_rm["strategic_epics"] if e["id"] == "EPIC-1")
+    assert ep1["status"] == "COMPLETED" and ep1["last_version"] == "7.1"
+    assert updated_rm["history"][-1]["version"] == "7.1"
+
 
 
 
