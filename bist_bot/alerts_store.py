@@ -76,6 +76,20 @@ class AlertsStore:
                     sent_at REAL NOT NULL
                 )
                 """,
+                """
+                CREATE TABLE IF NOT EXISTS digest_subscriptions (
+                    chat_id TEXT PRIMARY KEY,
+                    morning_enabled INTEGER NOT NULL DEFAULT 0,
+                    evening_enabled INTEGER NOT NULL DEFAULT 0,
+                    updated_at REAL NOT NULL
+                )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS digest_delivery_log (
+                    dedup_key TEXT PRIMARY KEY,
+                    sent_at REAL NOT NULL
+                )
+                """,
             ]
         )
 
@@ -381,3 +395,83 @@ class AlertsStore:
                 (dedup_key, now),
             )
         return True
+
+    # ---------------- Morning & Evening AI Digest Subscriptions (v6.0) ----------------
+
+    def get_subscription(self, chat_id: str | None = None) -> dict[str, Any]:
+        cid = self._clean_chat(chat_id)
+        row = self.db.fetchone(
+            "SELECT chat_id, morning_enabled, evening_enabled, updated_at FROM digest_subscriptions WHERE chat_id = ?",
+            (cid,),
+        )
+        if not row:
+            return {"chat_id": cid, "morning_enabled": False, "evening_enabled": False}
+        return {
+            "chat_id": cid,
+            "morning_enabled": bool(row["morning_enabled"]),
+            "evening_enabled": bool(row["evening_enabled"]),
+        }
+
+    def set_subscription(
+        self,
+        chat_id: str | None = None,
+        morning_enabled: bool | None = None,
+        evening_enabled: bool | None = None,
+    ) -> dict[str, Any]:
+        cid = self._clean_chat(chat_id)
+        cur = self.get_subscription(cid)
+        m_val = cur["morning_enabled"] if morning_enabled is None else bool(morning_enabled)
+        e_val = cur["evening_enabled"] if evening_enabled is None else bool(evening_enabled)
+        now = time.time()
+        if self.db.use_pg:
+            self.db.execute(
+                """
+                INSERT INTO digest_subscriptions (chat_id, morning_enabled, evening_enabled, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT (chat_id) DO UPDATE SET
+                    morning_enabled = EXCLUDED.morning_enabled,
+                    evening_enabled = EXCLUDED.evening_enabled,
+                    updated_at = EXCLUDED.updated_at
+                """,
+                (cid, int(m_val), int(e_val), now),
+            )
+        else:
+            self.db.execute(
+                """
+                INSERT OR REPLACE INTO digest_subscriptions (chat_id, morning_enabled, evening_enabled, updated_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (cid, int(m_val), int(e_val), now),
+            )
+        return {"chat_id": cid, "morning_enabled": m_val, "evening_enabled": e_val}
+
+    def toggle_subscription(self, slot: str, chat_id: str | None = None) -> dict[str, Any]:
+        cur = self.get_subscription(chat_id)
+        if slot == "morning":
+            return self.set_subscription(chat_id, morning_enabled=not cur["morning_enabled"])
+        return self.set_subscription(chat_id, evening_enabled=not cur["evening_enabled"])
+
+    def list_subscribers(self, slot: str) -> list[str]:
+        col = "morning_enabled" if slot == "morning" else "evening_enabled"
+        rows = self.db.fetchall(f"SELECT chat_id FROM digest_subscriptions WHERE {col} = 1")
+        return [str(r["chat_id"]) for r in rows if str(r["chat_id"]) != "default"]
+
+    def record_digest_sent(self, chat_id: str, slot: str, date_str: str) -> bool:
+        """Return True if not yet sent for (chat_id, slot, date_str) and mark it delivered."""
+        key = f"{chat_id}:{slot}:{date_str}"
+        existing = self.db.fetchone("SELECT dedup_key FROM digest_delivery_log WHERE dedup_key = ?", (key,))
+        if existing:
+            return False
+        now = time.time()
+        if self.db.use_pg:
+            self.db.execute(
+                "INSERT INTO digest_delivery_log (dedup_key, sent_at) VALUES (?, ?) ON CONFLICT (dedup_key) DO NOTHING",
+                (key, now),
+            )
+        else:
+            self.db.execute(
+                "INSERT OR IGNORE INTO digest_delivery_log (dedup_key, sent_at) VALUES (?, ?)",
+                (key, now),
+            )
+        return True
+

@@ -493,10 +493,10 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     cfg = BotConfig(db_path=tmp_path / "v5_api.db", cache_db_path=tmp_path / "v5_cache.db")
     client = TestClient(create_app(config=cfg))
 
-    # Health reports v5.0 UI + DB + AI engine
+    # Health reports v6.0 UI + DB + AI engine
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "5.0"
+    assert h["ui_version"] == "6.0"
     assert "db_backend" in h and "ai_engine" in h
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -545,4 +545,97 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     assert "Akıllı Tarama" in bot.handle_command("/sor BIST 30", sender_chat_id="888")
     assert "Akıllı Tarama" in bot.handle_command("BIST 30 hisseleri", sender_chat_id="888")
     assert "Sinyal Performans Karnesi" in bot.handle_command("/karne", sender_chat_id="888")
+
+
+def test_v6_alpha_engine_chart_markers_digest_and_inline_callbacks(tmp_path: Path):
+    cfg = BotConfig(db_path=tmp_path / "v6.db", cache_db_path=tmp_path / "v6_cache.db")
+    client = TestClient(create_app(config=cfg))
+
+    # 1. Analyze returns Ensemble ML metadata + automatic chart pattern markers + vs-XU100 relative series
+    an = client.get("/api/analyze/THYAO?demo=true&include_kap=false").json()
+    assert an["report"]["ml_meta"]["ensemble_models"] == "HGB + RF + LogReg"
+    assert 0.0 <= an["report"]["ml_meta"]["model_agreement_pct"] <= 100.0
+    assert isinstance(an["markers"], list)
+    assert isinstance(an["xu100_rel"], list) and len(an["xu100_rel"]) > 10
+
+    # 2. 2-Stage AI Alpha Picks (Ensemble ML + EV% + Sector Diversity)
+    alpha = client.get("/api/alpha/picks?top_n=5&demo=true")
+    assert alpha.status_code == 200
+    aj = alpha.json()
+    assert aj["scanned_count"] >= 640
+    assert len(aj["picks"]) >= 1
+    first_pick = aj["picks"][0]
+    assert "alpha_score" in first_pick and "expected_value_pct" in first_pick and "win_probability_pct" in first_pick
+    assert first_pick["rr_ratio"] > 0 and "setup_type" in first_pick
+
+    # 3. Morning & Evening AI Digest Subscriptions + Run
+    s0 = client.get("/api/subscriptions?chat_id=555").json()
+    assert s0["morning_enabled"] is False and s0["evening_enabled"] is False
+    s1 = client.post("/api/subscriptions", json={"chat_id": "555", "morning_enabled": True, "evening_enabled": True}).json()
+    assert s1["morning_enabled"] is True and s1["evening_enabled"] is True
+    dig = client.post("/api/alpha/digest/run?slot=morning&send_telegram=false&demo=true").json()
+    assert dig["subscribers"] >= 1 and dig["sent_count"] >= 1
+
+    # 4. Clickable Telegram Inline Keyboards on /start AND callback_query routing via webhook
+    start_res = client.post(
+        "/api/webhooks/telegram?demo=true&sync=true",
+        json={"update_id": 2001, "message": {"chat": {"id": 555}, "text": "/start"}},
+    )
+    assert start_res.status_code == 200
+    sj = start_res.json()
+    assert sj["handled"] is True
+    kb = sj["reply_markup"]["inline_keyboard"]
+    all_cbs = [btn.get("callback_data") for row in kb for btn in row]
+    assert "alpha" in all_cbs and "tum" in all_cbs and "abone" in all_cbs
+
+    # Clicking "💎 AI Altın Fırsatlar" inline button
+    cb_alpha = client.post(
+        "/api/webhooks/telegram?demo=true&sync=true",
+        json={
+            "update_id": 2002,
+            "callback_query": {
+                "id": "cb1",
+                "from": {"id": 555},
+                "message": {"message_id": 10, "chat": {"id": 555}},
+                "data": "alpha",
+            },
+        },
+    ).json()
+    assert cb_alpha["handled"] is True and cb_alpha["type"] == "callback_query"
+    assert "AI ALTIN FIRSATLAR" in cb_alpha["reply_html"]
+    assert "inline_keyboard" in cb_alpha["reply_markup"]
+
+    # Clicking "🤖 THYAO AI" inline button returns stock action buttons
+    cb_ai = client.post(
+        "/api/webhooks/telegram?demo=true&sync=true",
+        json={
+            "update_id": 2003,
+            "callback_query": {
+                "id": "cb2",
+                "from": {"id": 555},
+                "message": {"message_id": 11, "chat": {"id": 555}},
+                "data": "ai:THYAO",
+            },
+        },
+    ).json()
+    assert cb_ai["handled"] is True and "THYAO" in cb_ai["reply_html"]
+    ai_cbs = [btn.get("callback_data") for row in cb_ai["reply_markup"]["inline_keyboard"] for btn in row]
+    assert "fav:THYAO" in ai_cbs and "albuy:THYAO" in ai_cbs and "al5:THYAO" in ai_cbs
+
+    # Clicking "☀️ Sabah Bülteni" toggle button flips morning subscription cleanly
+    cb_sub = client.post(
+        "/api/webhooks/telegram?demo=true&sync=true",
+        json={
+            "update_id": 2004,
+            "callback_query": {
+                "id": "cb3",
+                "from": {"id": 555},
+                "message": {"message_id": 12, "chat": {"id": 555}},
+                "data": "sub:morning",
+            },
+        },
+    ).json()
+    assert cb_sub["handled"] is True
+    assert client.get("/api/subscriptions?chat_id=555").json()["morning_enabled"] is False
+
 

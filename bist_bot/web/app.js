@@ -1,11 +1,11 @@
-/* BIST Quant Terminal v5.0 — AI Analyst, NLP Screener, Signal Scorecard, Personal Portfolio, SSE Live Stream & PWA */
+/* BIST Quant Terminal v6.0 — AI Alpha Engine (3-Model ML + EV%), Auto Chart Patterns, AI Digest & Interactive Bot */
 (() => {
   "use strict";
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v50";
+  const CACHE_KEY = "bistq_mkt_v60";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
   const CACHE_TTL_OPEN_MS = 12 * 1000;
   const CACHE_TTL_CLOSED_MS = 120 * 1000;
@@ -60,6 +60,8 @@
     activeReport: null,
     activeRegime: null,
     activeCandles: [],
+    activeMarkers: [],
+    activeXuRel: [],
     selectedCap: Number(localStorage.getItem("bistq_cap")) || 250000,
     portfolio: null,
     activeTool: "sectors",
@@ -71,7 +73,7 @@
     chartGeom: null,
     scrubIdx: -1,
     scrubRaf: 0,
-    tvOverlays: { ema: true, st: true, plan: true, vol: true },
+    tvOverlays: { ema: true, st: true, markers: true, rs: false, plan: true, vol: true },
     tv: {
       chart: null,
       candles: null,
@@ -79,6 +81,7 @@
       ema21: null,
       ema50: null,
       supertrend: null,
+      rsLine: null,
       priceLines: [],
       ro: null,
       lastBarTime: null
@@ -1412,7 +1415,13 @@
     const ttlMs = state.marketOpen ? CACHE_TTL_OPEN_MS : CACHE_TTL_CLOSED_MS;
     const cached = state.analyzeCache.get(key);
     if (!forceFresh && cached && Date.now() - cached.ts < ttlMs) {
-      renderAnalyzeReport(cached.data.report, cached.data.regime, cached.data.candles);
+      renderAnalyzeReport(
+        cached.data.report,
+        cached.data.regime,
+        cached.data.candles,
+        cached.data.markers || [],
+        cached.data.xu100_rel || []
+      );
       return;
     }
 
@@ -1434,7 +1443,13 @@
       state.analyzeCache.set(key, { ts: Date.now(), data });
       if (state.activeSymbol === clean && state.activeTf === tf) {
         updateLivePill(data);
-        renderAnalyzeReport(data.report, data.regime || state.marketData?.regime, data.candles || []);
+        renderAnalyzeReport(
+          data.report,
+          data.regime || state.marketData?.regime,
+          data.candles || [],
+          data.markers || [],
+          data.xu100_rel || []
+        );
       }
     } catch (err) {
       if (vBox) vBox.innerHTML = `<div class="verdict-head">Analiz alınamadı</div><div class="verdict-body">${esc(err.message)}</div>`;
@@ -1515,10 +1530,25 @@
     return sz;
   }
 
-  function renderAnalyzeReport(r, regime, candles) {
+  function renderAnalyzeReport(r, regime, candles, markers = null, xu100Rel = null) {
     state.activeReport = r;
     state.activeRegime = regime;
     state.activeCandles = candles || [];
+    if (Array.isArray(markers)) state.activeMarkers = markers;
+    if (Array.isArray(xu100Rel)) state.activeXuRel = xu100Rel;
+
+    const patStrip = $("#an-pattern-strip");
+    if (patStrip) {
+      const rec = (state.activeMarkers || []).slice(-4).reverse();
+      if (rec.length) {
+        setVisible(patStrip, true);
+        patStrip.innerHTML = rec
+          .map((m) => `<span class="pat-pill" style="border-color:${esc(m.color || "var(--border)")}">${esc(m.label_tr || m.text)} · <span class="mono muted">${esc(String(m.date || "").slice(5, 10))}</span></span>`)
+          .join("");
+      } else {
+        setVisible(patStrip, false);
+      }
+    }
 
     if ($("#an-title")) $("#an-title").textContent = r.name ? `${r.symbol} — ${r.name}` : r.symbol;
     const sigEl = $("#an-sig");
@@ -1787,6 +1817,16 @@
       const ema21 = chart.addLineSeries({ color: "#38bdf8", lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false });
       const ema50 = chart.addLineSeries({ color: "#f59e0b", lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false });
       const supertrend = chart.addLineSeries({ color: "#a855f7", lineWidth: 1.5, lineStyle: 2, priceLineVisible: false, lastValueVisible: false });
+      const rsLine = chart.addLineSeries({
+        priceScaleId: "left",
+        color: "#fbbf24",
+        lineWidth: 1.6,
+        lineStyle: 0,
+        priceLineVisible: false,
+        lastValueVisible: true,
+        title: "vs XU100"
+      });
+      chart.applyOptions({ leftPriceScale: { visible: false, borderColor: "rgba(148,163,184,0.18)" } });
 
       chart.subscribeCrosshairMove((param) => {
         const barEl = $("#tv-ohlc-bar");
@@ -1819,6 +1859,7 @@
       state.tv.ema21 = ema21;
       state.tv.ema50 = ema50;
       state.tv.supertrend = supertrend;
+      state.tv.rsLine = rsLine;
     } else {
       state.tv.chart.applyOptions(tvThemeOptions());
     }
@@ -1904,6 +1945,47 @@
       state.tv.supertrend.setData(
         state.tvOverlays.st ? sorted.filter((x) => x.supertrend > 0).map((x) => ({ time: x.time, value: x.supertrend })) : []
       );
+
+      // v6.0 Automatic Chart Pattern, Divergence & Signal Markers
+      if (typeof state.tv.candles.setMarkers === "function") {
+        if (state.tvOverlays.markers && Array.isArray(state.activeMarkers) && state.activeMarkers.length) {
+          const tvMarkers = [];
+          for (const mk of state.activeMarkers) {
+            const mt = candleTimeKey(mk.date, isIntraday);
+            if (mt === null || !byTime.has(mt)) continue;
+            tvMarkers.push({
+              time: mt,
+              position: mk.position || "belowBar",
+              color: mk.color || "#10b981",
+              shape: mk.shape || "arrowUp",
+              text: mk.text || ""
+            });
+          }
+          tvMarkers.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+          state.tv.candles.setMarkers(tvMarkers);
+        } else {
+          state.tv.candles.setMarkers([]);
+        }
+      }
+
+      // v6.0 Relative Strength vs XU100 overlay
+      if (state.tv.rsLine) {
+        const showRs = Boolean(state.tvOverlays.rs && Array.isArray(state.activeXuRel) && state.activeXuRel.length);
+        state.tv.chart.applyOptions({ leftPriceScale: { visible: showRs } });
+        if (showRs) {
+          const rsMap = new Map();
+          for (const pt of state.activeXuRel) {
+            const rt = candleTimeKey(pt.date, isIntraday);
+            const rv = num(pt.value);
+            if (rt !== null && rv !== null) rsMap.set(rt, { time: rt, value: rv });
+          }
+          const rsSorted = Array.from(rsMap.values()).sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+          state.tv.rsLine.setData(rsSorted);
+        } else {
+          state.tv.rsLine.setData([]);
+        }
+      }
+
       state.tv.lastBarTime = sorted.length ? sorted[sorted.length - 1].time : null;
       applyTvPriceLines();
       state.tv.chart.timeScale().fitContent();
@@ -2423,6 +2505,87 @@
       }
     } catch {
       /* ignore */
+    }
+  }
+
+  async function loadAlphaPicks(forceRefresh = false) {
+    const listEl = $("#alpha-list");
+    const noteEl = $("#alpha-note");
+    const btn = $("#btn-alpha-load");
+    if (!listEl) return;
+    if (btn) btn.disabled = true;
+    listEl.innerHTML = `<div class="muted" style="font-size:12.5px;padding:8px 0">💎 649 hisse 2 aşamalı 3'lü ML + Beklenen Getiri (EV%) hunisinden geçiriliyor…</div>`;
+    try {
+      const res = await api(`/api/alpha/picks?top_n=5&refresh=${forceRefresh ? "true" : "false"}`, { timeoutMs: 30000 });
+      if (noteEl && res.ai_council_note) {
+        noteEl.textContent = res.ai_council_note;
+      }
+      const picks = Array.isArray(res.picks) ? res.picks : [];
+      if (!picks.length) {
+        listEl.innerHTML = `<div class="muted" style="font-size:12.5px;padding:8px 0">Bugün sıkı ML + EV% filtresini geçen kurulum bulunamadı.</div>`;
+        return;
+      }
+      listEl.innerHTML = picks
+        .map((p) => {
+          const tp = p.trade_plan || {};
+          const evPos = num(p.expected_value_pct, 0) > 0;
+          const cc = chgClass(p.change_pct);
+          return `
+            <div class="alpha-item" data-open-sym="${esc(p.symbol)}">
+              <div class="alpha-head">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                  <strong style="font-size:14.5px">${esc(p.symbol)}</strong>
+                  <span class="alpha-score-badge mono">Alpha ${fmtNum(p.alpha_score, 0)}</span>
+                  <span class="mini-tag">${esc(p.setup_label_tr || p.setup_type)}</span>
+                </div>
+                <div style="text-align:right">
+                  <div class="mono" style="font-weight:700">${esc(fmtPx(p.price, p.price_usd))}</div>
+                  <div class="mono ${cc}" style="font-size:11.5px;font-weight:700">${esc(fmtPct(p.change_pct))}</div>
+                </div>
+              </div>
+              <div class="alpha-metrics mono">
+                <span class="alpha-pill">ML %${fmtNum(p.win_probability_pct, 0)}</span>
+                <span class="alpha-pill ${evPos ? "ev-pos" : ""}">EV ${esc(fmtPct(p.expected_value_pct))}</span>
+                <span class="alpha-pill">R:R ${fmtNum(p.rr_ratio, 2)}x</span>
+                <span class="alpha-pill">H1 ${esc(fmtPx(tp.take_profit_1))}</span>
+                <span class="alpha-pill">SL ${esc(fmtPx(tp.stop_loss))}</span>
+              </div>
+              <div class="alpha-why">${esc(p.rationale_tr || "")}</div>
+            </div>`;
+        })
+        .join("");
+    } catch (err) {
+      listEl.innerHTML = `<div class="neg" style="font-size:12.5px;padding:6px 0">AI Alpha taraması başarısız: ${esc(err.message)}</div>`;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function loadSubscriptions() {
+    try {
+      const sub = await api(`/api/subscriptions?chat_id=${encodeURIComponent(state.chatId)}`);
+      if ($("#sub-morning-chk")) $("#sub-morning-chk").checked = Boolean(sub.morning_enabled);
+      if ($("#sub-evening-chk")) $("#sub-evening-chk").checked = Boolean(sub.evening_enabled);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function saveSubscriptions() {
+    const morning = Boolean($("#sub-morning-chk")?.checked);
+    const evening = Boolean($("#sub-evening-chk")?.checked);
+    try {
+      await api("/api/subscriptions", {
+        method: "POST",
+        body: JSON.stringify({
+          chat_id: state.chatId,
+          morning_enabled: morning,
+          evening_enabled: evening
+        })
+      });
+      toast("🗞️ Telegram AI Bülten abonelik ayarların kaydedildi", "success");
+    } catch (err) {
+      toast(`Abonelik kaydedilemedi: ${err.message}`, "error");
     }
   }
 
@@ -3176,6 +3339,12 @@
     $("#btn-run-wf")?.addEventListener("click", runWalkForward);
     $("#btn-corr")?.addEventListener("click", runCorrelation);
     $("#btn-save-set")?.addEventListener("click", saveSettings);
+    $("#btn-sub-save")?.addEventListener("click", saveSubscriptions);
+    $("#btn-alpha-load")?.addEventListener("click", () => loadAlphaPicks(true));
+    $("#alpha-list")?.addEventListener("click", (e) => {
+      const card = e.target.closest("[data-open-sym]");
+      if (card) openAnalyze(card.dataset.openSym);
+    });
 
     $("#btn-eod-now")?.addEventListener("click", async () => {
       try {
@@ -3209,7 +3378,7 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v5.0";
+    if (hdrVer) hdrVer.textContent = "v6.0";
     const savedTheme = localStorage.getItem("bistq_theme") || tg?.colorScheme || "dark";
     applyTheme(savedTheme);
     applyCurrency(state.ccy);
@@ -3223,6 +3392,7 @@
     syncWatchlistFromServer();
     loadAlerts();
     loadSystemHealth();
+    loadSubscriptions();
 
     const cached = readMarketCache();
     if (cached) {

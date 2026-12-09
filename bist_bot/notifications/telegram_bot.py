@@ -12,17 +12,19 @@ from typing import Any
 
 import httpx
 
-from bist_bot.backtest.engine import run_backtest
-from bist_bot.config import BotConfig, DEFAULT_CONFIG
-from bist_bot.data.base import MarketDataProvider
-from bist_bot.data.bist_screener import AllBistScreener
-from bist_bot.data.fundamentals import FundamentalProvider
 from bist_bot.ai_analyst import (
     filter_custom_screener,
     generate_ai_stock_brief,
     parse_turkish_screener_query,
 )
 from bist_bot.alerts_store import AlertsStore
+from bist_bot.alpha_engine import AlphaEngine, build_digest_message, format_alpha_telegram_html
+from bist_bot.backtest.engine import run_backtest
+from bist_bot.config import BotConfig, DEFAULT_CONFIG
+from bist_bot.data.base import MarketDataProvider
+from bist_bot.data.bist_screener import AllBistScreener
+from bist_bot.data.fundamentals import FundamentalProvider
+from bist_bot.data.kap_news import KAPNewsMonitor
 from bist_bot.notifications.telegram import TelegramNotifier
 from bist_bot.paper.portfolio import PaperPortfolio
 from bist_bot.settings_store import SettingsStore
@@ -33,7 +35,7 @@ from bist_bot.universe import STOCK_MAP, normalize_symbol
 
 
 class InteractiveTelegramBot:
-    """Handles two-way Telegram bot commands with public/private access control."""
+    """Handles two-way Telegram bot commands, clickable inline menus & callback queries (v6.0)."""
 
     ADMIN_ONLY_COMMANDS = {"/al", "/sat", "/guncelle"}
 
@@ -49,6 +51,7 @@ class InteractiveTelegramBot:
         public_base_url: str = "",
         alerts_store: AlertsStore | None = None,
         signal_tracker: SignalTracker | None = None,
+        alpha_engine: AlphaEngine | None = None,
     ) -> None:
         self.config = config or DEFAULT_CONFIG
         self.provider = provider
@@ -66,6 +69,13 @@ class InteractiveTelegramBot:
         self.public_base_url = (public_base_url or "").strip().rstrip("/")
         self.fund_provider = FundamentalProvider(config=self.config)
         self.screener = AllBistScreener(config=self.config)
+        self.kap_monitor = KAPNewsMonitor(config=self.config)
+        self.alpha_engine = alpha_engine or AlphaEngine(
+            screener=self.screener,
+            provider=self.provider,
+            kap_monitor=self.kap_monitor,
+            signal_tracker=self.signal_tracker,
+        )
 
     def _is_admin(self, sender_chat_id: str | None) -> bool:
         if not self.allowed_chat_id or not sender_chat_id:
@@ -73,11 +83,123 @@ class InteractiveTelegramBot:
         allowed_set = {x.strip() for x in self.allowed_chat_id.split(",") if x.strip()}
         return str(sender_chat_id).strip() in allowed_set
 
+    # ---------------- Clickable Inline Keyboard Builders (v6.0) ----------------
+
+    def _main_menu_markup(self, is_private: bool = True) -> dict[str, Any]:
+        rows: list[list[dict[str, Any]]] = [
+            [
+                {"text": "💎 AI Altın Fırsatlar", "callback_data": "alpha"},
+                {"text": "📊 649 BIST Tarama", "callback_data": "tum"},
+            ],
+            [
+                {"text": "🧭 Piyasa Rejimi", "callback_data": "rejim"},
+                {"text": "🏆 Sinyal Karnesi", "callback_data": "karne"},
+            ],
+            [
+                {"text": "⭐ Favorilerim", "callback_data": "favori"},
+                {"text": "🔔 Alarmlarım", "callback_data": "alarmlar"},
+            ],
+            [
+                {"text": "💼 Portföyüm", "callback_data": "portfoy"},
+                {"text": "🗞️ Sabah/Akşam Bülten", "callback_data": "abone"},
+            ],
+        ]
+        if self.public_base_url.startswith("https://"):
+            app_url = f"{self.public_base_url}/?v=600"
+            btn = (
+                {"text": "📈 BIST Quant v6 Uygulamasını Aç", "web_app": {"url": app_url}}
+                if is_private
+                else {"text": "📈 BIST Quant v6 Uygulamasını Aç", "url": app_url}
+            )
+            rows.append([btn])
+        return {"inline_keyboard": rows}
+
+    def _back_menu_markup(self) -> dict[str, Any]:
+        return {
+            "inline_keyboard": [
+                [
+                    {"text": "💎 Altın Fırsatlar", "callback_data": "alpha"},
+                    {"text": "📊 649 Tarama", "callback_data": "tum"},
+                    {"text": "🏠 Ana Menü", "callback_data": "menu"},
+                ]
+            ]
+        }
+
+    def _stock_actions_markup(self, symbol: str, chat_id: str) -> dict[str, Any]:
+        sym = normalize_symbol(symbol)
+        is_fav = sym in self.alerts_store.get_watchlist(chat_id=chat_id)
+        fav_lbl = "★ Favoride (Çıkar)" if is_fav else "☆ Favoriye Ekle"
+        return {
+            "inline_keyboard": [
+                [
+                    {"text": f"🤖 {sym} AI Yorum", "callback_data": f"ai:{sym}"},
+                    {"text": f"🔍 {sym} Detay", "callback_data": f"analiz:{sym}"},
+                    {"text": "📊 2Y Test", "callback_data": f"bt:{sym}"},
+                ],
+                [
+                    {"text": fav_lbl, "callback_data": f"fav:{sym}"},
+                    {"text": "🔔 AL Alarmı", "callback_data": f"albuy:{sym}"},
+                    {"text": "🔔 +%5 Hedef", "callback_data": f"al5:{sym}"},
+                ],
+                [
+                    {"text": "💎 Altın Fırsatlar", "callback_data": "alpha"},
+                    {"text": "🏠 Ana Menü", "callback_data": "menu"},
+                ],
+            ]
+        }
+
+    def _alpha_picks_markup(self, picks: list[dict[str, Any]]) -> dict[str, Any]:
+        rows: list[list[dict[str, Any]]] = []
+        for p in picks[:5]:
+            sym = str(p["symbol"]).upper()
+            rows.append(
+                [
+                    {"text": f"🤖 {sym} AI", "callback_data": f"ai:{sym}"},
+                    {"text": f"🔍 {sym} Analiz", "callback_data": f"analiz:{sym}"},
+                    {"text": f"⭐ {sym}", "callback_data": f"fav:{sym}"},
+                ]
+            )
+        rows.append(
+            [
+                {"text": "🔄 Yenile", "callback_data": "alpha_refresh"},
+                {"text": "🗞️ Bülten Aç", "callback_data": "abone"},
+                {"text": "🏠 Ana Menü", "callback_data": "menu"},
+            ]
+        )
+        return {"inline_keyboard": rows}
+
+    def _subscription_markup(self, sub: dict[str, Any]) -> dict[str, Any]:
+        m_txt = "✅ AÇIK" if sub.get("morning_enabled") else "⚪ KAPALI"
+        e_txt = "✅ AÇIK" if sub.get("evening_enabled") else "⚪ KAPALI"
+        return {
+            "inline_keyboard": [
+                [{"text": f"☀️ 09:45 Sabah AI Bülteni: {m_txt}", "callback_data": "sub:morning"}],
+                [{"text": f"🌆 18:15 Kapanış Özeti: {e_txt}", "callback_data": "sub:evening"}],
+                [
+                    {"text": "⚡ Bülteni Şimdi Önizle", "callback_data": "sub:preview"},
+                    {"text": "🏠 Ana Menü", "callback_data": "menu"},
+                ],
+            ]
+        }
+
+    # ---------------- Rich Command & Callback Routers ----------------
+
     def handle_command(self, text: str, sender_chat_id: str | None = None) -> str:
-        """Parse and execute a Turkish slash command or natural-language BIST query."""
+        """Backward-compatible text-only command handler."""
+        reply, _ = self.handle_command_rich(text, sender_chat_id=sender_chat_id)
+        return reply
+
+    def handle_command_rich(
+        self,
+        text: str,
+        sender_chat_id: str | None = None,
+        is_private: bool = True,
+    ) -> tuple[str, dict[str, Any] | None]:
+        """Parse and execute a Turkish slash command or natural-language query, returning (html, inline_markup)."""
         raw = (text or "").strip()
+        user_chat = str(sender_chat_id or self.allowed_chat_id or "default").strip() or "default"
         if not raw:
-            return self._help_text()
+            return self._help_text(), self._main_menu_markup(is_private=is_private)
 
         parts = raw.split()
         cmd = parts[0].lower().split("@")[0]
@@ -85,95 +207,217 @@ class InteractiveTelegramBot:
 
         if self.public_mode and cmd in self.ADMIN_ONLY_COMMANDS and not self._is_admin(sender_chat_id):
             return (
-                "🔒 Bu komut (<code>/al</code>, <code>/sat</code>, <code>/guncelle</code>) "
-                "yalnızca bot yöneticisine açıktır.\n\n"
-                "Kullanabileceğiniz komutlar: <code>/tum</code>, <code>/ai THYAO</code>, "
-                "<code>/sor BIST 100 ucuz hisseler</code>, <code>/karne</code>, <code>/favori THYAO</code>, <code>/alarm THYAO 320</code>."
+                (
+                    "🔒 Bu komut (<code>/al</code>, <code>/sat</code>, <code>/guncelle</code>) "
+                    "yalnızca bot yöneticisine açıktır.\n\n"
+                    "👇 Aşağıdaki butonlardan tüm analiz, AI fırsatlar, favori ve alarm özelliklerini kullanabilirsin:"
+                ),
+                self._main_menu_markup(is_private=is_private),
             )
 
-        user_chat = str(sender_chat_id or self.allowed_chat_id or "default").strip() or "default"
-
         try:
-            # Support natural-language Turkish questions without a slash!
+            # Support natural-language Turkish questions or direct stock ticker without a slash!
             if not raw.startswith("/"):
                 clean_one = normalize_symbol(parts[0])
                 if len(parts) == 1 and clean_one in STOCK_MAP:
-                    return self._cmd_ai_brief(clean_one)
-                return self._cmd_natural_query(raw)
+                    return self._cmd_ai_brief(clean_one), self._stock_actions_markup(clean_one, user_chat)
+                return self._cmd_natural_query(raw), self._back_menu_markup()
 
-            if cmd in ("/start", "/yardim", "/help"):
-                return self._help_text()
+            if cmd in ("/start", "/yardim", "/help", "/menu"):
+                return self._help_text(), self._main_menu_markup(is_private=is_private)
+            if cmd in ("/firsatlar", "/alpha", "/altin"):
+                return self._cmd_alpha_picks(force_refresh=False)
+            if cmd == "/abone":
+                return self._cmd_subscription_panel(user_chat)
             if cmd == "/rejim":
-                return self._cmd_regime()
+                return self._cmd_regime(), self._back_menu_markup()
             if cmd == "/tum":
-                return self._cmd_screener_all()
+                return self._cmd_screener_all(), self._back_menu_markup()
             if cmd == "/tara":
                 univ = args[0] if args else "bist30"
-                return self._cmd_scan(univ)
+                return self._cmd_scan(univ), self._back_menu_markup()
             if cmd == "/analiz":
                 if not args:
-                    return "⚠️ Kullanım: <code>/analiz THYAO</code> veya <code>/analiz THYAO 4h</code>"
+                    return "⚠️ Kullanım: <code>/analiz THYAO</code> veya direkt hisse kodunu yazın.", self._main_menu_markup(is_private=is_private)
                 tf = args[1].lower() if len(args) > 1 and args[1].lower() in ("1d", "4h", "1wk") else "1d"
-                return self._cmd_analyze(args[0], tf)
+                clean = normalize_symbol(args[0])
+                return self._cmd_analyze(clean, tf), self._stock_actions_markup(clean, user_chat)
             if cmd == "/ai":
                 if not args:
-                    return "⚠️ Kullanım: <code>/ai THYAO</code>"
-                return self._cmd_ai_brief(args[0])
+                    return "⚠️ Kullanım: <code>/ai THYAO</code>", self._main_menu_markup(is_private=is_private)
+                clean = normalize_symbol(args[0])
+                return self._cmd_ai_brief(clean), self._stock_actions_markup(clean, user_chat)
             if cmd == "/sor":
                 if not args:
-                    return "⚠️ Örnek: <code>/sor BIST 100 F/K 12 altı RSI 45 altı yükselen</code>"
-                return self._cmd_natural_query(" ".join(args))
+                    return "⚠️ Örnek: <code>/sor BIST 100 F/K 12 altı RSI 45 altı yükselen</code>", self._back_menu_markup()
+                return self._cmd_natural_query(" ".join(args)), self._back_menu_markup()
             if cmd == "/karne":
-                return self._cmd_scorecard()
+                return self._cmd_scorecard(), self._back_menu_markup()
             if cmd == "/backtest":
                 if not args:
-                    return "⚠️ Kullanım: <code>/backtest ASELS</code>"
-                return self._cmd_backtest(args[0])
+                    return "⚠️ Kullanım: <code>/backtest ASELS</code>", self._back_menu_markup()
+                clean = normalize_symbol(args[0])
+                return self._cmd_backtest(clean), self._stock_actions_markup(clean, user_chat)
             if cmd == "/portfoy":
-                return self._cmd_portfolio(chat_id=user_chat)
+                return self._cmd_portfolio(chat_id=user_chat), self._back_menu_markup()
             if cmd == "/favori":
-                return self._cmd_watchlist(args, user_chat)
+                txt = self._cmd_watchlist(args, user_chat)
+                mk = self._stock_actions_markup(args[0], user_chat) if args else self._back_menu_markup()
+                return txt, mk
             if cmd == "/alarm":
-                return self._cmd_create_alert(args, user_chat)
+                txt = self._cmd_create_alert(args, user_chat)
+                mk = self._stock_actions_markup(args[0], user_chat) if args else self._back_menu_markup()
+                return txt, mk
             if cmd == "/alarmlar":
-                return self._cmd_list_alerts(user_chat)
+                return self._cmd_list_alerts(user_chat), self._back_menu_markup()
             if cmd == "/alarmsil":
                 if not args or not args[0].isdigit():
-                    return "⚠️ Kullanım: <code>/alarmsil 3</code> (ID için /alarmlar yazın)"
+                    return "⚠️ Kullanım: <code>/alarmsil 3</code> (ID için /alarmlar yazın)", self._back_menu_markup()
                 ok = self.alerts_store.delete_alert(int(args[0]), chat_id=user_chat)
-                return f"🗑️ Alarm #{args[0]} silindi." if ok else f"❌ #{args[0]} numaralı alarm bulunamadı."
+                return (f"🗑️ Alarm #{args[0]} silindi." if ok else f"❌ #{args[0]} numaralı alarm bulunamadı."), self._back_menu_markup()
             if cmd == "/al":
                 if not args:
-                    return "⚠️ Kullanım: <code>/al THYAO</code> (önerilen lot) veya <code>/al THYAO 50</code>"
+                    return "⚠️ Kullanım: <code>/al THYAO</code> veya <code>/al THYAO 50</code>", self._back_menu_markup()
                 lot = int(args[1]) if len(args) > 1 and args[1].isdigit() else None
-                return self._cmd_buy(args[0], lot, chat_id=user_chat)
+                return self._cmd_buy(args[0], lot, chat_id=user_chat), self._back_menu_markup()
             if cmd == "/sat":
                 if not args:
-                    return "⚠️ Kullanım: <code>/sat THYAO</code> (tümü) veya <code>/sat THYAO 25</code>"
+                    return "⚠️ Kullanım: <code>/sat THYAO</code> veya <code>/sat THYAO 25</code>", self._back_menu_markup()
                 lot = int(args[1]) if len(args) > 1 and args[1].isdigit() else None
-                return self._cmd_sell(args[0], lot, chat_id=user_chat)
+                return self._cmd_sell(args[0], lot, chat_id=user_chat), self._back_menu_markup()
             if cmd == "/guncelle":
-                return self._cmd_refresh_portfolio(chat_id=user_chat)
-            return f"❓ Bilinmeyen komut: <code>{cmd}</code>\n\n" + self._help_text()
+                return self._cmd_refresh_portfolio(chat_id=user_chat), self._back_menu_markup()
+            return f"❓ Bilinmeyen komut: <code>{cmd}</code>\n\n" + self._help_text(), self._main_menu_markup(is_private=is_private)
         except Exception as exc:
-            return f"❌ İşlem hatası: <code>{exc}</code>"
+            return f"❌ İşlem hatası: <code>{exc}</code>", self._back_menu_markup()
+
+    def handle_callback_query(
+        self,
+        callback_data: str,
+        sender_chat_id: str | None = None,
+        is_private: bool = True,
+    ) -> tuple[str, dict[str, Any] | None, str, bool]:
+        """Route clickable inline button presses. Returns (html, reply_markup, toast_text, edit_in_place)."""
+        data = (callback_data or "").strip()
+        user_chat = str(sender_chat_id or self.allowed_chat_id or "default").strip() or "default"
+
+        if data == "menu":
+            return self._help_text(), self._main_menu_markup(is_private=is_private), "🏠 Ana Menü", True
+        if data in ("alpha", "alpha_refresh"):
+            txt, mk = self._cmd_alpha_picks(force_refresh=(data == "alpha_refresh"))
+            return txt, mk, "💎 AI Altın Fırsatlar hazır", False
+        if data == "tum":
+            return self._cmd_screener_all(), self._back_menu_markup(), "📊 649 BIST taranıyor", False
+        if data == "rejim":
+            return self._cmd_regime(), self._back_menu_markup(), "🧭 Piyasa Rejimi", False
+        if data == "karne":
+            return self._cmd_scorecard(), self._back_menu_markup(), "🏆 Sinyal Karnesi", False
+        if data == "favori":
+            return self._cmd_watchlist([], user_chat), self._back_menu_markup(), "⭐ Favori Listen", False
+        if data == "alarmlar":
+            return self._cmd_list_alerts(user_chat), self._back_menu_markup(), "🔔 Alarmların", False
+        if data == "portfoy":
+            return self._cmd_portfolio(chat_id=user_chat), self._back_menu_markup(), "💼 Sanal Portföyün", False
+        if data == "abone":
+            txt, mk = self._cmd_subscription_panel(user_chat)
+            return txt, mk, "🗞️ Bülten Ayarları", False
+        if data in ("sub:morning", "sub:evening"):
+            slot = "morning" if data.endswith("morning") else "evening"
+            sub = self.alerts_store.toggle_subscription(slot, chat_id=user_chat)
+            txt, mk = self._cmd_subscription_panel(user_chat, sub_override=sub)
+            state_lbl = "AÇILDI ✅" if sub[f"{slot}_enabled"] else "KAPATILDI ⚪"
+            return txt, mk, f"Bülten {state_lbl}", True
+        if data == "sub:preview":
+            is_demo = self.provider.__class__.__name__ == "DemoMarketDataProvider"
+            rt = self.settings_store.load()
+            pf = self.portfolio.get_summary(chat_id=user_chat)
+            alpha_res = self.alpha_engine.generate_picks(
+                equity_try=pf["total_equity"],
+                risk_per_trade_pct=rt.risk_per_trade_pct,
+                demo=is_demo,
+                override_provider=self.provider,
+            )
+            msg = build_digest_message(
+                slot="morning",
+                alpha_data=alpha_res,
+                watchlist_syms=self.alerts_store.get_watchlist(chat_id=user_chat),
+                portfolio_summary=pf,
+                scorecard_summary=self.signal_tracker.get_scorecard(limit=10)["summary"],
+            )
+            return msg, self._alpha_picks_markup(alpha_res.get("picks") or []), "☀️ Bülten önizlemesi hazır", False
+
+        if ":" in data:
+            action, arg = data.split(":", 1)
+            sym = normalize_symbol(arg)
+            if action == "ai":
+                return self._cmd_ai_brief(sym), self._stock_actions_markup(sym, user_chat), f"🤖 {sym} AI Özeti", False
+            if action == "analiz":
+                return self._cmd_analyze(sym, "1d"), self._stock_actions_markup(sym, user_chat), f"🔍 {sym} Analiz", False
+            if action == "bt":
+                return self._cmd_backtest(sym), self._stock_actions_markup(sym, user_chat), f"📊 {sym} 2Y Backtest", False
+            if action == "fav":
+                txt = self._cmd_watchlist([sym], user_chat)
+                return txt, self._stock_actions_markup(sym, user_chat), f"⭐ {sym} güncellendi", False
+            if action == "albuy":
+                txt = self._cmd_create_alert([sym, "al"], user_chat)
+                return txt, self._stock_actions_markup(sym, user_chat), f"🔔 {sym} AL alarmı kuruldu", False
+            if action == "al5":
+                res = self.provider.get_ohlcv(sym, timeframe="1d")
+                px = float(res.df["Close"].iloc[-1]) if not res.df.empty else 100.0
+                tgt = round(px * 1.05, 2)
+                txt = self._cmd_create_alert([sym, str(tgt), "+%5 Hızlı Hedef"], user_chat)
+                return txt, self._stock_actions_markup(sym, user_chat), f"🔔 {sym} ₺{tgt} alarmı kuruldu", False
+
+        return self._help_text(), self._main_menu_markup(is_private=is_private), "🏠 Ana Menü", False
+
+    def _cmd_alpha_picks(self, force_refresh: bool = False) -> tuple[str, dict[str, Any]]:
+        rt = self.settings_store.load()
+        is_demo = self.provider.__class__.__name__ == "DemoMarketDataProvider"
+        alpha_res = self.alpha_engine.generate_picks(
+            equity_try=self.portfolio.get_summary()["total_equity"],
+            risk_per_trade_pct=rt.risk_per_trade_pct,
+            top_n=5,
+            force_refresh=force_refresh,
+            demo=is_demo,
+            override_provider=self.provider,
+        )
+        return format_alpha_telegram_html(alpha_res), self._alpha_picks_markup(alpha_res.get("picks") or [])
+
+    def _cmd_subscription_panel(
+        self,
+        chat_id: str,
+        sub_override: dict[str, Any] | None = None,
+    ) -> tuple[str, dict[str, Any]]:
+        sub = sub_override or self.alerts_store.get_subscription(chat_id=chat_id)
+        m_st = "✅ AÇIK" if sub.get("morning_enabled") else "⚪ KAPALI"
+        e_st = "✅ AÇIK" if sub.get("evening_enabled") else "⚪ KAPALI"
+        txt = "\n".join(
+            [
+                "🗞️ <b>Otomatik AI Alpha Bülten Aboneliği</b>",
+                "",
+                f"• ☀️ <b>09:45 Sabah Açılış Bülteni:</b> {m_st}",
+                "  <i>(Günün 5 AI Altın Fırsatı, ML olasılık &amp; EV%, XU100 rejimi, favorilerin)</i>",
+                f"• 🌆 <b>18:15 Gün Sonu Kapanış Özeti:</b> {e_st}",
+                "  <i>(Kapanış bilançosu, portföy P&amp;L, Sinyal Karnesi güncellemesi)</i>",
+                "",
+                "👇 Aşağıdaki butonlara dokunarak anında açıp kapatabilirsin:",
+            ]
+        )
+        return txt, self._subscription_markup(sub)
 
     def _help_text(self) -> str:
         return "\n".join(
             [
-                "🤖 <b>BIST Quant v5.0 Komut Merkezi (649 BIST Canlı)</b>",
+                "🤖 <b>BIST Quant v6.0 — AI Alpha &amp; Komut Merkezi</b>",
                 "",
-                "• <code>/tum</code> — Tüm 649 BIST canlı tarama özeti (AL &amp; ⚡ Tepki AL)",
-                "• <code>/ai THYAO</code> — Yapay Zekâ hisse özeti ve risk değerlendirmesi",
-                "• <code>/sor BIST 100 F/K 12 altı yükselen</code> — Doğal dille BIST tarama",
-                "• <code>/karne</code> — Botun canlı sinyal performans karnesi",
-                "• <code>/analiz THYAO [1d|4h]</code> — Detaylı teknik, temel &amp; ATR risk planı",
-                "• <code>/favori THYAO</code> — Kişisel takip listen (AL sinyali gelince bildirim)",
-                "• <code>/alarm THYAO 320</code> — Fiyat / sinyal alarmı (<code>/alarmlar</code>, <code>/alarmsil</code>)",
-                "• <code>/rejim</code> · <code>/tara bist30</code> · <code>/backtest ASELS</code> · <code>/portfoy</code>",
+                "👇 <b>Aşağıdaki butonlardan tek dokunuşla seçim yapabilirsin!</b>",
                 "",
-                "<i>💡 İpucu: Direkt hisse kodu (ör. THYAO) veya Türkçe soru yazarak da tarama yapabilirsin.</i>",
-                "<i>⚠️ Yatırım tavsiyesi değildir; istatistiksel analiz amaçlıdır.</i>",
+                "• <b>💎 AI Altın Fırsatlar</b> — 649 hisseden 3'lü ML + Beklenen Getiri (EV%) onaylı en iyi 5 kurulum",
+                "• <b>📊 649 BIST Tarama</b> — Anlık AL &amp; ⚡ Tepki AL taraması",
+                "• <b>🗞️ Sabah/Akşam Bülten</b> — 09:45 ve 18:15 otomatik AI bülteni",
+                "• <b>⭐ Favoriler &amp; 🔔 Alarmlar</b> — Sinyal dönüşü ve KAP/VBTS radarı",
+                "",
+                "<i>💡 İpucu: Mesaj olarak direkt hisse kodu (ör. <code>THYAO</code>) veya Türkçe soru (ör. <code>BIST 100 ucuz hisseler</code>) yazabilirsin.</i>",
             ]
         )
 
@@ -542,7 +786,77 @@ class InteractiveTelegramBot:
         update: dict[str, Any],
         send_reply: bool = True,
     ) -> dict[str, Any]:
-        """Handle a single incoming Telegram Webhook JSON update securely."""
+        """Handle an incoming Telegram Webhook JSON update (message OR clickable inline button callback_query)."""
+        api_base = f"https://api.telegram.org/bot{self.bot_token}" if self.bot_token else ""
+
+        # 1. Handle inline button press (callback_query)
+        cb = update.get("callback_query")
+        if cb:
+            cb_id = str(cb.get("id") or "")
+            cb_data = str(cb.get("data") or "").strip()
+            cb_msg = cb.get("message") or {}
+            chat_id = str((cb_msg.get("chat") or {}).get("id") or (cb.get("from") or {}).get("id") or "").strip()
+            msg_id = cb_msg.get("message_id")
+            if not chat_id or not cb_data:
+                return {"handled": False, "reason": "empty_callback"}
+            if not self.public_mode and self.allowed_chat_id and not self._is_admin(chat_id):
+                return {"handled": False, "reason": "unauthorized_chat", "chat_id": chat_id}
+
+            is_private = not chat_id.startswith("-")
+            # Immediately acknowledge button press so Telegram stops the spinner
+            if send_reply and api_base and cb_id:
+                try:
+                    httpx.post(
+                        f"{api_base}/answerCallbackQuery",
+                        json={"callback_query_id": cb_id, "text": "⏳ İşleniyor…"},
+                        timeout=6.0,
+                    )
+                except Exception:
+                    pass
+
+            reply, reply_markup, toast_txt, edit_in_place = self.handle_callback_query(
+                cb_data, sender_chat_id=chat_id, is_private=is_private
+            )
+            sent = False
+            error: str | None = None
+            if send_reply and api_base:
+                body: dict[str, Any] = {
+                    "chat_id": chat_id,
+                    "text": reply,
+                    "parse_mode": "HTML",
+                    "disable_web_page_preview": True,
+                }
+                if reply_markup:
+                    body["reply_markup"] = reply_markup
+                try:
+                    if edit_in_place and msg_id:
+                        edit_body = {**body, "message_id": msg_id}
+                        resp = httpx.post(f"{api_base}/editMessageText", json=edit_body, timeout=15.0)
+                        sent = bool(resp.status_code == 200 and resp.json().get("ok"))
+                        if not sent:
+                            resp = httpx.post(f"{api_base}/sendMessage", json=body, timeout=15.0)
+                            sent = bool(resp.status_code == 200 and resp.json().get("ok"))
+                    else:
+                        resp = httpx.post(f"{api_base}/sendMessage", json=body, timeout=15.0)
+                        sent = bool(resp.status_code == 200 and resp.json().get("ok"))
+                    if not sent:
+                        error = resp.text[:200]
+                except Exception as exc:
+                    error = str(exc)
+
+            return {
+                "handled": True,
+                "type": "callback_query",
+                "chat_id": chat_id,
+                "callback_data": cb_data,
+                "toast": toast_txt,
+                "reply_html": reply,
+                "reply_markup": reply_markup,
+                "sent": sent,
+                "error": error,
+            }
+
+        # 2. Handle regular text message / slash command
         msg = update.get("message") or update.get("edited_message") or {}
         chat_id = str((msg.get("chat") or {}).get("id", "")).strip()
         text = str(msg.get("text") or "").strip()
@@ -552,27 +866,22 @@ class InteractiveTelegramBot:
         if not self.public_mode and self.allowed_chat_id and not self._is_admin(chat_id):
             return {"handled": False, "reason": "unauthorized_chat", "chat_id": chat_id}
 
+        is_private = not chat_id.startswith("-")
         cmd_head = text.split()[0].lower().split("@")[0]
-        reply = self.handle_command(text, sender_chat_id=chat_id)
+        reply, reply_markup = self.handle_command_rich(text, sender_chat_id=chat_id, is_private=is_private)
         sent = False
         error: str | None = None
-        if send_reply and self.bot_token:
-            api_base = f"https://api.telegram.org/bot{self.bot_token}"
-            is_private = not chat_id.startswith("-")
-            body: dict[str, Any] = {
+        if send_reply and api_base:
+            body = {
                 "chat_id": chat_id,
                 "text": reply,
                 "parse_mode": "HTML",
                 "disable_web_page_preview": True,
             }
-            if self.public_base_url.startswith("https://") and cmd_head in ("/start", "/yardim", "/help"):
-                app_url = f"{self.public_base_url}/?v=500"
-                btn = (
-                    {"text": "📊 BIST Quant v5.0 Terminalini Aç", "web_app": {"url": app_url}}
-                    if is_private
-                    else {"text": "📊 BIST Quant v5.0 Terminalini Aç", "url": app_url}
-                )
-                body["reply_markup"] = {"inline_keyboard": [[btn]]}
+            if reply_markup:
+                body["reply_markup"] = reply_markup
+            if self.public_base_url.startswith("https://") and cmd_head in ("/start", "/yardim", "/help", "/menu"):
+                app_url = f"{self.public_base_url}/?v=600"
                 if is_private and chat_id.isdigit():
                     try:
                         httpx.post(
@@ -581,7 +890,7 @@ class InteractiveTelegramBot:
                                 "chat_id": int(chat_id),
                                 "menu_button": {
                                     "type": "web_app",
-                                    "text": "Terminal",
+                                    "text": "📈 BIST Quant v6",
                                     "web_app": {"url": app_url},
                                 },
                             },
@@ -599,9 +908,11 @@ class InteractiveTelegramBot:
 
         return {
             "handled": True,
+            "type": "message",
             "chat_id": chat_id,
             "command": text,
             "reply_html": reply,
+            "reply_markup": reply_markup,
             "sent": sent,
             "error": error,
         }
@@ -611,7 +922,7 @@ class InteractiveTelegramBot:
         public_base_url: str,
         secret_token: str = "",
     ) -> dict[str, Any]:
-        """Register FastAPI /api/webhooks/telegram URL and Turkish slash menu with Telegram Bot API."""
+        """Register FastAPI /api/webhooks/telegram URL (with callback_query enabled) and v6.0 menu."""
         if not self.bot_token:
             raise ValueError("TELEGRAM_BOT_TOKEN tanımlı değil.")
         base_url = public_base_url.strip().rstrip("/")
@@ -620,7 +931,11 @@ class InteractiveTelegramBot:
 
         webhook_url = f"{base_url}/api/webhooks/telegram"
         api_base = f"https://api.telegram.org/bot{self.bot_token}"
-        payload: dict[str, Any] = {"url": webhook_url, "drop_pending_updates": False}
+        payload: dict[str, Any] = {
+            "url": webhook_url,
+            "drop_pending_updates": False,
+            "allowed_updates": ["message", "edited_message", "callback_query"],
+        }
         clean_secret = "".join(ch for ch in (secret_token or "") if ch.isalnum() or ch in "_-")[:256]
         if clean_secret:
             payload["secret_token"] = clean_secret
@@ -629,23 +944,23 @@ class InteractiveTelegramBot:
         wh_json = r.json()
 
         cmds = [
-            {"command": "tum", "description": "Tüm 649 BIST canlı tarama özeti (AL & Tepki AL)"},
+            {"command": "start", "description": "Tıklanabilir Ana Menü & Butonlar"},
+            {"command": "firsatlar", "description": "💎 AI Altın Fırsatlar (ML + EV% En İyi 5)"},
+            {"command": "tum", "description": "649 BIST canlı tarama özeti (AL & Tepki)"},
             {"command": "ai", "description": "Yapay Zekâ hisse özeti (ör: /ai THYAO)"},
             {"command": "sor", "description": "Doğal Türkçe tarama (ör: /sor BIST 100 ucuz)"},
-            {"command": "karne", "description": "Botun canlı sinyal performans karnesi"},
-            {"command": "analiz", "description": "Detaylı teknik analiz (ör: /analiz THYAO)"},
-            {"command": "favori", "description": "Takip listesi ekle/gör (ör: /favori THYAO)"},
+            {"command": "karne", "description": "Canlı şeffaf sinyal performans karnesi"},
+            {"command": "abone", "description": "🗞️ 09:45 Sabah & 18:15 Kapanış AI Bülteni"},
+            {"command": "favori", "description": "Takip listem (AL & KAP/VBTS bildirimi)"},
             {"command": "alarm", "description": "Fiyat veya AL alarmı kur (ör: /alarm THYAO 325)"},
-            {"command": "alarmlar", "description": "Kayıtlı alarmları listele (/alarmsil ID)"},
-            {"command": "rejim", "description": "XU100 piyasa rejimi ve piyasa genişliği"},
-            {"command": "portfoy", "description": "Kişisel sanal portföy ve açık pozisyonlar"},
+            {"command": "portfoy", "description": "Kişisel sanal portföyüm"},
         ]
         httpx.post(f"{api_base}/setMyCommands", json={"commands": cmds}, timeout=10.0)
-        app_url = f"{base_url}/?v=500"
+        app_url = f"{base_url}/?v=600"
         try:
             httpx.post(
                 f"{api_base}/setChatMenuButton",
-                json={"menu_button": {"type": "web_app", "text": "Terminal", "web_app": {"url": app_url}}},
+                json={"menu_button": {"type": "web_app", "text": "📈 BIST Quant v6", "web_app": {"url": app_url}}},
                 timeout=10.0,
             )
         except Exception:
@@ -658,7 +973,7 @@ class InteractiveTelegramBot:
                         "chat_id": int(self.allowed_chat_id),
                         "menu_button": {
                             "type": "web_app",
-                            "text": "Terminal",
+                            "text": "📈 BIST Quant v6",
                             "web_app": {"url": app_url},
                         },
                     },

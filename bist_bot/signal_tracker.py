@@ -48,11 +48,107 @@ class SignalTracker:
                     max_return_pct REAL NOT NULL DEFAULT 0,
                     status TEXT NOT NULL DEFAULT 'OPEN',
                     closed_at REAL,
+                    setup_type TEXT NOT NULL DEFAULT 'GENERAL',
+                    regime_state TEXT NOT NULL DEFAULT 'CAUTION',
                     UNIQUE (symbol, created_date, signal)
                 )
                 """
             ]
         )
+        # Safe forward migration for existing v5.0 DBs
+        for alter_sql in (
+            "ALTER TABLE signal_journal ADD COLUMN setup_type TEXT NOT NULL DEFAULT 'GENERAL'",
+            "ALTER TABLE signal_journal ADD COLUMN regime_state TEXT NOT NULL DEFAULT 'CAUTION'",
+        ):
+            try:
+                self.db.execute(alter_sql)
+            except Exception:
+                pass
+
+    def record_alpha_picks(self, picks: list[dict[str, Any]], regime_state: str = "CAUTION") -> int:
+        """Record AI Alpha Engine top picks with their exact setup_type for self-learning."""
+        if not picks:
+            return 0
+        now = time.time()
+        today_str = datetime.now(ZoneInfo("Europe/Istanbul")).strftime("%Y-%m-%d")
+        recorded = 0
+        for p in picks:
+            sym = str(p.get("symbol") or "").upper()
+            px = float(p.get("price") or 0.0)
+            if not sym or px <= 0:
+                continue
+            setup = str(p.get("setup_type") or "ALPHA_PICK").upper()
+            sig_key = f"ALPHA_{setup}"
+            exists = self.db.fetchone(
+                "SELECT id FROM signal_journal WHERE symbol = ? AND created_date = ? AND signal = ?",
+                (sym, today_str, sig_key),
+            )
+            if exists:
+                continue
+            tp = p.get("trade_plan") or {}
+            sl = float(tp.get("stop_loss") or round(px * 0.95, 2))
+            tp1 = float(tp.get("take_profit_1") or round(px * 1.07, 2))
+            tp2 = float(tp.get("take_profit_2") or round(px * 1.14, 2))
+            self.db.execute(
+                """
+                INSERT INTO signal_journal
+                (symbol, signal, signal_tr, score, entry_price, stop_loss, tp1, tp2,
+                 created_date, created_at, last_price, peak_price, current_return_pct, max_return_pct,
+                 status, setup_type, regime_state)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'OPEN', ?, ?)
+                """,
+                (
+                    sym,
+                    sig_key,
+                    f"💎 {p.get('setup_label_tr') or 'AI Alpha'}",
+                    float(p.get("alpha_score") or p.get("composite_score") or 0.0),
+                    px,
+                    sl,
+                    tp1,
+                    tp2,
+                    today_str,
+                    now,
+                    px,
+                    px,
+                    setup,
+                    str(regime_state or "CAUTION").upper(),
+                ),
+            )
+            recorded += 1
+        return recorded
+
+    def get_setup_performance(self) -> dict[str, dict[str, Any]]:
+        """Compute live empirical win-rate & adaptive weight multiplier per setup_type."""
+        rows = self.db.fetchall(
+            "SELECT setup_type, status, current_return_pct, max_return_pct FROM signal_journal"
+        )
+        buckets: dict[str, list[dict[str, Any]]] = {}
+        for r in rows:
+            st = str(r.get("setup_type") or "GENERAL").upper()
+            buckets.setdefault(st, []).append(r)
+
+        stats: dict[str, dict[str, Any]] = {}
+        for st, items in buckets.items():
+            n = len(items)
+            wins = sum(
+                1
+                for x in items
+                if x["status"] in ("TP1_HIT", "TP2_HIT") or float(x["current_return_pct"]) > 0.2
+            )
+            wr = round((wins / n) * 100.0, 1) if n > 0 else 50.0
+            avg_ret = round(sum(float(x["current_return_pct"]) for x in items) / n, 2) if n > 0 else 0.0
+            # Adaptive Bayesian shrinkage toward 1.0x until at least 5 real samples accumulate
+            mult = 1.0
+            if n >= 5:
+                edge = (wr - 50.0) / 100.0
+                mult = round(max(0.80, min(1.25, 1.0 + edge * 0.6)), 3)
+            stats[st] = {
+                "count": n,
+                "win_rate_pct": wr,
+                "avg_return_pct": avg_ret,
+                "weight_multiplier": mult,
+            }
+        return stats
 
     def sync_with_screener(self, screener_items: list[dict[str, Any]], max_new_per_day: int = 12) -> dict[str, int]:
         """Record today's top fresh BUY/MR signals and evaluate all open journal entries."""
@@ -64,17 +160,17 @@ class SignalTracker:
         item_map = {str(it.get("symbol") or "").upper(): it for it in screener_items if it.get("symbol")}
 
         # 1. Record top fresh actionable signals (deduped per symbol+day+signal)
-        candidates: list[tuple[dict[str, Any], str, str]] = []
+        candidates: list[tuple[dict[str, Any], str, str, str]] = []
         for it in screener_items:
             sig = str(it.get("signal") or "HOLD").upper()
             if sig in ("STRONG_BUY", "BUY") and not it.get("safety_risk"):
-                candidates.append((it, sig, str(it.get("signal_tr") or sig)))
+                candidates.append((it, sig, str(it.get("signal_tr") or sig), "MOMENTUM"))
             elif (it.get("mean_reversion") or {}).get("triggered") and not it.get("safety_risk"):
-                candidates.append((it, "MEAN_REVERSION", "⚡ TEPKİ AL"))
+                candidates.append((it, "MEAN_REVERSION", "⚡ TEPKİ AL", "DIP_REVERSAL"))
 
         candidates.sort(key=lambda t: float(t[0].get("composite_score") or 0.0), reverse=True)
         recorded = 0
-        for it, sig, sig_tr in candidates[:max_new_per_day]:
+        for it, sig, sig_tr, setup_t in candidates[:max_new_per_day]:
             sym = str(it["symbol"]).upper()
             px = float(it.get("price") or 0.0)
             if px <= 0:
@@ -100,10 +196,11 @@ class SignalTracker:
                 """
                 INSERT INTO signal_journal
                 (symbol, signal, signal_tr, score, entry_price, stop_loss, tp1, tp2,
-                 created_date, created_at, last_price, peak_price, current_return_pct, max_return_pct, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'OPEN')
+                 created_date, created_at, last_price, peak_price, current_return_pct, max_return_pct,
+                 status, setup_type)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'OPEN', ?)
                 """,
-                (sym, sig, sig_tr, float(it.get("composite_score") or 0.0), px, sl, tp1, tp2, today_str, now, px, px),
+                (sym, sig, sig_tr, float(it.get("composite_score") or 0.0), px, sl, tp1, tp2, today_str, now, px, px, setup_t),
             )
             recorded += 1
 
@@ -148,7 +245,7 @@ class SignalTracker:
         return {"recorded": recorded, "updated": updated}
 
     def get_scorecard(self, limit: int = 40) -> dict[str, Any]:
-        """Return live transparent signal scorecard metrics and recent tracked signals."""
+        """Return live transparent signal scorecard metrics, setup breakdown, and recent tracked signals."""
         rows = self.db.fetchall(
             "SELECT * FROM signal_journal ORDER BY id DESC LIMIT ?",
             (int(limit),),
@@ -187,5 +284,6 @@ class SignalTracker:
                 "best_symbol": best["symbol"] if best else None,
                 "best_return_pct": round(float(best["max_return_pct"]), 2) if best else None,
             },
+            "setup_stats": self.get_setup_performance(),
             "items": items_out,
         }

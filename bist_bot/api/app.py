@@ -1,4 +1,4 @@
-"""FastAPI REST API & Web Dashboard server for BIST Quant Signal Bot (v5.0)."""
+"""FastAPI REST API & Web Dashboard server for BIST Quant Signal Bot (v6.0)."""
 
 from __future__ import annotations
 
@@ -8,8 +8,10 @@ import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -27,6 +29,7 @@ from bist_bot.ai_analyst import (
     parse_turkish_screener_query,
 )
 from bist_bot.alerts_store import AlertsStore
+from bist_bot.alpha_engine import AlphaEngine, build_digest_message
 from bist_bot.backtest.engine import run_backtest
 from bist_bot.backtest.portfolio_engine import run_portfolio_backtest, run_walk_forward
 from bist_bot.brokers import list_broker_statuses
@@ -37,7 +40,7 @@ from bist_bot.data.fundamentals import FundamentalProfile, FundamentalProvider
 from bist_bot.data.kap_news import KAPNewsMonitor
 from bist_bot.data.yahoo_provider import YahooFinanceProvider, _is_bist_session_open
 from bist_bot.db import get_db_backend_label, is_postgres_active
-from bist_bot.indicators.technical import compute_indicators
+from bist_bot.indicators.technical import compute_indicators, detect_chart_markers
 from bist_bot.ml.meta_labeler import evaluate_meta_probability
 from bist_bot.notifications.telegram import TelegramNotifier
 from bist_bot.notifications.telegram_bot import InteractiveTelegramBot
@@ -199,6 +202,12 @@ class CustomScreenerRequest(BaseModel):
     demo: bool = False
 
 
+class SubscriptionUpdateRequest(BaseModel):
+    chat_id: str | None = None
+    morning_enabled: bool | None = None
+    evening_enabled: bool | None = None
+
+
 def _detect_public_base_url() -> str:
     url = os.getenv("PUBLIC_BASE_URL", "").strip() or os.getenv("RENDER_EXTERNAL_URL", "").strip()
     if not url:
@@ -221,6 +230,43 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     kap_monitor = KAPNewsMonitor(config=cfg)
     bist_screener = AllBistScreener(config=cfg)
     live_provider = LivePatchedMarketProvider(yahoo_provider, bist_screener)
+    alpha_engine = AlphaEngine(
+        screener=bist_screener,
+        provider=live_provider,
+        kap_monitor=kap_monitor,
+        signal_tracker=signal_tracker,
+    )
+
+    def _run_scheduled_digest(slot: str, send_telegram: bool = True, demo: bool = False) -> dict[str, Any]:
+        subs = alerts_store.list_subscribers(slot)
+        if not subs:
+            return {"slot": slot, "subscribers": 0, "sent_count": 0}
+        rt = settings_store.load()
+        today_str = datetime.now(ZoneInfo("Europe/Istanbul")).strftime("%Y-%m-%d")
+        alpha_res = alpha_engine.generate_picks(
+            equity_try=portfolio.get_summary()["total_equity"],
+            risk_per_trade_pct=rt.risk_per_trade_pct,
+            top_n=5,
+            force_refresh=not demo,
+            demo=demo,
+            override_provider=demo_provider if demo else live_provider,
+        )
+        sc_sum = signal_tracker.get_scorecard(limit=10)["summary"]
+        bot_tok = os.getenv("TELEGRAM_BOT_TOKEN", "").strip() or cfg.telegram_bot_token
+        sent_count = 0
+        for cid in subs:
+            if not demo and not alerts_store.record_digest_sent(cid, slot, today_str):
+                continue
+            wl = alerts_store.get_watchlist(chat_id=cid)
+            pf = portfolio.get_summary(chat_id=cid)
+            msg = build_digest_message(slot, alpha_res, wl, pf, sc_sum)
+            if send_telegram and bot_tok:
+                res = TelegramNotifier(bot_token=bot_tok, chat_id=cid, config=cfg).send_text(msg, dry_run=False)
+                if res.get("sent"):
+                    sent_count += 1
+            else:
+                sent_count += 1
+        return {"slot": slot, "subscribers": len(subs), "sent_count": sent_count, "date": today_str}
 
     def _run_alerts_check(send_telegram: bool = True, demo: bool = False) -> dict[str, Any]:
         rt = settings_store.load()
@@ -312,6 +358,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
                     settings_store=settings_store,
                     alerts_store=alerts_store,
                     signal_tracker=signal_tracker,
+                    alpha_engine=alpha_engine,
                     bot_token=bot_tok,
                     config=cfg,
                 )
@@ -328,6 +375,15 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
                         has_active = bool(alerts_store.list_alerts(active_only=True)) or bool(alerts_store.get_all_watchlists())
                         if has_active and _is_bist_session_open():
                             await asyncio.to_thread(_run_alerts_check, True, False)
+
+                        # Scheduled Weekday TRT AI Alpha Digests (09:45 Morning & 18:15 Evening)
+                        now_trt = datetime.now(ZoneInfo("Europe/Istanbul"))
+                        if now_trt.weekday() < 5:
+                            hm = now_trt.hour * 60 + now_trt.minute
+                            if 9 * 60 + 45 <= hm <= 9 * 60 + 58:
+                                await asyncio.to_thread(_run_scheduled_digest, "morning", True, False)
+                            elif 18 * 60 + 15 <= hm <= 18 * 60 + 30:
+                                await asyncio.to_thread(_run_scheduled_digest, "evening", True, False)
                     except asyncio.CancelledError:
                         break
                     except Exception:
@@ -349,7 +405,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     app = FastAPI(
         title="BIST Quant Signal Bot API",
         version=__version__,
-        description="Borsa İstanbul v5.0 — Tüm 649 BIST Enstrümanı, AI Analist, Doğal Dil Tarayıcı, Sinyal Karnesi, Kişisel Portföy, KAP/VBTS Radarı, SSE Canlı Akış & PWA",
+        description="Borsa İstanbul v6.0 — AI Alpha Engine (3'lü Ensemble ML + EV%), Grafik Formasyonları, Otomatik AI Bülten & Tıklanabilir Telegram Bot",
         lifespan=_lifespan,
     )
 
@@ -382,7 +438,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "5.0",
+            "ui_version": "6.0",
             "universe_size": len(BIST_STOCKS),
             "market_open": _is_bist_session_open(),
             "telegram_webhook_ready": bool(pub.startswith("https://") and (os.getenv("TELEGRAM_BOT_TOKEN") or cfg.telegram_bot_token)),
@@ -684,6 +740,42 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
                 pass
         return card
 
+    @app.get("/api/alpha/picks")
+    def api_alpha_picks(
+        top_n: int = Query(5, ge=1, le=10),
+        refresh: bool = Query(False),
+        demo: bool = Query(False),
+    ) -> dict[str, Any]:
+        rt = settings_store.load()
+        return alpha_engine.generate_picks(
+            equity_try=portfolio.get_summary()["total_equity"],
+            risk_per_trade_pct=rt.risk_per_trade_pct,
+            top_n=top_n,
+            force_refresh=refresh,
+            demo=demo,
+            override_provider=_get_provider(demo),
+        )
+
+    @app.get("/api/subscriptions")
+    def api_get_subscription(chat_id: str | None = Query(None)) -> dict[str, Any]:
+        return alerts_store.get_subscription(chat_id=chat_id)
+
+    @app.post("/api/subscriptions")
+    def api_update_subscription(req: SubscriptionUpdateRequest) -> dict[str, Any]:
+        return alerts_store.set_subscription(
+            chat_id=req.chat_id,
+            morning_enabled=req.morning_enabled,
+            evening_enabled=req.evening_enabled,
+        )
+
+    @app.post("/api/alpha/digest/run")
+    def api_run_digest(
+        slot: str = Query("morning", pattern="^(morning|evening)$"),
+        send_telegram: bool = Query(False),
+        demo: bool = Query(False),
+    ) -> dict[str, Any]:
+        return _run_scheduled_digest(slot=slot, send_telegram=send_telegram, demo=demo)
+
     @app.get("/api/kap/radar")
     def api_kap_radar(
         symbols: str = Query("THYAO,ASELS,TUPRS,GARAN"),
@@ -943,6 +1035,17 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             report.kap_catalysts = kap_res.to_dict()
 
         ind = compute_indicators(analysis_df, benchmark_df=bench_rs).tail(bars)
+        markers = detect_chart_markers(ind, max_markers=24)
+
+        # Normalized relative strength vs XU100 (Base = 100 at first visible bar)
+        xu100_rel: list[dict[str, Any]] = []
+        if "RS_Ratio" in ind.columns:
+            rs_valid = ind["RS_Ratio"].dropna()
+            if not rs_valid.empty and float(rs_valid.iloc[0]) > 0:
+                base_rs = float(rs_valid.iloc[0])
+                for ts, val in rs_valid.items():
+                    xu100_rel.append({"date": str(ts)[:16], "value": round(float(val) / base_rs * 100.0, 2)})
+
         candles = [
             {
                 "date": str(ts)[:16],
@@ -967,6 +1070,8 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "report": report.to_dict(),
             "regime": regime.to_dict(),
             "candles": candles,
+            "markers": markers,
+            "xu100_rel": xu100_rel,
             "market_open": market_open,
             "as_of_epoch": int(now_ts),
         }
@@ -1266,7 +1371,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         bot = InteractiveTelegramBot(
             provider=_get_provider(req.demo), portfolio=portfolio,
             settings_store=settings_store, alerts_store=alerts_store,
-            signal_tracker=signal_tracker, config=cfg,
+            signal_tracker=signal_tracker, alpha_engine=alpha_engine, config=cfg,
         )
         return {"command": req.command, "reply_html": bot.handle_command(req.command)}
 
@@ -1294,6 +1399,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             settings_store=settings_store,
             alerts_store=alerts_store,
             signal_tracker=signal_tracker,
+            alpha_engine=alpha_engine,
             bot_token=bot_tok,
             allowed_chat_id=allowed_chat,
             config=cfg,
@@ -1301,14 +1407,24 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             public_base_url=public_base,
         )
 
-        # Fast pre-check before background queueing
-        msg = update.get("message") or update.get("edited_message") or {}
-        chat_id = str((msg.get("chat") or {}).get("id", "")).strip()
-        text = str(msg.get("text") or "").strip()
-        if not chat_id or not text:
-            return {"ok": True, "handled": False, "reason": "no_text_message"}
-        if not public_mode and allowed_chat and not bot._is_admin(chat_id):
-            return {"ok": True, "handled": False, "reason": "unauthorized_chat"}
+        # Fast pre-check supporting BOTH regular messages AND clickable inline button callback_query
+        cb = update.get("callback_query")
+        if cb:
+            cb_msg = cb.get("message") or {}
+            chat_id = str((cb_msg.get("chat") or {}).get("id") or (cb.get("from") or {}).get("id") or "").strip()
+            cb_data = str(cb.get("data") or "").strip()
+            if not chat_id or not cb_data:
+                return {"ok": True, "handled": False, "reason": "empty_callback"}
+            if not public_mode and allowed_chat and not bot._is_admin(chat_id):
+                return {"ok": True, "handled": False, "reason": "unauthorized_chat"}
+        else:
+            msg = update.get("message") or update.get("edited_message") or {}
+            chat_id = str((msg.get("chat") or {}).get("id", "")).strip()
+            text = str(msg.get("text") or "").strip()
+            if not chat_id or not text:
+                return {"ok": True, "handled": False, "reason": "no_text_message"}
+            if not public_mode and allowed_chat and not bot._is_admin(chat_id):
+                return {"ok": True, "handled": False, "reason": "unauthorized_chat"}
 
         if sync or demo:
             res = bot.process_webhook_update(update, send_reply=not demo)
@@ -1330,6 +1446,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             settings_store=settings_store,
             alerts_store=alerts_store,
             signal_tracker=signal_tracker,
+            alpha_engine=alpha_engine,
             bot_token=bot_tok,
             config=cfg,
         )

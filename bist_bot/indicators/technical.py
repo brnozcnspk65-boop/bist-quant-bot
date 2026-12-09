@@ -398,3 +398,153 @@ def compute_indicators(
         out["RS_60"] = 0.0
 
     return out
+
+
+def detect_chart_markers(ind: pd.DataFrame, max_markers: int = 24) -> list[dict[str, object]]:
+    """Detect automatic TradingView chart markers: SuperTrend flips, Golden/Death Cross, Divergences & Squeeze Breakouts."""
+    if ind is None or len(ind) < 5:
+        return []
+
+    markers: list[dict[str, object]] = []
+    last_div_bull_i = -10
+    last_div_bear_i = -10
+    last_sq_i = -10
+    last_dc_i = -10
+
+    idx_list = list(ind.index)
+    for i in range(1, len(ind)):
+        row = ind.iloc[i]
+        prev = ind.iloc[i - 1]
+        dt = str(idx_list[i])[:16]
+        close = float(row["Close"])
+        rvol = float(row.get("RVOL", 1.0))
+
+        # 1. SuperTrend Flips
+        st_cur = int(row.get("ST_Dir", 0))
+        st_prev = int(prev.get("ST_Dir", 0))
+        if st_cur == 1 and st_prev == -1:
+            markers.append(
+                {
+                    "date": dt,
+                    "type": "SUPERTREND_BUY",
+                    "position": "belowBar",
+                    "shape": "arrowUp",
+                    "color": "#10b981",
+                    "text": "AL",
+                    "label_tr": "🟢 SuperTrend AL Kırılımı",
+                    "price": round(close, 2),
+                }
+            )
+        elif st_cur == -1 and st_prev == 1:
+            markers.append(
+                {
+                    "date": dt,
+                    "type": "SUPERTREND_SELL",
+                    "position": "aboveBar",
+                    "shape": "arrowDown",
+                    "color": "#f43f5e",
+                    "text": "SAT",
+                    "label_tr": "🔴 SuperTrend SAT Dönüşü",
+                    "price": round(close, 2),
+                }
+            )
+
+        # 2. Golden Cross / Death Cross (EMA50 x EMA200)
+        e50_c, e200_c = float(row.get("EMA50", 0.0)), float(row.get("EMA200", 0.0))
+        e50_p, e200_p = float(prev.get("EMA50", 0.0)), float(prev.get("EMA200", 0.0))
+        if e50_p <= e200_p and e50_c > e200_c:
+            markers.append(
+                {
+                    "date": dt,
+                    "type": "GOLDEN_CROSS",
+                    "position": "belowBar",
+                    "shape": "circle",
+                    "color": "#f59e0b",
+                    "text": "GOLDEN",
+                    "label_tr": "⭐ Golden Cross (EMA50 > EMA200)",
+                    "price": round(close, 2),
+                }
+            )
+        elif e50_p >= e200_p and e50_c < e200_c:
+            markers.append(
+                {
+                    "date": dt,
+                    "type": "DEATH_CROSS",
+                    "position": "aboveBar",
+                    "shape": "circle",
+                    "color": "#ef4444",
+                    "text": "DEATH",
+                    "label_tr": "⚠️ Death Cross (EMA50 < EMA200)",
+                    "price": round(close, 2),
+                }
+            )
+
+        # 3. Bollinger Squeeze Upward Breakout
+        sq_prev = bool(prev.get("BB_Squeeze", False))
+        sq_cur = bool(row.get("BB_Squeeze", False))
+        if sq_prev and not sq_cur and close > float(row.get("EMA21", close)) and rvol >= 1.25 and (i - last_sq_i) >= 6:
+            last_sq_i = i
+            markers.append(
+                {
+                    "date": dt,
+                    "type": "SQUEEZE_BREAKOUT",
+                    "position": "belowBar",
+                    "shape": "arrowUp",
+                    "color": "#38bdf8",
+                    "text": "SIKIŞMA",
+                    "label_tr": f"⚡ Sıkışma Yukarı Kırılımı (RVOL {rvol:.1f}x)",
+                    "price": round(close, 2),
+                }
+            )
+
+        # 4. 20-Bar Donchian High Breakout with Volume
+        dc_hi = row.get("DC_High20")
+        if dc_hi is not None and not pd.isna(dc_hi) and close > float(dc_hi) and rvol >= 1.45 and (i - last_dc_i) >= 10:
+            last_dc_i = i
+            markers.append(
+                {
+                    "date": dt,
+                    "type": "DONCHIAN_BREAKOUT",
+                    "position": "belowBar",
+                    "shape": "arrowUp",
+                    "color": "#22c55e",
+                    "text": "KIRILIM",
+                    "label_tr": f"🚀 20G Direnç Kırılımı (RVOL {rvol:.1f}x)",
+                    "price": round(close, 2),
+                }
+            )
+
+        # 5. RSI / MACD Bullish & Bearish Divergences (debounced by 6 bars)
+        bull_div = bool(row.get("RSI_Bull_Div", False) or row.get("MACD_Bull_Div", False))
+        bear_div = bool(row.get("RSI_Bear_Div", False) or row.get("MACD_Bear_Div", False))
+        if bull_div and (i - last_div_bull_i) >= 6:
+            last_div_bull_i = i
+            markers.append(
+                {
+                    "date": dt,
+                    "type": "BULL_DIV",
+                    "position": "belowBar",
+                    "shape": "circle",
+                    "color": "#a78bfa",
+                    "text": "BOĞA DİV",
+                    "label_tr": "🟣 Pozitif Uyumsuzluk (Boğa Diverjans)",
+                    "price": round(close, 2),
+                }
+            )
+        if bear_div and (i - last_div_bear_i) >= 6:
+            last_div_bear_i = i
+            markers.append(
+                {
+                    "date": dt,
+                    "type": "BEAR_DIV",
+                    "position": "aboveBar",
+                    "shape": "circle",
+                    "color": "#fb923c",
+                    "text": "AYI DİV",
+                    "label_tr": "🟠 Negatif Uyumsuzluk (Ayı Diverjans)",
+                    "price": round(close, 2),
+                }
+            )
+
+    return markers[-max_markers:]
+

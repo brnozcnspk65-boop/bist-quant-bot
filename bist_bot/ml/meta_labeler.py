@@ -1,14 +1,15 @@
-"""Triple-Barrier + ML Meta-Labeling Classifier for BIST Signal Filtering (v3.0).
+"""Triple-Barrier + 3-Model Ensemble ML Meta-Labeling Classifier for BIST Alpha Filtering (v6.0).
 
 Inspired by Marcos López de Prado's Meta-Labeling framework:
   - Labels historical bars using a causal Triple-Barrier scheme:
       Upper barrier: +2.0 * ATR (TP1 hit first -> y = 1)
       Lower barrier: -1.5 * ATR (SL hit first  -> y = 0)
       Vertical barrier: 15 trading bars (positive close -> 1 else 0)
-  - Trains a HistGradientBoostingClassifier strictly on past completed barriers
-    (zero lookahead / purged embargo of 15 bars before latest bar).
-  - Predicts calibrated probability (0..100%) that the current setup reaches TP1
-    before Stop-Loss, plus out-of-sample walk-forward accuracy/AUC.
+  - Trains a 3-model Purged Ensemble strictly on past completed barriers
+    (HistGradientBoosting + RandomForest + StandardScaled LogisticRegression)
+    with a purged embargo before out-of-sample evaluation.
+  - Outputs calibrated win probability (0..100%), OOS accuracy/AUC, and
+    cross-model agreement to filter out false breakouts and lift win rate.
 """
 
 from __future__ import annotations
@@ -18,8 +19,11 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, roc_auc_score
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 
 from bist_bot.indicators.technical import compute_indicators
 
@@ -38,19 +42,25 @@ FEATURE_COLS = [
     "Dist_EMA21",
     "Dist_EMA50",
     "Dist_EMA200",
+    "BB_Squeeze_Flag",
+    "OBV_Bull_Flag",
+    "Bull_Div_Flag",
 ]
 
 
 @dataclass
 class MetaLabelResult:
     symbol: str
-    win_probability_pct: float       # 0..100 calibrated ML probability
+    win_probability_pct: float       # 0..100 calibrated Ensemble ML probability
     passed_filter: bool              # True if prob >= threshold (default 52%)
-    verdict_tr: str                  # "Yüksek Olasılık", "Dengeli", "Düşük Olasılık (Filtrele)"
+    verdict_tr: str                  # Turkish summary verdict
     oos_accuracy_pct: float
     oos_auc: float
     samples_trained: int
     top_features: list[dict[str, Any]]
+    model_agreement_pct: float = 100.0
+    ensemble_models: str = "HGB + RF + LogReg"
+    auc_reliable: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -64,6 +74,14 @@ def _build_feature_frame(ind: pd.DataFrame) -> pd.DataFrame:
     f["Dist_EMA21"] = (close - ind["EMA21"]) / close * 100.0
     f["Dist_EMA50"] = (close - ind["EMA50"]) / close * 100.0
     f["Dist_EMA200"] = (close - ind["EMA200"]) / close * 100.0
+    f["BB_Squeeze_Flag"] = ind["BB_Squeeze"].astype(float) if "BB_Squeeze" in ind else 0.0
+    if "OBV" in ind and "OBV_EMA20" in ind:
+        f["OBV_Bull_Flag"] = (ind["OBV"] > ind["OBV_EMA20"]).astype(float)
+    else:
+        f["OBV_Bull_Flag"] = 0.0
+    bull_r = ind["RSI_Bull_Div"].astype(float) if "RSI_Bull_Div" in ind else 0.0
+    bull_m = ind["MACD_Bull_Div"].astype(float) if "MACD_Bull_Div" in ind else 0.0
+    f["Bull_Div_Flag"] = np.clip(bull_r + bull_m, 0.0, 1.0)
     return f.replace([np.inf, -np.inf], np.nan).fillna(0.0)
 
 
@@ -102,6 +120,53 @@ def _triple_barrier_labels(
     return pd.Series(labels, index=df.index)
 
 
+def _make_ensemble() -> list[tuple[float, Any]]:
+    """Lightweight 3-model tabular ensemble tuned for 150-500 bar BIST equity series."""
+    hgb = HistGradientBoostingClassifier(
+        max_iter=65,
+        max_depth=3,
+        learning_rate=0.06,
+        min_samples_leaf=12,
+        l2_regularization=1.5,
+        random_state=42,
+    )
+    rf = RandomForestClassifier(
+        n_estimators=60,
+        max_depth=4,
+        min_samples_leaf=8,
+        random_state=42,
+        n_jobs=1,
+    )
+    lr = make_pipeline(
+        StandardScaler(),
+        LogisticRegression(C=0.45, max_iter=300, random_state=42),
+    )
+    return [(0.45, hgb), (0.30, rf), (0.25, lr)]
+
+
+def _fit_predict_ensemble(
+    X_tr: pd.DataFrame,
+    y_tr: pd.Series,
+    X_eval: pd.DataFrame,
+) -> tuple[np.ndarray, list[np.ndarray]]:
+    models = _make_ensemble()
+    blended = np.zeros(len(X_eval), dtype=float)
+    per_model: list[np.ndarray] = []
+    w_sum = 0.0
+    for weight, mdl in models:
+        try:
+            mdl.fit(X_tr, y_tr)
+            p = mdl.predict_proba(X_eval)[:, 1]
+            blended += weight * p
+            per_model.append(p)
+            w_sum += weight
+        except Exception:
+            continue
+    if w_sum <= 0:
+        return np.full(len(X_eval), 0.5, dtype=float), []
+    return blended / w_sum, per_model
+
+
 def evaluate_meta_probability(
     symbol: str,
     df: pd.DataFrame,
@@ -109,7 +174,7 @@ def evaluate_meta_probability(
     horizon: int = 15,
     prob_threshold: float = 52.0,
 ) -> MetaLabelResult:
-    """Train purged historical Triple-Barrier ML model and score the latest bar."""
+    """Train purged historical Triple-Barrier 3-Model Ensemble ML and score the latest bar."""
     if df is None or len(df) < 150:
         return MetaLabelResult(
             symbol=symbol,
@@ -120,6 +185,8 @@ def evaluate_meta_probability(
             oos_auc=0.5,
             samples_trained=0,
             top_features=[],
+            model_agreement_pct=50.0,
+            auc_reliable=False,
         )
 
     ind = compute_indicators(df, benchmark_df=benchmark_df)
@@ -140,49 +207,54 @@ def evaluate_meta_probability(
             oos_auc=0.5,
             samples_trained=len(X_valid),
             top_features=[],
+            model_agreement_pct=50.0,
+            auc_reliable=False,
         )
 
-    # Purged chronological split (75% train, embargo = horizon, 25% OOS validation)
+    # Purged chronological split (72% train, embargo = horizon, ~28% OOS validation)
     split = int(len(X_valid) * 0.72)
     embargo = min(horizon, max(5, len(X_valid) - split - 15))
     X_tr, y_tr = X_valid.iloc[:split], y_valid.iloc[:split]
     X_te, y_te = X_valid.iloc[split + embargo :], y_valid.iloc[split + embargo :]
 
-    clf = HistGradientBoostingClassifier(
-        max_iter=70,
-        max_depth=3,
-        learning_rate=0.06,
-        min_samples_leaf=12,
-        l2_regularization=1.5,
-        random_state=42,
-    )
-
     oos_acc = 50.0
     oos_auc = 0.5
     if len(X_te) >= 15 and y_tr.nunique() == 2 and y_te.nunique() == 2:
-        clf.fit(X_tr, y_tr)
-        probs_te = clf.predict_proba(X_te)[:, 1]
+        probs_te, _ = _fit_predict_ensemble(X_tr, y_tr, X_te)
         preds_te = (probs_te >= 0.5).astype(int)
         oos_acc = round(float(accuracy_score(y_te, preds_te) * 100.0), 1)
         oos_auc = round(float(roc_auc_score(y_te, probs_te)), 3)
 
     # Final fit on all purged completed historical barriers (strictly excluding last `horizon` bars!)
-    clf.fit(X_valid, y_valid)
-    latest_prob = float(clf.predict_proba(X_all.iloc[[-1]])[0, 1] * 100.0)
-    latest_prob = round(latest_prob, 1)
+    latest_arr, per_model = _fit_predict_ensemble(X_valid, y_valid, X_all.iloc[[-1]])
+    latest_prob = float(latest_arr[0] * 100.0)
 
-    # Compute simple correlation-based feature salience for explainability
-    corrs = X_valid.apply(lambda col: abs(float(np.corrcoef(col.values, y_valid.values)[0, 1])) if col.std() > 1e-9 else 0.0)
+    # Shrink extreme probability slightly toward 50% if OOS AUC is weak (statistical humility)
+    auc_reliable = oos_auc >= 0.52
+    if not auc_reliable:
+        latest_prob = 50.0 + (latest_prob - 50.0) * 0.65
+    latest_prob = round(float(np.clip(latest_prob, 5.0, 95.0)), 1)
+
+    if len(per_model) >= 2:
+        spread = float(np.std([float(p[0] * 100.0) for p in per_model]))
+        agreement = round(float(np.clip(100.0 - spread * 2.5, 40.0, 100.0)), 1)
+    else:
+        agreement = 75.0
+
+    # Compute correlation-based feature salience for explainability
+    corrs = X_valid.apply(
+        lambda col: abs(float(np.corrcoef(col.values, y_valid.values)[0, 1])) if col.std() > 1e-9 else 0.0
+    )
     top_feats = [
         {"feature": k, "importance": round(float(v), 3)}
         for k, v in corrs.sort_values(ascending=False).head(4).items()
     ]
 
     passed = latest_prob >= prob_threshold
-    if latest_prob >= 62.0:
-        verdict = "Yüksek ML Onayı (Güçlü)"
+    if latest_prob >= 62.0 and auc_reliable:
+        verdict = "Yüksek Topluluk ML Onayı (Güçlü)"
     elif latest_prob >= prob_threshold:
-        verdict = "Dengeli ML Onayı"
+        verdict = "Dengeli Topluluk ML Onayı"
     else:
         verdict = "Düşük ML Olasılığı (Sahte Kırılım Riski)"
 
@@ -195,4 +267,8 @@ def evaluate_meta_probability(
         oos_auc=oos_auc,
         samples_trained=len(X_valid),
         top_features=top_feats,
+        model_agreement_pct=agreement,
+        ensemble_models="HGB + RF + LogReg",
+        auc_reliable=auc_reliable,
     )
+

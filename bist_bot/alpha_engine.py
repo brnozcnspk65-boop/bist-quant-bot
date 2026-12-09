@@ -1,0 +1,496 @@
+"""2-Stage Institutional AI Alpha Engine for BIST Quant (v6.0).
+
+Stage 1 (649 -> Top 14):
+  - Sector Rotation Momentum Leaderboard (tailwind bonus for leading sectors)
+  - 4 High-R:R Early Setup Detectors (VCP Squeeze, Trend Pullback, Sector Leader + Value, Dip Reversal)
+  - Anti-Chasing Filter (penalizes already-extended +7%+ RSI>74 spikes)
+  - Safety / Liquidity / USD-Illusion Guards + Self-Learning Setup Weights from SignalTracker
+
+Stage 2 (Top 14 -> Top 5 "AI Altın Fırsatlar"):
+  - 3-Model Purged Ensemble ML (HGB + RF + LogReg) Win Probability & OOS AUC check
+  - Multi-Timeframe (4H + 1D) Confirmation & Automatic Chart Pattern / Divergence Markers
+  - KAP / VBTS Catalyst Guard (rejects fresh VBTS penalty headlines)
+  - Mathematical Expected Value (EV%) & Quarter-Kelly Sizing + Sector Diversity Cap (max 2/sector)
+  - AI Council Turkish Rationale (Gemini LLM if GEMINI_API_KEY configured, else Quant AI)
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import httpx
+
+from bist_bot.data.base import MarketDataProvider
+from bist_bot.data.bist_screener import AllBistScreener
+from bist_bot.data.kap_news import KAPNewsMonitor
+from bist_bot.indicators.technical import compute_indicators, detect_chart_markers
+from bist_bot.ml.meta_labeler import evaluate_meta_probability
+from bist_bot.signal_tracker import SignalTracker
+
+_SETUP_LABELS: dict[str, str] = {
+    "VCP_SQUEEZE": "⚡ Sıkışma Kırılımı (VCP)",
+    "TREND_PULLBACK": "🎯 Trend İçi Pullback",
+    "SECTOR_LEADER": "👑 Sektör Lideri + Değer",
+    "DIP_REVERSAL": "🔄 Onaylı Dip Dönüşü",
+}
+
+
+def _classify_stage1_candidate(
+    it: dict[str, Any],
+    leading_sectors: set[str],
+    setup_multipliers: dict[str, float],
+) -> tuple[float, str, list[str]]:
+    """Score a screener item on early high-R:R alpha setups (anti-chasing)."""
+    sub = str(it.get("submarket") or "")
+    if sub in ("WL", "PMTP") or it.get("safety_risk"):
+        return -999.0, "SKIP", []
+
+    turnover = float(it.get("turnover_try") or 0.0)
+    if turnover < 3_000_000 and sub != "BYF":
+        return -999.0, "SKIP", []
+
+    score = float(it.get("composite_score") or 0.0)
+    rsi = float(it.get("rsi") if it.get("rsi") is not None else 50.0)
+    rvol = float(it.get("rvol") or 1.0)
+    chg = float(it.get("change_pct") or 0.0)
+    perf_1m = float(it.get("perf_1m_pct") or 0.0)
+    sector = str(it.get("sector") or "")
+    fund_grade = str(it.get("fund_grade") or "C")
+    mr_trig = bool((it.get("mean_reversion") or {}).get("triggered"))
+    in_lead_sec = sector in leading_sectors
+
+    # Anti-chasing guard: avoid buying exhausted vertical spikes
+    chase_penalty = 0.0
+    if chg >= 7.5 and rsi >= 72.0:
+        chase_penalty = 24.0
+    elif chg >= 6.0 and rsi >= 68.0:
+        chase_penalty = 12.0
+
+    # Inflation illusion penalty
+    illusion_penalty = 12.0 if it.get("inflation_illusion") else 0.0
+
+    # Evaluate the 4 distinct setups and pick the strongest fit
+    setups: list[tuple[str, float, list[str]]] = []
+
+    # 1. VCP / Squeeze Breakout (fresh volume, healthy RSI 50-67, not overextended)
+    if 48.0 <= rsi <= 67.0 and rvol >= 1.25 and 0.3 <= chg <= 6.2 and score >= 20.0:
+        s_vcp = 45.0 + score * 0.45 + min(22.0, (rvol - 1.0) * 16.0) + (8.0 if in_lead_sec else 0.0)
+        notes = [f"Taze hacimli çıkış (RVOL {rvol:.1f}x, RSI {rsi:.0f})"]
+        if in_lead_sec:
+            notes.append(f"Lider sektör rüzgârı ({sector})")
+        setups.append(("VCP_SQUEEZE", s_vcp, notes))
+
+    # 2. Trend Pullback (uptrending stock pausing gently near support)
+    if 40.0 <= rsi <= 57.0 and -2.5 <= chg <= 2.8 and (score >= 15.0 or perf_1m >= 5.0):
+        s_pb = 42.0 + score * 0.42 + min(15.0, max(0.0, perf_1m) * 0.6) + (10.0 if fund_grade in ("A", "B") else 0.0)
+        notes = [f"Yükseliş trendinde sağlıklı geri çekilme (RSI {rsi:.0f})"]
+        if fund_grade in ("A", "B"):
+            notes.append(f"Güçlü temel bilanço (Not {fund_grade})")
+        setups.append(("TREND_PULLBACK", s_pb, notes))
+
+    # 3. Sector Leader + Fundamental Value Momentum
+    if in_lead_sec and score >= 22.0 and rsi <= 69.0 and fund_grade in ("A", "B"):
+        s_sl = 48.0 + score * 0.48 + (12.0 if fund_grade == "A" else 6.0) + (8.0 if rvol >= 1.15 else 0.0)
+        notes = [f"Lider sektör ({sector}) + Değer/Momentum uyumu (Not {fund_grade})"]
+        setups.append(("SECTOR_LEADER", s_sl, notes))
+
+    # 4. Oversold Dip Reversal (mean-reversion triggered or RSI <= 38 with stabilizing candle)
+    if (mr_trig or rsi <= 38.0) and chg >= -2.5:
+        mr_sc = float((it.get("mean_reversion") or {}).get("score") or 35.0)
+        s_dip = 38.0 + mr_sc * 0.55 + (10.0 if fund_grade in ("A", "B") else 0.0) + (6.0 if chg > 0 else 0.0)
+        notes = [f"Aşırı satım tepki kurulumu (RSI {rsi:.0f})"]
+        setups.append(("DIP_REVERSAL", s_dip, notes))
+
+    if not setups:
+        # Fallback momentum candidate if strong overall score
+        if score >= 35.0 and rsi <= 70.0:
+            setups.append(("SECTOR_LEADER", 35.0 + score * 0.45, [f"Yüksek bileşik teknik güç ({score:+.0f})"]))
+        else:
+            return -999.0, "SKIP", []
+
+    best_type, best_val, best_notes = max(setups, key=lambda x: x[1])
+    # Apply self-learning empirical multiplier from SignalTracker
+    learn_mult = float(setup_multipliers.get(best_type, 1.0))
+    # Slight liquidity/index quality bonus for BIST100/STARS
+    tier_bonus = 6.0 if it.get("is_bist100") else (3.0 if sub == "STARS" else 0.0)
+    final_s1 = (best_val + tier_bonus - chase_penalty - illusion_penalty) * learn_mult
+    return round(final_s1, 2), best_type, best_notes
+
+
+class AlphaEngine:
+    """2-Stage Institutional AI Alpha Engine producing Top-5 high-EV BIST picks."""
+
+    def __init__(
+        self,
+        screener: AllBistScreener,
+        provider: MarketDataProvider,
+        kap_monitor: KAPNewsMonitor,
+        signal_tracker: SignalTracker,
+    ) -> None:
+        self.screener = screener
+        self.provider = provider
+        self.kap_monitor = kap_monitor
+        self.signal_tracker = signal_tracker
+        self._cache: dict[str, tuple[float, dict[str, Any]]] = {}
+
+    def generate_picks(
+        self,
+        equity_try: float = 250_000.0,
+        risk_per_trade_pct: float = 1.5,
+        top_n: int = 5,
+        force_refresh: bool = False,
+        demo: bool = False,
+        override_provider: MarketDataProvider | None = None,
+    ) -> dict[str, Any]:
+        cache_key = f"{top_n}:{demo}"
+        now_ts = time.time()
+        ttl = 180.0 if not demo else 60.0
+        if not force_refresh and cache_key in self._cache:
+            ts, cached = self._cache[cache_key]
+            if now_ts - ts < ttl:
+                return cached
+
+        prov = override_provider or self.provider
+        scr_data = self.screener.screen_all(
+            equity_try=equity_try,
+            risk_per_trade_pct=risk_per_trade_pct,
+            force_refresh=force_refresh and not demo,
+            demo=demo,
+        )
+        items = scr_data.get("items") or []
+        regime = scr_data.get("regime") or {}
+        regime_state = str(regime.get("state") or "CAUTION").upper()
+
+        # Sector rotation leaderboard (top 6 leading sectors)
+        sectors = scr_data.get("sectors") or []
+        ranked_sectors = sorted(
+            sectors,
+            key=lambda s: (float(s.get("avg_score") or 0.0) * 0.6 + float(s.get("avg_change_pct") or 0.0) * 8.0),
+            reverse=True,
+        )
+        leading_sectors = {str(s["sector"]) for s in ranked_sectors[:6] if s.get("sector")}
+        top_sector_names = [str(s["sector"]) for s in ranked_sectors[:4] if s.get("sector")]
+
+        # Self-learning empirical weights from SignalTracker
+        setup_perf = self.signal_tracker.get_setup_performance()
+        setup_multipliers = {k: float(v.get("weight_multiplier", 1.0)) for k, v in setup_perf.items()}
+
+        # Stage 1: Score all 649 stocks & shortlist top 12 candidates
+        stage1: list[tuple[float, str, list[str], dict[str, Any]]] = []
+        for it in items:
+            s1, stype, snotes = _classify_stage1_candidate(it, leading_sectors, setup_multipliers)
+            if s1 > 0:
+                stage1.append((s1, stype, snotes, it))
+        stage1.sort(key=lambda x: x[0], reverse=True)
+        shortlist = stage1[:12]
+
+        # Stage 2: Deep validation (Ensemble ML + 4H MTF + Chart Patterns + KAP/VBTS) concurrently
+        bench_df = prov.get_benchmark(timeframe="1d", force_refresh=False).df
+
+        def _validate_one(entry: tuple[float, str, list[str], dict[str, Any]]) -> dict[str, Any] | None:
+            s1_score, stype, snotes, it = entry
+            sym = str(it["symbol"]).upper()
+            try:
+                ohlcv = prov.get_ohlcv(sym, timeframe="1d", period="2y", force_refresh=False)
+                df = ohlcv.df
+                if df is None or len(df) < 40:
+                    return None
+                if not demo:
+                    df, _ = self.screener.patch_df_with_live_bar(sym, df, ohlcv.source, timeframe="1d", force_refresh=False)
+
+                ml = evaluate_meta_probability(sym, df, benchmark_df=bench_df)
+                ind = compute_indicators(df, benchmark_df=bench_df)
+                markers = detect_chart_markers(ind.tail(90), max_markers=8)
+                recent_markers = markers[-3:] if markers else []
+                bull_marker_bonus = 0.0
+                pattern_tags: list[str] = []
+                for mk in recent_markers:
+                    mt = str(mk.get("type") or "")
+                    if mt in ("SUPERTREND_BUY", "GOLDEN_CROSS", "SQUEEZE_BREAKOUT", "DONCHIAN_BREAKOUT", "BULL_DIV"):
+                        bull_marker_bonus += 4.5
+                        pattern_tags.append(str(mk.get("text") or mt))
+                    elif mt in ("SUPERTREND_SELL", "DEATH_CROSS", "BEAR_DIV"):
+                        bull_marker_bonus -= 5.0
+
+                # 4H MTF quick check (trend alignment)
+                mtf_aligned = True
+                if not demo:
+                    try:
+                        df4 = prov.get_ohlcv(sym, timeframe="4h", period="60d", force_refresh=False).df
+                        if df4 is not None and len(df4) >= 30:
+                            c4 = float(df4["Close"].iloc[-1])
+                            e21_4 = float(df4["Close"].ewm(span=21, adjust=False).mean().iloc[-1])
+                            mtf_aligned = c4 >= e21_4 * 0.992
+                    except Exception:
+                        mtf_aligned = True
+
+                # KAP / VBTS safety guard (reject active VBTS restrictions)
+                kap_score = 0.0
+                kap_label = "Nötr"
+                if not demo:
+                    try:
+                        kap_res = self.kap_monitor.fetch_catalysts(sym, force_refresh=False)
+                        if kap_res.has_vbts_news:
+                            return None  # Hard exclude active VBTS risk from Alpha picks
+                        kap_score = float(kap_res.catalyst_score)
+                        kap_label = kap_res.label_tr
+                    except Exception:
+                        pass
+
+                tp = it.get("trade_plan") or {}
+                px = float(it.get("price") or float(df["Close"].iloc[-1]))
+                sl = float(tp.get("stop_loss") or round(px * 0.95, 2))
+                tp1 = float(tp.get("take_profit_1") or round(px * 1.08, 2))
+                tp2 = float(tp.get("take_profit_2") or round(px * 1.15, 2))
+                stop_pct = max(1.2, ((px - sl) / px) * 100.0) if px > sl else 4.5
+                tp1_pct = max(2.0, ((tp1 - px) / px) * 100.0) if tp1 > px else 7.5
+                rr_ratio = round(tp1_pct / stop_pct, 2)
+
+                # Calibrated Win Probability (blend Ensemble ML with MTF & pattern confluence)
+                raw_p = float(ml.win_probability_pct)
+                adj_p = raw_p + (3.5 if mtf_aligned else -4.0) + min(5.0, bull_marker_bonus * 0.5)
+                if kap_score >= 12.0:
+                    adj_p += 2.5
+                win_prob = round(max(25.0, min(86.0, adj_p)), 1)
+                p = win_prob / 100.0
+
+                # Mathematical Expected Value (EV%) & Quarter-Kelly sizing %
+                ev_pct = round(p * tp1_pct - (1.0 - p) * stop_pct, 2)
+                b_odds = tp1_pct / stop_pct
+                full_kelly = max(0.0, (p * b_odds - (1.0 - p)) / max(b_odds, 0.1))
+                quarter_kelly_pct = round(min(20.0, full_kelly * 25.0), 1)
+
+                # Unified Alpha Power Score (0..100)
+                auc_bonus = 6.0 if ml.auc_reliable else 0.0
+                mtf_bonus = 6.0 if mtf_aligned else -6.0
+                alpha_raw = (
+                    0.34 * win_prob
+                    + 0.28 * min(100.0, max(0.0, 45.0 + ev_pct * 9.0))
+                    + 0.22 * min(100.0, max(0.0, s1_score))
+                    + 0.16 * min(100.0, max(0.0, 50.0 + float(it.get("composite_score") or 0.0) * 0.5))
+                    + auc_bonus
+                    + mtf_bonus
+                    + min(8.0, max(-8.0, bull_marker_bonus))
+                )
+                alpha_score = round(max(10.0, min(99.0, alpha_raw)), 1)
+
+                # Trailing stop & entry discipline guidance
+                ideal_entry_lo = round(px * 0.992, 2)
+                ideal_entry_hi = round(px * 1.008, 2)
+                why_parts = list(snotes)
+                if pattern_tags:
+                    why_parts.append(f"Formasyon teyidi: {', '.join(dict.fromkeys(pattern_tags))}")
+                why_parts.append(
+                    f"Topluluk ML kazanma olasılığı %{win_prob:.0f} (OOS AUC {ml.oos_auc:.2f}), beklenen getiri EV {ev_pct:+.2f}%"
+                )
+                if mtf_aligned:
+                    why_parts.append("4S + 1G zaman dilimleri uyumlu")
+
+                return {
+                    "symbol": sym,
+                    "name": it.get("name", sym),
+                    "sector": it.get("sector", ""),
+                    "price": round(px, 2),
+                    "price_usd": it.get("price_usd"),
+                    "change_pct": round(float(it.get("change_pct") or 0.0), 2),
+                    "signal": it.get("signal", "BUY"),
+                    "signal_tr": it.get("signal_tr", "AL"),
+                    "composite_score": round(float(it.get("composite_score") or 0.0), 1),
+                    "alpha_score": alpha_score,
+                    "setup_type": stype,
+                    "setup_label_tr": _SETUP_LABELS.get(stype, stype),
+                    "win_probability_pct": win_prob,
+                    "expected_value_pct": ev_pct,
+                    "rr_ratio": rr_ratio,
+                    "kelly_pct": quarter_kelly_pct,
+                    "oos_auc": ml.oos_auc,
+                    "model_agreement_pct": ml.model_agreement_pct,
+                    "mtf_aligned": mtf_aligned,
+                    "in_leading_sector": str(it.get("sector") or "") in leading_sectors,
+                    "fund_grade": it.get("fund_grade", "B"),
+                    "pe_ratio": it.get("pe_ratio"),
+                    "roe_pct": it.get("roe_pct"),
+                    "rsi": round(float(it.get("rsi") or 50.0), 1),
+                    "rvol": round(float(it.get("rvol") or 1.0), 2),
+                    "kap_label_tr": kap_label,
+                    "patterns": list(dict.fromkeys(pattern_tags)),
+                    "ideal_entry_zone": f"₺{ideal_entry_lo:.2f} – ₺{ideal_entry_hi:.2f}",
+                    "trailing_plan_tr": f"TP1 (₺{tp1:.2f}) görülünce stopu girişe (₺{px:.2f}) çek, kalanı TP2 (₺{tp2:.2f})'ye sür.",
+                    "rationale_tr": " · ".join(why_parts[:3]),
+                    "trade_plan": {
+                        "entry_price": round(px, 2),
+                        "stop_loss": round(sl, 2),
+                        "stop_distance_pct": round(stop_pct, 2),
+                        "take_profit_1": round(tp1, 2),
+                        "tp1_gain_pct": round(tp1_pct, 2),
+                        "take_profit_2": round(tp2, 2),
+                        "tp2_gain_pct": round(((tp2 - px) / px) * 100.0, 2) if px > 0 else 0.0,
+                        "suggested_shares": int(tp.get("suggested_shares") or 0),
+                    },
+                }
+            except Exception:
+                return None
+
+        validated: list[dict[str, Any]] = []
+        with ThreadPoolExecutor(max_workers=min(6, max(1, len(shortlist)))) as pool:
+            futs = [pool.submit(_validate_one, entry) for entry in shortlist]
+            for fut in futs:
+                try:
+                    r = fut.result(timeout=14.0)
+                    if r is not None:
+                        validated.append(r)
+                except Exception:
+                    continue
+
+        # Sort by Alpha Score & EV% descending, enforce max 2 picks per sector for diversification
+        validated.sort(key=lambda x: (x["alpha_score"], x["expected_value_pct"], x["win_probability_pct"]), reverse=True)
+        picks: list[dict[str, Any]] = []
+        sec_counts: dict[str, int] = {}
+        for cand in validated:
+            sec = cand["sector"] or "Diğer"
+            if sec_counts.get(sec, 0) >= 2:
+                continue
+            picks.append(cand)
+            sec_counts[sec] = sec_counts.get(sec, 0) + 1
+            if len(picks) >= top_n:
+                break
+
+        # Optional Gemini AI Executive Synthesis for Top Picks when API key is configured
+        ai_headline = _build_alpha_council_headline(picks, regime, top_sector_names)
+
+        # Record Alpha Picks in SignalTracker for real forward self-learning
+        if not demo and picks:
+            try:
+                self.signal_tracker.record_alpha_picks(picks, regime_state=regime_state)
+            except Exception:
+                pass
+
+        result = {
+            "as_of": datetime.now(ZoneInfo("Europe/Istanbul")).strftime("%Y-%m-%d %H:%M TRT"),
+            "scanned_count": len(items),
+            "shortlisted_count": len(shortlist),
+            "validated_count": len(validated),
+            "regime": regime,
+            "leading_sectors": top_sector_names,
+            "setup_learning": setup_perf,
+            "ai_council_note": ai_headline,
+            "picks": picks,
+        }
+        self._cache[cache_key] = (now_ts, result)
+        return result
+
+
+def _build_alpha_council_headline(
+    picks: list[dict[str, Any]],
+    regime: dict[str, Any],
+    leading_sectors: list[str],
+) -> str:
+    """Create a 1-2 sentence Turkish AI Council summary (Gemini if configured, else Quant Council)."""
+    reg_lbl = str(regime.get("label_tr") or "Temkinli")
+    sec_txt = ", ".join(leading_sectors[:3]) if leading_sectors else "Geniş BIST"
+    if not picks:
+        return f"Piyasa rejimi {reg_lbl}. Bugün sıkı ML ve beklenen getiri filtresinden geçen yüksek olasılıklı kurulum sınırlı; nakit disiplini korunmalı."
+
+    avg_p = sum(p["win_probability_pct"] for p in picks) / len(picks)
+    avg_ev = sum(p["expected_value_pct"] for p in picks) / len(picks)
+    fallback = (
+        f"Piyasa rejimi {reg_lbl}; para girişinin öne çıktığı sektörler: {sec_txt}. "
+        f"Seçilen {len(picks)} aday 3'lü Topluluk ML filtresinden geçti (Ort. Kazanma Olasılığı %{avg_p:.0f}, Ort. Beklenen Getiri {avg_ev:+.2f}%)."
+    )
+
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return fallback
+
+    model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash").strip() or "gemini-2.0-flash"
+    compact = [
+        f"{p['symbol']} ({p['setup_label_tr']}, ML %{p['win_probability_pct']:.0f}, EV {p['expected_value_pct']:+.2f}%, R:R {p['rr_ratio']}x)"
+        for p in picks
+    ]
+    prompt = (
+        "Sen BIST kantitatif portföy yöneticisisin. Aşağıdaki ML onaylı 5 hisse ve piyasa rejimine göre "
+        "yatırımcıya 2 kısa Türkçe cümleyle günün stratejik özetini ve risk disiplinini yaz (yatırım tavsiyesi vermeden):\n"
+        f"Rejim: {reg_lbl} | Lider Sektörler: {sec_txt}\nAdaylar: {'; '.join(compact)}"
+    )
+    try:
+        resp = httpx.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}",
+            json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.3, "maxOutputTokens": 180}},
+            timeout=8.0,
+        )
+        if resp.status_code == 200:
+            cands = resp.json().get("candidates") or []
+            parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
+            txt = str(parts[0].get("text") or "").strip() if parts else ""
+            if txt:
+                return txt
+    except Exception:
+        pass
+    return fallback
+
+
+def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
+    """Format Top 5 AI Alpha Picks into crisp, mobile-readable Telegram HTML."""
+    picks = alpha_data.get("picks") or []
+    reg = alpha_data.get("regime") or {}
+    lines = [
+        "💎 <b>BIST QUANT v6.0 — AI ALTIN FIRSATLAR</b>",
+        f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 12 → <b>En İyi {len(picks)}</b>",
+        f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
+        "",
+    ]
+    if not picks:
+        lines.append("Bugün sıkı ML + EV filtresinden geçen aday bulunamadı.")
+    for idx, p in enumerate(picks, 1):
+        tp = p["trade_plan"]
+        mtf_ic = "✅ 4S+1G" if p.get("mtf_aligned") else "⚠️ 1G"
+        lines.append(
+            f"{idx}. <b>{p['symbol']}</b> · ₺{p['price']:.2f} ({p['change_pct']:+.1f}%) | <b>Alpha {p['alpha_score']:.0f}/100</b>\n"
+            f"   {p['setup_label_tr']} | ML: <b>%{p['win_probability_pct']:.0f}</b> | EV: <b>{p['expected_value_pct']:+.2f}%</b> | R:R {p['rr_ratio']}x ({mtf_ic})\n"
+            f"   🛡️ Stop ₺{tp['stop_loss']:.2f} | 🎯 H1 ₺{tp['take_profit_1']:.2f} (+%{tp['tp1_gain_pct']:.1f}) | H2 ₺{tp['take_profit_2']:.2f}"
+        )
+    lines.append("\n<i>👇 Aşağıdaki hisse butonlarına dokunarak AI yorum, analiz veya alarm kurabilirsin.</i>")
+    return "\n".join(lines)
+
+
+def build_digest_message(
+    slot: str,
+    alpha_data: dict[str, Any],
+    watchlist_syms: list[str],
+    portfolio_summary: dict[str, Any],
+    scorecard_summary: dict[str, Any],
+) -> str:
+    """Build personalized Morning (09:45) or Evening (18:15) AI Alpha Digest."""
+    is_morning = slot == "morning"
+    title = "☀️ <b>SABAH AÇILIŞ AI ALPHA BÜLTENİ (09:45)</b>" if is_morning else "🌆 <b>GÜN SONU AI ALPHA KAPANIŞ ÖZETİ (18:15)</b>"
+    reg = alpha_data.get("regime") or {}
+    picks = (alpha_data.get("picks") or [])[:5]
+    lines = [
+        title,
+        f"🏛️ XU100: <b>{reg.get('xu100_close', 0):,.2f}</b> ({reg.get('label_tr', 'Temkinli')})",
+        f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
+        "",
+        "💎 <b>Günün Yüksek Olasılıklı AI Adayları:</b>",
+    ]
+    for p in picks[:4]:
+        tp = p["trade_plan"]
+        lines.append(
+            f"• <b>{p['symbol']}</b> ₺{p['price']:.2f} | {p['setup_label_tr']} | ML %{p['win_probability_pct']:.0f} | EV {p['expected_value_pct']:+.1f}% | H1 ₺{tp['take_profit_1']:.2f}"
+        )
+    if watchlist_syms:
+        lines.append(f"\n⭐ <b>Takip Listen:</b> {', '.join(watchlist_syms[:8])}")
+    if portfolio_summary:
+        lines.append(
+            f"💼 <b>Portföyün:</b> ₺{portfolio_summary.get('total_equity', 250000):,.0f} ({portfolio_summary.get('total_pnl_pct', 0):+.2f}%)"
+        )
+    if scorecard_summary and scorecard_summary.get("total_signals", 0) > 0:
+        lines.append(
+            f"🏆 <b>Canlı Karne:</b> {scorecard_summary['total_signals']} sinyal | Başarı %{scorecard_summary['win_rate_pct']:.1f} | Ort. {scorecard_summary['avg_return_pct']:+.2f}%"
+        )
+    lines.append("\n<i>⚠️ İstatistiksel analiz amaçlıdır, yatırım tavsiyesi değildir.</i>")
+    return "\n".join(lines)
