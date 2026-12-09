@@ -2,9 +2,8 @@ name: 💓 Canlı Bekçi & Otomatik Anomali Onarım Tetikleyicisi
 
 on:
   schedule:
-    # Hafta içi 10:00, 12:00, 14:00, 16:00, 18:00, 20:00 TRT (UTC+3)
-    # Render'ı uyanık tutar ve canlı tarayıcı / fiyat / DB anomalisi görürse otonom onarımı anında başlatır
-    - cron: "0 7,9,11,13,15,17 * * 1-5"
+    # Hafta içi 11:00, 15:00, 19:00 TRT (harici ping Render'ı uyanık tutarken bekçi canlı anomali & fiyat tutarlılığı denetler)
+    - cron: "0 8,12,16 * * 1-5"
   workflow_dispatch:
 
 permissions:

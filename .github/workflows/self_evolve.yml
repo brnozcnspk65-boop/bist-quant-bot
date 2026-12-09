@@ -2,8 +2,8 @@ name: 🤖 Otonom AI Kod Geliştirme & Sürüm Yükseltme (Seviye 2)
 
 on:
   schedule:
-    # Günde 3 kez (02:30, 10:30, 18:30 TRT -> 23:30, 07:30, 15:30 UTC) — Durmaksızın Otonom Evrim
-    - cron: "30 23,7,15 * * *"
+    # Günde 6 kez (4 saatte bir: 02:30, 06:30, 10:30, 14:30, 18:30, 22:30 TRT -> 23:30, 03:30, 07:30, 11:30, 15:30, 19:30 UTC)
+    - cron: "30 23,3,7,11,15,19 * * *"
   workflow_dispatch:
     inputs:
       idea:
