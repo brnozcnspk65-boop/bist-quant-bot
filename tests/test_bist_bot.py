@@ -500,7 +500,7 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     # Health reports v6.2 UI + DB + AI engine
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "6.4"
+    assert h["ui_version"] == "6.5"
     assert "db_backend" in h and "ai_engine" in h
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -743,7 +743,7 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
 
     # 1. Health exposes ui_version 6.3 and active genome_version
     h = client.get("/api/health").json()
-    assert h["ui_version"] == "6.4"
+    assert h["ui_version"] == "6.5"
     assert h["genome_version"].startswith("6.3.")
 
     # 2. Level 1 — Strategy Genome Tournament API (Champion vs Challengers)
@@ -820,6 +820,132 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
     assert len(DAILY_AUTONOMOUS_GOALS) == 7
     goal, _ = _pick_daily_goal("", {"pending_ideas": [{"idea_text": "Zaten yapılan fikir"}]}, "🤖 v6.4: Zaten yapılan fikir")
     assert goal and "Zaten yapılan fikir" not in goal
+
+
+def test_live_fallback_price_consistency_and_strong_buy_gates(tmp_path: Path, monkeypatch):
+    from bist_bot.data.bist_screener import AllBistScreener, _compute_spark_indicators, _score_row
+    from bist_bot.strategy.regime import MarketRegime
+    from bist_bot.strategy.scoring import classify_signal
+
+    # 1. Yahoo Spark indicator engine produces accurate real prices & indicators
+    closes = [10.0 + i * 0.02 for i in range(220)]
+    closes[-2] = 12.16
+    closes[-1] = 13.37
+    ind = _compute_spark_indicators(closes, live_px=13.37, live_chg_pct=9.95, chart_prev_close=5.335)
+    assert ind is not None
+    assert ind["close"] == pytest.approx(13.37)
+    assert ind["change_pct"] == pytest.approx(9.95)
+    assert ind["ema20"] > ind["ema50"] > ind["ema200"]
+    assert 0.0 <= ind["rsi"] <= 100.0
+
+    # 2. Multi-source live fallback: TradingView 403 -> Yahoo Spark -> SQLite cached snapshot
+    cfg = BotConfig(db_path=tmp_path / "fb.db", cache_db_path=tmp_path / "fb_cache.db")
+    scr = AllBistScreener(config=cfg)
+
+    def _tv_fail():
+        raise RuntimeError("HTTP 403 Blocked")
+
+    fake_yh_rows = [
+        {
+            "symbol": "KTLEV" if i == 0 else f"TST{i:03d}",
+            "name": "Katilimevim" if i == 0 else f"Test {i}",
+            "sector": "Finans",
+            "submarket": "MAIN",
+            "submarket_tr": "Ana Pazar",
+            "instrument_type": "stock",
+            "is_bist30": False,
+            "is_bist100": i == 0,
+            "rank": i + 1,
+            "open": None,
+            "open_est": 12.16,
+            "high": None,
+            "low": None,
+            "close": 13.37 if i == 0 else 50.0 + i,
+            "change_pct": 9.95 if i == 0 else 0.5,
+            "volume": 0.0,
+            "turnover_try": 0.0,
+            "rvol": 1.0,
+            "market_cap": 20_000_000_000.0,
+            "rsi": 62.0,
+            "rsi7": 65.0,
+            "stoch_rsi_k": 60.0,
+            "macd": 0.5,
+            "macd_signal": 0.3,
+            "adx": 24.0,
+            "plus_di": 28.0,
+            "minus_di": 14.0,
+            "atr": 0.6,
+            "ema20": 11.5,
+            "ema50": 11.0,
+            "ema200": 10.5,
+            "bb_lower": 10.0,
+            "bb_upper": 14.0,
+            "ichimoku_lead1": 11.2,
+            "ichimoku_lead2": 10.8,
+            "recommend_all": 0.5,
+            "perf_1w_pct": 8.0,
+            "perf_1m_pct": 12.0,
+            "perf_3m_pct": 20.0,
+            "perf_1y_pct": 100.0,
+            "high_52w": 15.0,
+            "low_52w": 5.0,
+            "has_volume_data": False,
+        }
+        for i in range(60)
+    ]
+
+    monkeypatch.setattr(scr, "_fetch_live_bulk_rows", _tv_fail)
+    monkeypatch.setattr(scr, "_fetch_yahoo_spark_bulk_rows", lambda: fake_yh_rows)
+
+    rows, src = scr._fetch_best_live_bulk_rows()
+    assert src == "bist_live_yahoo"
+    assert len(rows) == 60
+    ktlev_bar = scr.get_live_bar("KTLEV", force_refresh=False)
+    assert ktlev_bar is not None and ktlev_bar["close"] == pytest.approx(13.37)
+
+    # Even if Yahoo Spark later fails transiently, SQLite persisted live snapshot is reused instead of fake demo!
+    scr2 = AllBistScreener(config=cfg)
+    monkeypatch.setattr(scr2, "_fetch_live_bulk_rows", _tv_fail)
+    monkeypatch.setattr(scr2, "_fetch_yahoo_spark_bulk_rows", lambda: [])
+    rows2, src2 = scr2._fetch_best_live_bulk_rows()
+    assert src2 == "bist_live_cached"
+    assert rows2[0]["symbol"] == "KTLEV" and rows2[0]["close"] == pytest.approx(13.37)
+
+    # 3. Spark live bar patching preserves existing today's Open & Volume when Spark omits them
+    today_df = _make_trend_df(direction=0.002, bars=40, start_price=12.0)
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    today_ts = pd.Timestamp(datetime.now(ZoneInfo("Europe/Istanbul")).date())
+    today_df.index = pd.date_range(end=today_ts, periods=len(today_df), freq="B")
+    today_df.iloc[-1, today_df.columns.get_loc("Open")] = 12.51
+    today_df.iloc[-1, today_df.columns.get_loc("Volume")] = 700_000_000
+    patched_df, patched_src = scr.patch_df_with_live_bar("KTLEV", today_df, "yahoo", timeframe="1d")
+    assert float(patched_df["Close"].iloc[-1]) == pytest.approx(13.37)
+    assert float(patched_df["Open"].iloc[-1]) == pytest.approx(12.51)
+    assert int(patched_df["Volume"].iloc[-1]) == 700_000_000
+    assert "bist_live" in patched_src
+
+    # 4. Strict STRONG_BUY gates block tavan spikes, overbought RSI, and PMTP/WL
+    bull_regime = MarketRegime(
+        state="BULL", label_tr="Boğa", score=60.0, xu100_close=11000.0, xu100_change_pct=0.5,
+        ema21=10800.0, ema50=10500.0, ema200=10000.0, rsi=60.0, adx=25.0,
+        supertrend_bullish=True, risk_multiplier=1.0, min_buy_score=35.0, summary_tr="", as_of="2026-12-09",
+    )
+    tavan_scored = _score_row(fake_yh_rows[0], bull_regime, 0.0, 51.0, 40.0, 250_000.0, 1.0)
+    assert tavan_scored["safety_risk"] is True
+    assert tavan_scored["signal"] != "STRONG_BUY"
+
+    overbought_row = dict(fake_yh_rows[1], rsi=81.0, change_pct=3.0)
+    ob_scored = _score_row(overbought_row, bull_regime, 0.0, 51.0, 40.0, 250_000.0, 1.0)
+    assert ob_scored["signal"] != "STRONG_BUY"
+
+    sig_ob, _ = classify_signal(82.0, 50.0, 2.5, regime=bull_regime, rsi_val=81.0, change_pct=2.0)
+    assert sig_ob != "STRONG_BUY"
+    sig_tavan, _ = classify_signal(82.0, 50.0, 2.5, regime=bull_regime, rsi_val=65.0, change_pct=9.9)
+    assert sig_tavan != "STRONG_BUY"
+    sig_clean, _ = classify_signal(78.0, 50.0, 2.5, regime=bull_regime, rsi_val=62.0, change_pct=2.5)
+    assert sig_clean == "STRONG_BUY"
+
 
 
 

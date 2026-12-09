@@ -292,7 +292,8 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             force_refresh=not demo,
             demo=demo,
         )
-        if not demo:
+        is_live_source = "demo" not in str(data.get("source") or "").lower()
+        if not demo and is_live_source:
             try:
                 signal_tracker.sync_with_screener(data["items"])
             except Exception:
@@ -300,7 +301,11 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
 
         default_chat = os.getenv("TELEGRAM_CHAT_ID", "").strip() or cfg.telegram_chat_id
         bot_tok = os.getenv("TELEGRAM_BOT_TOKEN", "").strip() or cfg.telegram_bot_token
-        triggered = alerts_store.evaluate_alerts(data["items"], default_chat_id=default_chat)
+        triggered = (
+            alerts_store.evaluate_alerts(data["items"], default_chat_id=default_chat)
+            if (demo or is_live_source)
+            else []
+        )
 
         # KAP / VBTS Radar for watchlisted stocks (max 6 unique symbols per cycle, cached 30m)
         if not demo:
@@ -455,7 +460,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "6.4",
+            "ui_version": "6.5",
             "genome_version": champ.get("genome_version", "6.3.0"),
             "universe_size": len(BIST_STOCKS),
             "market_open": _is_bist_session_open(),
@@ -665,7 +670,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             force_refresh=refresh,
             demo=demo,
         )
-        if not demo:
+        if not demo and "demo" not in str(data.get("source") or "").lower():
             try:
                 signal_tracker.sync_with_screener(data["items"])
             except Exception:
@@ -725,7 +730,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     def api_screener_ticks(
         equity: float | None = Query(None, ge=1000),
         risk_pct: float | None = Query(None, ge=0.2, le=5.0),
-        refresh: bool = Query(True),
+        refresh: bool = Query(False),
         demo: bool = Query(False),
     ) -> dict[str, Any]:
         rt = settings_store.load()
@@ -788,7 +793,8 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
                     force_refresh=False,
                     demo=demo,
                 )
-                signal_tracker.sync_with_screener(data["items"])
+                if demo or "demo" not in str(data.get("source") or "").lower():
+                    signal_tracker.sync_with_screener(data["items"])
                 card = signal_tracker.get_scorecard(limit=limit)
             except Exception:
                 pass
@@ -1012,7 +1018,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
                         bist_screener.screen_ticks,
                         pf_eq,
                         rt.risk_per_trade_pct,
-                        idx > 0 and not demo,
+                        False,
                         demo,
                     )
                     yield f"event: ticks\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
@@ -1165,6 +1171,15 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             res = f_ohlcv.result(timeout=6.0)
             if res.df.empty or len(res.df) < 25:
                 raise HTTPException(status_code=404, detail=f"{clean} için yeterli veri bulunamadı.")
+
+            # Guard against split/stale cached OHLCV diverging >20% from real-time live bar
+            if not demo and res.from_cache and live_bar and live_bar.get("close"):
+                last_cached = float(res.df["Close"].iloc[-1])
+                live_px = float(live_bar["close"])
+                if last_cached > 0 and abs(live_px - last_cached) / last_cached > 0.20:
+                    fresh_res = prov.get_ohlcv(clean, timeframe=timeframe, force_refresh=True)
+                    if not fresh_res.df.empty and len(fresh_res.df) >= 25:
+                        res = fresh_res
 
             try:
                 bench_daily = f_bench.result(timeout=4.5)

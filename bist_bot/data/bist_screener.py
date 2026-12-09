@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import math
+import sqlite3
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -20,6 +24,29 @@ from bist_bot.universe import BIST_STOCKS, STOCK_MAP, StockInfo, _SECTOR_TR, _ma
 
 TRADINGVIEW_TURKEY_SCAN_URL = "https://scanner.tradingview.com/turkey/scan"
 TRADINGVIEW_FOREX_SCAN_URL = "https://scanner.tradingview.com/forex/scan"
+YAHOO_SPARK_HOSTS: tuple[str, ...] = (
+    "query1.finance.yahoo.com",
+    "query2.finance.yahoo.com",
+)
+
+_TV_HEADERS: dict[str, str] = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json, text/plain, */*",
+    "Content-Type": "application/json",
+    "Origin": "https://www.tradingview.com",
+    "Referer": "https://www.tradingview.com/",
+}
+
+_YAHOO_HEADERS: dict[str, str] = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json",
+}
 
 BULK_COLUMNS: list[str] = [
     "name",
@@ -69,6 +96,8 @@ BULK_COLUMNS: list[str] = [
     "earnings_per_share_diluted_yoy_growth_ttm",
 ]
 
+_CORE_BULK_COLUMNS: list[str] = BULK_COLUMNS[:41]
+
 _SIGNAL_TR: dict[str, str] = {
     "STRONG_BUY": "GÜÇLÜ AL",
     "BUY": "AL",
@@ -94,6 +123,170 @@ def _clamp(val: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, val))
 
 
+def _ema_series(vals: list[float], period: int) -> list[float]:
+    if not vals:
+        return []
+    k = 2.0 / (period + 1.0)
+    out = [vals[0]]
+    for x in vals[1:]:
+        out.append(x * k + out[-1] * (1.0 - k))
+    return out
+
+
+def _wilder_rsi_series(vals: list[float], period: int = 14) -> list[float]:
+    n = len(vals)
+    if n < period + 1:
+        return [50.0] * n
+    gains = [0.0] * n
+    losses = [0.0] * n
+    for i in range(1, n):
+        diff = vals[i] - vals[i - 1]
+        if diff > 0:
+            gains[i] = diff
+        else:
+            losses[i] = -diff
+    avg_g = sum(gains[1 : period + 1]) / period
+    avg_l = sum(losses[1 : period + 1]) / period
+
+    def _to_rsi(ag: float, al: float) -> float:
+        if al <= 1e-12:
+            return 100.0 if ag > 1e-12 else 50.0
+        rs = ag / al
+        return 100.0 - (100.0 / (1.0 + rs))
+
+    out = [50.0] * period
+    out.append(_to_rsi(avg_g, avg_l))
+    for i in range(period + 1, n):
+        avg_g = (avg_g * (period - 1) + gains[i]) / period
+        avg_l = (avg_l * (period - 1) + losses[i]) / period
+        out.append(_to_rsi(avg_g, avg_l))
+    return out
+
+
+def _compute_spark_indicators(
+    closes: list[Any],
+    live_px: Any = None,
+    live_chg_pct: Any = None,
+    chart_prev_close: Any = None,
+) -> dict[str, Any] | None:
+    """Compute real BIST technical indicators directly from Yahoo v8 spark daily closes."""
+    cls: list[float] = []
+    for x in closes:
+        fx = _fnum(x)
+        if fx is not None and fx > 0:
+            cls.append(fx)
+    lp = _fnum(live_px)
+    if not cls:
+        if lp is None or lp <= 0:
+            return None
+        cls = [lp]
+    elif lp is not None and lp > 0 and abs(lp - cls[-1]) / max(cls[-1], 1e-6) > 1e-5:
+        cls[-1] = lp
+
+    close = cls[-1]
+    prev = cls[-2] if len(cls) >= 2 else close
+    chg = _fnum(live_chg_pct)
+    if chg is None:
+        chg = ((close / prev - 1.0) * 100.0) if prev > 0 else 0.0
+
+    e12 = _ema_series(cls, 12)
+    e20 = _ema_series(cls, 20)[-1]
+    e26 = _ema_series(cls, 26)
+    e50 = _ema_series(cls, 50)[-1]
+    e200 = _ema_series(cls, 200)[-1]
+    macd_line = [a - b for a, b in zip(e12, e26)]
+    macd_sig = _ema_series(macd_line, 9)
+    macd_val = macd_line[-1]
+    macd_sig_val = macd_sig[-1]
+
+    rsi14_s = _wilder_rsi_series(cls, 14)
+    rsi14 = rsi14_s[-1]
+    rsi7 = _wilder_rsi_series(cls, 7)[-1]
+
+    if len(rsi14_s) >= 16:
+        k_vals: list[float] = []
+        for j in range(len(rsi14_s) - 3, len(rsi14_s)):
+            win = rsi14_s[max(0, j - 13) : j + 1]
+            lo, hi = min(win), max(win)
+            k_vals.append(((rsi14_s[j] - lo) / (hi - lo) * 100.0) if (hi - lo) > 1e-9 else 50.0)
+        stoch_k = sum(k_vals) / len(k_vals)
+    else:
+        stoch_k = 50.0
+
+    bb_win = cls[-20:]
+    sma20 = sum(bb_win) / len(bb_win)
+    var20 = sum((x - sma20) ** 2 for x in bb_win) / len(bb_win)
+    std20 = math.sqrt(var20)
+    bb_low = max(0.01, sma20 - 2.0 * std20)
+    bb_up = sma20 + 2.0 * std20
+
+    w9 = cls[-9:]
+    w26 = cls[-26:]
+    w52 = cls[-52:]
+    tenkan = (max(w9) + min(w9)) / 2.0
+    kijun = (max(w26) + min(w26)) / 2.0
+    lead1 = (tenkan + kijun) / 2.0
+    lead2 = (max(w52) + min(w52)) / 2.0
+
+    abs_diffs = [abs(cls[i] - cls[i - 1]) for i in range(1, len(cls))]
+    atr_val = (_ema_series(abs_diffs, 14)[-1] * 1.28) if abs_diffs else close * 0.028
+
+    if len(cls) >= 16:
+        up_sum = sum(max(0.0, cls[i] - cls[i - 1]) for i in range(len(cls) - 14, len(cls)))
+        dn_sum = sum(max(0.0, cls[i - 1] - cls[i]) for i in range(len(cls) - 14, len(cls)))
+        tot = max(up_sum + dn_sum, 1e-9)
+        plus_di = (up_sum / tot) * 50.0
+        minus_di = (dn_sum / tot) * 50.0
+        adx_val = abs(up_sum - dn_sum) / tot * 50.0
+    else:
+        adx_val, plus_di, minus_di = 18.0, 20.0, 20.0
+
+    def _perf(bars_back: int) -> float:
+        if len(cls) > bars_back and cls[-1 - bars_back] > 0:
+            return (close / cls[-1 - bars_back] - 1.0) * 100.0
+        return 0.0
+
+    cpc = _fnum(chart_prev_close)
+    base_1y = cpc if (cpc is not None and cpc > 0) else (cls[0] if len(cls) >= 180 else None)
+    perf_1y = ((close / base_1y - 1.0) * 100.0) if (base_1y and base_1y > 0) else None
+
+    votes = 0
+    votes += 1 if close > e20 else -1
+    votes += 1 if close > e50 else -1
+    votes += 1 if close > e200 else -1
+    votes += 1 if macd_val > macd_sig_val else -1
+    votes += 1 if rsi14 > 55.0 else (-1 if rsi14 < 45.0 else 0)
+    rec_all = (votes / 5.0) * 0.65
+
+    return {
+        "close": close,
+        "change_pct": chg,
+        "rsi": rsi14,
+        "rsi7": rsi7,
+        "stoch_rsi_k": stoch_k,
+        "macd": macd_val,
+        "macd_signal": macd_sig_val,
+        "adx": adx_val,
+        "plus_di": plus_di,
+        "minus_di": minus_di,
+        "atr": atr_val,
+        "ema20": e20,
+        "ema50": e50,
+        "ema200": e200,
+        "bb_lower": bb_low,
+        "bb_upper": bb_up,
+        "ichimoku_lead1": lead1,
+        "ichimoku_lead2": lead2,
+        "recommend_all": rec_all,
+        "perf_1w_pct": _perf(5),
+        "perf_1m_pct": _perf(21),
+        "perf_3m_pct": _perf(63),
+        "perf_1y_pct": perf_1y,
+        "high_52w": max(cls),
+        "low_52w": min(cls),
+    }
+
+
 def _score_row(
     row: dict[str, Any],
     regime: MarketRegime,
@@ -105,7 +298,7 @@ def _score_row(
 ) -> dict[str, Any]:
     sym = row["symbol"]
     close = max(0.01, float(row["close"]))
-    open_px = float(row.get("open") or close)
+    open_px = float(row.get("open") or row.get("open_est") or close)
     change_pct = float(row.get("change_pct") or 0.0)
     submarket = row["submarket"]
     submarket_tr = row["submarket_tr"]
@@ -192,22 +385,30 @@ def _score_row(
     mom = _clamp(mom, -100.0, 100.0)
 
     # 3. Volume (20%)
+    has_vol_data = bool(row.get("has_volume_data", True))
     vol_score = 0.0
-    if rvol >= 1.5 and change_pct > 0:
-        vol_score += 60.0
-        reasons.append(f"Güçlü hacim patlaması (RVOL {rvol:.2f}x) ile alıcı teyidi.")
-    elif rvol >= 1.15 and change_pct > 0:
-        vol_score += 30.0
-    elif rvol >= 1.5 and change_pct < -1.0:
-        vol_score -= 55.0
-        warnings.append(f"Yüksek hacimli satış baskısı (RVOL {rvol:.2f}x).")
-    elif rvol < 0.7:
-        vol_score -= 15.0
+    if has_vol_data:
+        if rvol >= 1.5 and change_pct > 0:
+            vol_score += 60.0
+            reasons.append(f"Güçlü hacim patlaması (RVOL {rvol:.2f}x) ile alıcı teyidi.")
+        elif rvol >= 1.15 and change_pct > 0:
+            vol_score += 30.0
+        elif rvol >= 1.5 and change_pct < -1.0:
+            vol_score -= 55.0
+            warnings.append(f"Yüksek hacimli satış baskısı (RVOL {rvol:.2f}x).")
+        elif rvol < 0.7:
+            vol_score -= 15.0
 
-    if turnover_try >= 50_000_000:
-        vol_score += 20.0
-    elif turnover_try < 3_000_000:
-        vol_score -= 25.0
+        if turnover_try >= 50_000_000:
+            vol_score += 20.0
+        elif turnover_try < 3_000_000:
+            vol_score -= 25.0
+    else:
+        # When bulk fallback lacks intraday volume (Yahoo Spark), keep volume pillar neutral/conservative
+        if mcap_try >= 15_000_000_000 and change_pct > 0.5:
+            vol_score += 12.0
+        elif change_pct < -2.0:
+            vol_score -= 12.0
     vol_score = _clamp(vol_score, -100.0, 100.0)
 
     # 4. Structure (15%)
@@ -240,7 +441,7 @@ def _score_row(
         safety_risk = True
         safety_note_tr = "PÖİP Tek Fiyat"
         warnings.append("Piyasa Öncesi İşlem Platformu (PÖİP) — tek fiyat seans riski.")
-    elif turnover_try < 2_500_000 and submarket != "BYF":
+    elif has_vol_data and turnover_try < 2_500_000 and submarket != "BYF":
         composite -= 8.0
         safety_risk = True
         safety_note_tr = "Düşük Likidite"
@@ -254,9 +455,25 @@ def _score_row(
     composite = round(_clamp(composite, -100.0, 100.0), 1)
 
     min_buy = regime.min_buy_score
-    if composite >= max(68.0, min_buy + 14.0) and submarket != "WL":
+    strong_buy_thr = max(72.0, min_buy + 16.0)
+    if (
+        composite >= strong_buy_thr
+        and submarket not in ("WL", "PMTP")
+        and not safety_risk
+        and trend >= 35.0
+        and mom >= 15.0
+        and close > ema20
+        and close > ema50
+        and rsi14 <= 75.0
+    ):
         signal = "STRONG_BUY"
-    elif composite >= min_buy and submarket != "WL":
+    elif (
+        composite >= min_buy
+        and submarket not in ("WL", "PMTP")
+        and trend >= 5.0
+        and rsi14 <= 78.0
+        and not (safety_risk and abs(change_pct) >= 9.6)
+    ):
         signal = "BUY"
     elif composite <= -60.0:
         signal = "STRONG_SELL"
@@ -282,7 +499,8 @@ def _score_row(
     if close >= open_px or change_pct > -0.4:
         mr_score += 10.0
     mr_score = round(_clamp(mr_score, 0.0, 100.0), 0)
-    mr_triggered = bool(mr_score >= 60.0 and submarket not in ("WL", "PMTP") and turnover_try >= 5_000_000)
+    mr_liq_ok = (turnover_try >= 5_000_000) if has_vol_data else (mcap_try >= 1_500_000_000)
+    mr_triggered = bool(mr_score >= 60.0 and submarket not in ("WL", "PMTP") and mr_liq_ok)
     mr_target = round(max(ema20, close * 1.055), 2)
     mr_label = "TEPKİ AL" if mr_triggered else ("Dip Takibi" if mr_score >= 40 else "Nötr")
     if mr_triggered:
@@ -468,20 +686,84 @@ class AllBistScreener:
         self.config = config
         self.cache_ttl_seconds = cache_ttl_seconds
         self._cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._bulk_lock = threading.Lock()
+        self._macro_lock = threading.Lock()
+        self._tv_backoff_until: float = 0.0
+        self._last_live_rows: tuple[float, list[dict[str, Any]], str] | None = None
+        self._init_snapshot_store()
 
-    def _fetch_live_bulk_rows(self) -> list[dict[str, Any]]:
+    def _init_snapshot_store(self) -> None:
+        try:
+            self.config.cache_db_path.parent.mkdir(parents=True, exist_ok=True)
+            with sqlite3.connect(self.config.cache_db_path) as conn:
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS screener_live_snapshot (
+                        id INTEGER PRIMARY KEY CHECK (id = 1),
+                        saved_at REAL NOT NULL,
+                        source TEXT NOT NULL,
+                        payload TEXT NOT NULL
+                    )
+                    """
+                )
+                conn.commit()
+        except Exception:
+            pass
+
+    def _save_live_snapshot(self, rows: list[dict[str, Any]], source: str) -> None:
+        if len(rows) < 50:
+            return
+        now = time.time()
+        self._last_live_rows = (now, rows, source)
+        try:
+            with sqlite3.connect(self.config.cache_db_path) as conn:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO screener_live_snapshot (id, saved_at, source, payload)
+                    VALUES (1, ?, ?, ?)
+                    """,
+                    (now, source, json.dumps(rows, ensure_ascii=False)),
+                )
+                conn.commit()
+        except Exception:
+            pass
+
+    def _load_live_snapshot(self, max_age_sec: float = 86400.0) -> tuple[list[dict[str, Any]], str] | None:
+        now = time.time()
+        if self._last_live_rows is not None and (now - self._last_live_rows[0]) <= max_age_sec:
+            return self._last_live_rows[1], "bist_live_cached"
+        try:
+            with sqlite3.connect(self.config.cache_db_path) as conn:
+                row = conn.execute(
+                    "SELECT saved_at, source, payload FROM screener_live_snapshot WHERE id = 1"
+                ).fetchone()
+            if not row:
+                return None
+            saved_at, orig_src, payload = row
+            if (now - float(saved_at)) > max_age_sec:
+                return None
+            rows = json.loads(payload)
+            if isinstance(rows, list) and len(rows) >= 50:
+                self._last_live_rows = (float(saved_at), rows, str(orig_src))
+                return rows, "bist_live_cached"
+        except Exception:
+            pass
+        return None
+
+    def _fetch_tv_rows_with_columns(self, columns: list[str]) -> list[dict[str, Any]]:
         r = httpx.post(
             TRADINGVIEW_TURKEY_SCAN_URL,
+            headers=_TV_HEADERS,
             json={
                 "filter": [{"left": "exchange", "operation": "equal", "right": "BIST"}],
                 "options": {"lang": "tr"},
                 "markets": ["turkey"],
                 "symbols": {"query": {"types": []}, "tickers": []},
-                "columns": BULK_COLUMNS,
+                "columns": columns,
                 "sort": {"sortBy": "market_cap_basic", "sortOrder": "desc"},
                 "range": [0, 1500],
             },
-            timeout=15.0,
+            timeout=10.0,
         )
         r.raise_for_status()
         rows: list[dict[str, Any]] = []
@@ -552,9 +834,151 @@ class AllBistScreener:
                     "next_earnings_ts": _fnum(d[42]) if len(d) > 42 else None,
                     "revenue_growth_pct": _fnum(d[43]) if len(d) > 43 else None,
                     "eps_growth_pct": _fnum(d[44]) if len(d) > 44 else None,
+                    "has_volume_data": True,
                 }
             )
         return rows
+
+    def _fetch_live_bulk_rows(self) -> list[dict[str, Any]]:
+        try:
+            return self._fetch_tv_rows_with_columns(BULK_COLUMNS)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 400:
+                return self._fetch_tv_rows_with_columns(_CORE_BULK_COLUMNS)
+            raise
+
+    def _fetch_yahoo_spark_bulk_rows(self) -> list[dict[str, Any]]:
+        """Fetch real 1y daily closes + live prices for all ~649 BIST symbols via Yahoo v8 spark (~1-2s)."""
+        stocks = list(BIST_STOCKS)
+        chunks = [stocks[i : i + 20] for i in range(0, len(stocks), 20)]
+
+        def _fetch_chunk(idx_chunk: tuple[int, list[StockInfo]]) -> dict[str, Any]:
+            idx, ch = idx_chunk
+            sym_param = ",".join(f"{s.symbol}.IS" for s in ch)
+            for offset in range(len(YAHOO_SPARK_HOSTS)):
+                host = YAHOO_SPARK_HOSTS[(idx + offset) % len(YAHOO_SPARK_HOSTS)]
+                url = f"https://{host}/v8/finance/spark?symbols={sym_param}&range=1y&interval=1d"
+                try:
+                    resp = httpx.get(url, headers=_YAHOO_HEADERS, timeout=6.0)
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        if isinstance(data, dict):
+                            return data
+                except Exception:
+                    continue
+            return {}
+
+        merged: dict[str, Any] = {}
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for part in pool.map(_fetch_chunk, enumerate(chunks)):
+                merged.update(part)
+
+        rows: list[dict[str, Any]] = []
+        for s in stocks:
+            item = merged.get(f"{s.symbol}.IS")
+            if not isinstance(item, dict):
+                continue
+            ind = _compute_spark_indicators(
+                closes=item.get("close") or [],
+                live_px=item.get("fulldayPrice"),
+                live_chg_pct=item.get("fulldayChangePercent"),
+                chart_prev_close=item.get("chartPreviousClose"),
+            )
+            if not ind:
+                continue
+            close_px = ind["close"]
+            chg_pct = ind["change_pct"]
+            open_est = round(close_px / max(0.05, 1.0 + chg_pct / 100.0), 4)
+            rows.append(
+                {
+                    "symbol": s.symbol,
+                    "name": s.name,
+                    "sector": s.sector,
+                    "submarket": s.submarket,
+                    "submarket_tr": s.submarket_tr,
+                    "instrument_type": s.instrument_type,
+                    "is_bist30": s.is_bist30,
+                    "is_bist100": s.is_bist100,
+                    "rank": s.rank,
+                    "open": None,
+                    "high": None,
+                    "low": None,
+                    "close": close_px,
+                    "change_pct": chg_pct,
+                    "volume": 0.0,
+                    "turnover_try": 0.0,
+                    "rvol": 1.0,
+                    "market_cap": s.market_cap or 0.0,
+                    "pe_ratio": None,
+                    "pb_ratio": None,
+                    "roe_pct": None,
+                    "rsi": ind["rsi"],
+                    "rsi7": ind["rsi7"],
+                    "stoch_rsi_k": ind["stoch_rsi_k"],
+                    "macd": ind["macd"],
+                    "macd_signal": ind["macd_signal"],
+                    "adx": ind["adx"],
+                    "plus_di": ind["plus_di"],
+                    "minus_di": ind["minus_di"],
+                    "atr": ind["atr"],
+                    "ema20": ind["ema20"],
+                    "ema50": ind["ema50"],
+                    "ema200": ind["ema200"],
+                    "bb_lower": ind["bb_lower"],
+                    "bb_upper": ind["bb_upper"],
+                    "ichimoku_lead1": ind["ichimoku_lead1"],
+                    "ichimoku_lead2": ind["ichimoku_lead2"],
+                    "recommend_all": ind["recommend_all"],
+                    "perf_1w_pct": ind["perf_1w_pct"],
+                    "perf_1m_pct": ind["perf_1m_pct"],
+                    "perf_3m_pct": ind["perf_3m_pct"],
+                    "perf_1y_pct": ind["perf_1y_pct"],
+                    "high_52w": ind["high_52w"],
+                    "low_52w": ind["low_52w"],
+                    "dividend_yield_pct": None,
+                    "next_earnings_ts": None,
+                    "revenue_growth_pct": None,
+                    "eps_growth_pct": None,
+                    "has_volume_data": False,
+                    "open_est": open_est,
+                }
+            )
+        return rows
+
+    def _fetch_best_live_bulk_rows(self) -> tuple[list[dict[str, Any]], str]:
+        """Multi-source real BIST bulk fetcher: TradingView -> Yahoo Spark -> SQLite live snapshot."""
+        now = time.time()
+        with self._bulk_lock:
+            # 1. Primary: TradingView BIST bulk scanner (skip during 5m backoff after 403/429/error)
+            if now >= self._tv_backoff_until:
+                try:
+                    tv_rows = self._fetch_live_bulk_rows()
+                    if len(tv_rows) >= 50:
+                        self._save_live_snapshot(tv_rows, "bist_live_bulk")
+                        self._raw_bar_cache = (time.time(), {r["symbol"]: r for r in tv_rows})
+                        return tv_rows, "bist_live_bulk"
+                except Exception:
+                    # Cloud IPs (e.g. Render) may get blocked/rate-limited by TradingView; back off 5m
+                    self._tv_backoff_until = time.time() + 300.0
+
+            # 2. Secondary: Yahoo Finance v8 Spark bulk (all ~649 real BIST prices in ~1.1s)
+            try:
+                yh_rows = self._fetch_yahoo_spark_bulk_rows()
+                if len(yh_rows) >= 50:
+                    self._save_live_snapshot(yh_rows, "bist_live_yahoo")
+                    self._raw_bar_cache = (time.time(), {r["symbol"]: r for r in yh_rows})
+                    return yh_rows, "bist_live_yahoo"
+            except Exception:
+                pass
+
+            # 3. Tertiary: Last-known-good persisted real snapshot (never fake MD5 prices if real data existed!)
+            snap = self._load_live_snapshot(max_age_sec=86400.0)
+            if snap is not None:
+                rows_cached, src_cached = snap
+                self._raw_bar_cache = (time.time(), {r["symbol"]: r for r in rows_cached})
+                return rows_cached, src_cached
+
+            return [], "demo_bulk_fallback"
 
     def _build_demo_bulk_rows(self) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
@@ -627,18 +1051,56 @@ class AllBistScreener:
             )
         return rows
 
-    def _fetch_live_macro_raw(self) -> dict[str, Any]:
-        """Fetch real-time BIST:XU100 and FX:USDTRY concurrently (~80-250ms total)."""
+    def _fetch_live_macro_yahoo(self) -> dict[str, Any]:
+        """Fast Yahoo v8 spark fallback for live XU100 and USD/TRY (~150ms)."""
         out: dict[str, Any] = {}
+        for host in YAHOO_SPARK_HOSTS:
+            try:
+                url = f"https://{host}/v8/finance/spark?symbols=XU100.IS,TRY=X&range=5d&interval=1d"
+                r = httpx.get(url, headers=_YAHOO_HEADERS, timeout=4.0)
+                if r.status_code != 200:
+                    continue
+                payload = r.json()
+                for ysym, key in (("XU100.IS", "xu100"), ("TRY=X", "usdtry")):
+                    item = payload.get(ysym)
+                    if not isinstance(item, dict):
+                        continue
+                    cls = [_fnum(c) for c in (item.get("close") or [])]
+                    cls = [c for c in cls if c is not None and c > 0]
+                    px = _fnum(item.get("fulldayPrice")) or (cls[-1] if cls else None)
+                    if px is None or px <= 0:
+                        continue
+                    chg = _fnum(item.get("fulldayChangePercent"))
+                    if chg is None and len(cls) >= 2 and cls[-2] > 0:
+                        chg = (px / cls[-2] - 1.0) * 100.0
+                    out[key] = {
+                        "close": px,
+                        "change_pct": chg or 0.0,
+                        "open": None,
+                        "high": None,
+                        "low": None,
+                        "volume": 0.0,
+                    }
+                if out:
+                    return out
+            except Exception:
+                continue
+        return out
+
+    def _fetch_live_macro_raw(self) -> dict[str, Any]:
+        """Fetch real-time BIST:XU100 and FX:USDTRY concurrently (TradingView + Yahoo fallback)."""
+        out: dict[str, Any] = {"xu100": None, "usdtry": None}
+        now = time.time()
 
         def _get_xu() -> dict[str, Any] | None:
             r = httpx.post(
                 TRADINGVIEW_TURKEY_SCAN_URL,
+                headers=_TV_HEADERS,
                 json={
                     "symbols": {"tickers": ["BIST:XU100"], "query": {"types": []}},
                     "columns": ["name", "close", "change", "open", "high", "low", "volume"],
                 },
-                timeout=6.0,
+                timeout=5.0,
             )
             r.raise_for_status()
             rows = r.json().get("data") or []
@@ -657,11 +1119,12 @@ class AllBistScreener:
         def _get_fx() -> dict[str, Any] | None:
             r = httpx.post(
                 TRADINGVIEW_FOREX_SCAN_URL,
+                headers=_TV_HEADERS,
                 json={
                     "symbols": {"tickers": ["FX:USDTRY", "FX_IDC:USDTRY"], "query": {"types": []}},
                     "columns": ["name", "close", "change", "open", "high", "low"],
                 },
-                timeout=6.0,
+                timeout=5.0,
             )
             r.raise_for_status()
             rows = r.json().get("data") or []
@@ -677,34 +1140,49 @@ class AllBistScreener:
                     }
             return None
 
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            f_xu = pool.submit(_get_xu)
-            f_fx = pool.submit(_get_fx)
-            try:
-                out["xu100"] = f_xu.result()
-            except Exception:
-                out["xu100"] = None
-            try:
-                out["usdtry"] = f_fx.result()
-            except Exception:
-                out["usdtry"] = None
+        if now >= self._tv_backoff_until:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                f_xu = pool.submit(_get_xu)
+                f_fx = pool.submit(_get_fx)
+                try:
+                    out["xu100"] = f_xu.result()
+                except Exception:
+                    out["xu100"] = None
+                try:
+                    out["usdtry"] = f_fx.result()
+                except Exception:
+                    out["usdtry"] = None
+
+        if not out.get("xu100") or not out.get("usdtry"):
+            yh_macro = self._fetch_live_macro_yahoo()
+            if not out.get("xu100") and yh_macro.get("xu100"):
+                out["xu100"] = yh_macro["xu100"]
+            if not out.get("usdtry") and yh_macro.get("usdtry"):
+                out["usdtry"] = yh_macro["usdtry"]
         return out
 
     def get_live_macro(self, force_refresh: bool = False) -> dict[str, Any]:
-        """Return live XU100 & USDTRY quotes cached for 10s when open (60s closed)."""
+        """Return live XU100 & USDTRY quotes cached for 12s when open (60s closed)."""
         now = time.time()
-        ttl = 10 if _is_bist_session_open() else 60
+        ttl = 12 if _is_bist_session_open() else 60
         cached = getattr(self, "_macro_cache", None)
         if not force_refresh and cached is not None and (now - cached[0] < ttl):
             return cached[1]
-        data = self._fetch_live_macro_raw()
-        if cached and (not data.get("xu100") or not data.get("usdtry")):
-            if not data.get("xu100"):
-                data["xu100"] = cached[1].get("xu100")
-            if not data.get("usdtry"):
-                data["usdtry"] = cached[1].get("usdtry")
-        self._macro_cache = (now, data)
-        return data
+        if force_refresh and cached is not None and (now - cached[0] < 8) and cached[1].get("xu100"):
+            return cached[1]
+        with self._macro_lock:
+            cached = getattr(self, "_macro_cache", None)
+            now = time.time()
+            if cached is not None and (now - cached[0] < (8 if force_refresh else ttl)) and cached[1].get("xu100"):
+                return cached[1]
+            data = self._fetch_live_macro_raw()
+            if cached and (not data.get("xu100") or not data.get("usdtry")):
+                if not data.get("xu100"):
+                    data["xu100"] = cached[1].get("xu100")
+                if not data.get("usdtry"):
+                    data["usdtry"] = cached[1].get("usdtry")
+            self._macro_cache = (time.time(), data)
+            return data
 
     def patch_benchmark_with_live(
         self,
@@ -738,11 +1216,12 @@ class AllBistScreener:
         today_date = datetime.now(ZoneInfo("Europe/Istanbul")).date()
         last_ts = pd.Timestamp(out.index[-1])
         if last_ts.date() == today_date:
-            out.iloc[-1, out.columns.get_loc("Open")] = open_px
+            if xu.get("open") is not None:
+                out.iloc[-1, out.columns.get_loc("Open")] = open_px
             out.iloc[-1, out.columns.get_loc("High")] = max(float(out.iloc[-1]["High"]), high_px)
             out.iloc[-1, out.columns.get_loc("Low")] = min(float(out.iloc[-1]["Low"]), low_px)
             out.iloc[-1, out.columns.get_loc("Close")] = close_px
-            if vol > 0:
+            if xu.get("volume") and vol > 0:
                 out.iloc[-1, out.columns.get_loc("Volume")] = vol
         elif last_ts.date() < today_date:
             new_ts = pd.Timestamp(today_date, tz=last_ts.tzinfo)
@@ -779,7 +1258,8 @@ class AllBistScreener:
         out = usd_df.copy()
         last_ts = pd.Timestamp(out.index[-1])
         if last_ts.date() == today_date:
-            out.iloc[-1, out.columns.get_loc("Open")] = open_px
+            if fx.get("open") is not None:
+                out.iloc[-1, out.columns.get_loc("Open")] = open_px
             out.iloc[-1, out.columns.get_loc("High")] = max(float(out.iloc[-1]["High"]), high_px)
             out.iloc[-1, out.columns.get_loc("Low")] = min(float(out.iloc[-1]["Low"]), low_px)
             out.iloc[-1, out.columns.get_loc("Close")] = close_px
@@ -800,17 +1280,22 @@ class AllBistScreener:
         demo: bool = False,
     ) -> dict[str, Any]:
         market_open = _is_bist_session_open()
-        eff_ttl = min(self.cache_ttl_seconds, 12 if market_open else 120)
+        eff_ttl = min(self.cache_ttl_seconds, 15 if market_open else 120)
         cache_key = f"{'demo' if demo else 'live'}:{round(equity_try, 0)}:{risk_per_trade_pct}"
         now = time.time()
-        if not force_refresh and cache_key in self._cache:
+        if cache_key in self._cache:
             ts, payload = self._cache[cache_key]
-            if now - ts < eff_ttl:
+            cached_is_demo_fallback = (not demo) and ("demo" in str(payload.get("source") or ""))
+            # Never keep a demo fallback cached for long; always allow quick retry to real live data
+            effective_age_limit = 8.0 if cached_is_demo_fallback else eff_ttl
+            min_force_cooldown = 0.0 if cached_is_demo_fallback else (8.0 if market_open else 30.0)
+            if (not force_refresh and (now - ts < effective_age_limit)) or (
+                force_refresh and not demo and (now - ts < min_force_cooldown)
+            ):
                 return payload
 
         prov = DemoMarketDataProvider() if demo else YahooFinanceProvider(config=self.config, allow_demo_fallback=True)
         usd_df = None
-        live_rows_err: Exception | None = None
 
         if demo:
             bench_res = prov.get_benchmark(timeframe="1d", period="1y", force_refresh=force_refresh)
@@ -819,10 +1304,10 @@ class AllBistScreener:
             source = "demo_bulk"
         else:
             with ThreadPoolExecutor(max_workers=4) as pool:
-                f_bench = pool.submit(prov.get_benchmark, timeframe="1d", period="1y", force_refresh=force_refresh)
-                f_usd = pool.submit(fetch_usdtry, prov, period="1y", force_refresh=force_refresh)
+                f_bench = pool.submit(prov.get_benchmark, timeframe="1d", period="1y", force_refresh=False)
+                f_usd = pool.submit(fetch_usdtry, prov, period="1y", force_refresh=False)
                 f_macro = pool.submit(self.get_live_macro, force_refresh=force_refresh)
-                f_rows = pool.submit(self._fetch_live_bulk_rows)
+                f_rows = pool.submit(self._fetch_best_live_bulk_rows)
 
                 bench_res = f_bench.result()
                 bench_df = bench_res.df
@@ -835,18 +1320,14 @@ class AllBistScreener:
                 except Exception:
                     pass
                 try:
-                    raw_rows = f_rows.result()
-                except Exception as exc:
-                    raw_rows = []
-                    live_rows_err = exc
+                    raw_rows, source = f_rows.result()
+                except Exception:
+                    raw_rows, source = [], "demo_bulk_fallback"
 
             bench_df, _ = self.patch_benchmark_with_live(bench_df, bench_res.source, force_refresh=False)
             usd_df = self.patch_usdtry_with_live(usd_df, force_refresh=False)
 
-            if len(raw_rows) >= 50 and live_rows_err is None:
-                source = "bist_live_bulk"
-                self._raw_bar_cache = (now, {r["symbol"]: r for r in raw_rows})
-            else:
+            if len(raw_rows) < 50:
                 source = "demo_bulk_fallback"
                 raw_rows = self._build_demo_bulk_rows()
 
@@ -1053,15 +1534,25 @@ class AllBistScreener:
         }
 
     def get_live_bar(self, symbol: str, force_refresh: bool = False) -> dict[str, Any] | None:
-        """Return real-time BIST OHLCV bar for any symbol from bulk live scanner (10s TTL when open)."""
+        """Return real-time BIST OHLCV bar for any symbol from multi-source bulk scanner (12s TTL when open)."""
         now = time.time()
-        ttl = 10 if _is_bist_session_open() else 60
+        ttl = 12 if _is_bist_session_open() else 60
         raw_cache = getattr(self, "_raw_bar_cache", None)
-        if force_refresh or raw_cache is None or (now - raw_cache[0] > ttl):
+        min_refresh_gap = 8.0 if _is_bist_session_open() else 30.0
+        needs_fetch = (
+            raw_cache is None
+            or not raw_cache[1]
+            or (now - raw_cache[0] > ttl)
+            or (force_refresh and (now - raw_cache[0] >= min_refresh_gap))
+        )
+        if needs_fetch:
             try:
-                rows = self._fetch_live_bulk_rows()
-                bar_map = {r["symbol"]: r for r in rows}
-                self._raw_bar_cache = (now, bar_map)
+                rows, _ = self._fetch_best_live_bulk_rows()
+                if rows:
+                    bar_map = {r["symbol"]: r for r in rows}
+                    self._raw_bar_cache = (time.time(), bar_map)
+                else:
+                    bar_map = raw_cache[1] if raw_cache else {}
             except Exception:
                 bar_map = raw_cache[1] if raw_cache else {}
         else:
@@ -1110,7 +1601,7 @@ class AllBistScreener:
             "symbol": clean,
             "price": scored["price"],
             "price_usd": scored["price_usd"],
-            "open": round(float(bar.get("open") or bar["close"]), 2),
+            "open": round(float(bar.get("open") or bar.get("open_est") or bar["close"]), 2),
             "high": round(float(bar.get("high") or bar["close"]), 2),
             "low": round(float(bar.get("low") or bar["close"]), 2),
             "volume": int(bar.get("volume") or 0),
@@ -1149,10 +1640,12 @@ class AllBistScreener:
 
         out = df.copy()
         close_px = float(live["close"])
-        open_px = float(live.get("open") or close_px)
+        has_live_open = live.get("open") is not None
+        open_px = float(live.get("open") or live.get("open_est") or close_px)
         high_px = float(live.get("high") or max(open_px, close_px))
         low_px = float(live.get("low") or min(open_px, close_px))
-        vol = int(live.get("volume") or out["Volume"].iloc[-1])
+        live_vol = int(live.get("volume") or 0)
+        vol = live_vol if live_vol > 0 else int(out["Volume"].iloc[-1])
 
         was_demo = "demo" in source
         if was_demo:
@@ -1167,12 +1660,13 @@ class AllBistScreener:
 
         if timeframe == "1d":
             if last_ts.date() == today_date:
-                out.iloc[-1, out.columns.get_loc("Open")] = open_px
+                if has_live_open:
+                    out.iloc[-1, out.columns.get_loc("Open")] = open_px
                 out.iloc[-1, out.columns.get_loc("High")] = max(float(out.iloc[-1]["High"]), high_px)
                 out.iloc[-1, out.columns.get_loc("Low")] = min(float(out.iloc[-1]["Low"]), low_px)
                 out.iloc[-1, out.columns.get_loc("Close")] = close_px
-                if vol > 0:
-                    out.iloc[-1, out.columns.get_loc("Volume")] = vol
+                if live_vol > 0:
+                    out.iloc[-1, out.columns.get_loc("Volume")] = live_vol
             elif last_ts.date() < today_date:
                 new_ts = pd.Timestamp(today_date, tz=last_ts.tzinfo)
                 new_row = pd.DataFrame(

@@ -322,15 +322,31 @@ def classify_signal(
     rr_tp1: float,
     regime: MarketRegime | None = None,
     block_buy: bool = False,
+    rsi_val: float | None = None,
+    change_pct: float | None = None,
 ) -> tuple[str, str]:
     """Map composite score + regime & safety gates into discrete BIST trading signal."""
     min_buy = regime.min_buy_score if regime else 35.0
-    strong_buy_thr = max(60.0, min_buy + 20.0)
+    strong_buy_thr = max(70.0, min_buy + 16.0)
+    overbought_sb = rsi_val is not None and rsi_val > 76.0
+    overbought_b = rsi_val is not None and rsi_val > 80.0
+    tavan_spike = change_pct is not None and abs(change_pct) >= 9.6
 
     if not block_buy:
-        if composite_score >= strong_buy_thr and trend_score >= 15.0 and rr_tp1 >= 1.8:
+        if (
+            composite_score >= strong_buy_thr
+            and trend_score >= 30.0
+            and rr_tp1 >= 1.8
+            and not overbought_sb
+            and not tavan_spike
+        ):
             return "STRONG_BUY", "GÜÇLÜ AL"
-        if composite_score >= min_buy and trend_score >= -5.0 and rr_tp1 >= 1.5:
+        if (
+            composite_score >= min_buy
+            and trend_score >= 0.0
+            and rr_tp1 >= 1.5
+            and not overbought_b
+        ):
             return "BUY", "AL"
     if composite_score <= -60.0:
         return "STRONG_SELL", "GÜÇLÜ SAT"
@@ -447,6 +463,8 @@ def score_symbol(
         rr_tp1=trade_plan.risk_reward_tp1,
         regime=regime,
         block_buy=block_buy,
+        rsi_val=float(last["RSI"]),
+        change_pct=float(last["Change_Pct"]),
     )
 
     if regime and regime.state == "BEAR" and composite >= 35.0 and sig == "HOLD" and not block_buy:

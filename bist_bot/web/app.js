@@ -5,7 +5,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v64";
+  const CACHE_KEY = "bistq_mkt_v65";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
   const FAV_META_KEY = "bistq_favmeta_v61";
   const CACHE_TTL_OPEN_MS = 18 * 1000;
@@ -658,6 +658,9 @@
 
   function applyMarketTicksPayload(tickData) {
     if (!tickData || !tickData.ticks) return;
+    const incomingIsDemo = String(tickData.source || "").includes("demo");
+    const currentIsLive = Boolean(state.marketData && !String(state.marketData.source || "").includes("demo"));
+    if (incomingIsDemo && currentIsLive) return;
 
     if (state.marketData) {
       state.marketData.as_of = tickData.as_of;
@@ -669,7 +672,7 @@
       state.marketData.regime = tickData.regime;
       state.marketData.full_breadth = tickData.full_breadth;
       state.marketData.counts = tickData.counts;
-      writeMarketCache(state.marketData);
+      if (!incomingIsDemo) writeMarketCache(state.marketData);
     }
 
     renderMarketPulse(tickData);
@@ -706,7 +709,7 @@
       await loadMarketData(true, true);
       return;
     }
-    const tickData = await api("/api/screener/ticks?refresh=true");
+    const tickData = await api("/api/screener/ticks");
     applyMarketTicksPayload(tickData);
   }
 
@@ -964,6 +967,7 @@
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (!parsed || !parsed.data || !Array.isArray(parsed.data.items)) return null;
+      if (String(parsed.data.source || "").includes("demo")) return null;
       return parsed;
     } catch {
       return null;
@@ -971,6 +975,7 @@
   }
 
   function writeMarketCache(data) {
+    if (!data || String(data.source || "").includes("demo")) return;
     try {
       localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), data }));
     } catch {
@@ -1005,9 +1010,18 @@
 
     try {
       const data = await api(`/api/screener/all?refresh=${forceRefresh ? "true" : "false"}`, { timeoutMs: 25000 });
-      writeMarketCache(data);
+      const incomingIsDemo = String(data?.source || "").includes("demo");
+      const currentIsLive = Boolean(state.marketData && !String(state.marketData.source || "").includes("demo") && state.items.length > 0);
+      if (incomingIsDemo && currentIsLive) {
+        if (!silent) toast("Canlı veri geçici olarak yenilenemedi; mevcut canlı fiyatlar korundu.", "info");
+        scheduleLivePolling();
+        return;
+      }
+      if (!incomingIsDemo) writeMarketCache(data);
       hydrateMarketData(data);
-      if (forceRefresh && !silent) toast("Canlı BIST verileri güncellendi", "success");
+      if (forceRefresh && !silent) {
+        toast(incomingIsDemo ? "Canlı akış geçici olarak erişilemedi" : "Canlı BIST verileri güncellendi", incomingIsDemo ? "error" : "success");
+      }
       scheduleLivePolling();
     } catch (err) {
       if (attempt < 1 && state.items.length === 0) {
@@ -1747,6 +1761,16 @@
     if (chgEl) {
       chgEl.textContent = fmtPct(r.change_pct);
       chgEl.className = `mono ${chgClass(r.change_pct)}`;
+    }
+    const listItem = state.itemMap.get(String(r.symbol || "").toUpperCase());
+    if (listItem && !String(r.source || "").includes("demo") && num(r.price) > 0) {
+      const prevListPx = num(listItem.price, r.price);
+      listItem.price = r.price;
+      if (num(r.change_pct) !== null) listItem.change_pct = r.change_pct;
+      if (num(state.marketData?.usdtry_rate) > 0) {
+        listItem.price_usd = Number((r.price / state.marketData.usdtry_rate).toFixed(3));
+      }
+      patchVisibleSymbolRow(listItem.symbol, listItem, r.price - prevListPx);
     }
     updateAnalyzeFavButton();
     if ($("#an-al-price") && r.price) {
@@ -3998,7 +4022,7 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v6.4";
+    if (hdrVer) hdrVer.textContent = "v6.5";
     const savedTheme = localStorage.getItem("bistq_theme") || tg?.colorScheme || "dark";
     applyTheme(savedTheme);
     applyCurrency(state.ccy);
