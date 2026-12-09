@@ -226,13 +226,19 @@ class InteractiveTelegramBot:
         res = self.provider.get_ohlcv(clean, timeframe=timeframe)
         if res.df.empty:
             return f"❌ {clean} için veri bulunamadı."
+        is_demo = self.provider.__class__.__name__ == "DemoMarketDataProvider"
+        df_an, src_an = (
+            (res.df, res.source)
+            if is_demo
+            else self.screener.patch_df_with_live_bar(clean, res.df, res.source, timeframe=timeframe)
+        )
         bench = self.provider.get_benchmark(timeframe="1d")
         regime = evaluate_market_regime(bench.df)
         fund = self.fund_provider.get_fundamentals(clean)
         rep = score_symbol(
             symbol=clean,
-            df=res.df,
-            source=res.source,
+            df=df_an,
+            source=src_an,
             timeframe=timeframe,
             benchmark_df=bench.df if timeframe == "1d" else None,
             regime=regime,

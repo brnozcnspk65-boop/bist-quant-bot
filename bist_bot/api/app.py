@@ -464,6 +464,14 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         if res.df.empty or len(res.df) < 25:
             raise HTTPException(status_code=404, detail=f"{clean} için yeterli veri bulunamadı.")
 
+        analysis_df, analysis_source = (
+            (res.df, res.source)
+            if demo
+            else bist_screener.patch_df_with_live_bar(
+                clean, res.df, res.source, timeframe=timeframe, force_refresh=refresh
+            )
+        )
+
         bench_daily = prov.get_benchmark(timeframe="1d", force_refresh=refresh)
         regime = evaluate_market_regime(bench_daily.df)
         bench_rs = bench_daily.df if timeframe == "1d" else None
@@ -478,8 +486,8 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         equity = portfolio.get_summary()["total_equity"]
         report = score_symbol(
             symbol=clean,
-            df=res.df,
-            source=res.source,
+            df=analysis_df,
+            source=analysis_source,
             timeframe=timeframe,
             benchmark_df=bench_rs,
             regime=regime,
@@ -492,16 +500,16 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
 
         # v3.0 Enrichments: USD Analysis, ML Meta-Labeling, KAP News Catalysts
         if timeframe == "1d" and not demo:
-            usd_res = compute_usd_analysis(res.df, fetch_usdtry(prov, period="2y"))
+            usd_res = compute_usd_analysis(analysis_df, fetch_usdtry(prov, period="2y"))
             if usd_res:
                 report.usd_analysis = usd_res.to_dict()
         if include_ml and timeframe == "1d":
-            ml_res = evaluate_meta_probability(clean, res.df, benchmark_df=bench_rs)
+            ml_res = evaluate_meta_probability(clean, analysis_df, benchmark_df=bench_rs)
             report.ml_meta = ml_res.to_dict()
         if include_kap and not demo:
             report.kap_catalysts = kap_monitor.fetch_catalysts(clean, force_refresh=refresh).to_dict()
 
-        ind = compute_indicators(res.df, benchmark_df=bench_rs).tail(bars)
+        ind = compute_indicators(analysis_df, benchmark_df=bench_rs).tail(bars)
         candles = [
             {
                 "date": str(ts)[:16],

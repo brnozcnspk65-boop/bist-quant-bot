@@ -721,3 +721,63 @@ class AllBistScreener:
         }
         self._cache[cache_key] = (now, payload)
         return payload
+
+    def get_live_bar(self, symbol: str, force_refresh: bool = False) -> dict[str, Any] | None:
+        """Return real-time BIST OHLCV bar for any symbol from bulk live scanner (cached 60s)."""
+        now = time.time()
+        raw_cache = getattr(self, "_raw_bar_cache", None)
+        if force_refresh or raw_cache is None or (now - raw_cache[0] > 60):
+            try:
+                rows = self._fetch_live_bulk_rows()
+                bar_map = {r["symbol"]: r for r in rows}
+                self._raw_bar_cache = (now, bar_map)
+            except Exception:
+                bar_map = raw_cache[1] if raw_cache else {}
+        else:
+            bar_map = raw_cache[1]
+        return bar_map.get(symbol.strip().upper())
+
+    def patch_df_with_live_bar(
+        self,
+        symbol: str,
+        df: Any,
+        source: str,
+        timeframe: str = "1d",
+        force_refresh: bool = False,
+    ) -> tuple[Any, str]:
+        """Append or update today's live BIST OHLCV bar onto a Yahoo Finance daily DataFrame."""
+        if timeframe != "1d" or df is None or df.empty:
+            return df, source
+
+        live = self.get_live_bar(symbol, force_refresh=force_refresh)
+        if not live or not live.get("close"):
+            return df, source
+
+        import pandas as pd
+
+        out = df.copy()
+        close_px = float(live["close"])
+        open_px = float(live.get("open") or close_px)
+        high_px = float(live.get("high") or max(open_px, close_px))
+        low_px = float(live.get("low") or min(open_px, close_px))
+        vol = int(live.get("volume") or out["Volume"].iloc[-1])
+
+        today_date = datetime.now(ZoneInfo("Europe/Istanbul")).date()
+        last_ts = pd.Timestamp(out.index[-1])
+        if last_ts.date() == today_date:
+            out.iloc[-1, out.columns.get_loc("Open")] = open_px
+            out.iloc[-1, out.columns.get_loc("High")] = max(float(out.iloc[-1]["High"]), high_px)
+            out.iloc[-1, out.columns.get_loc("Low")] = min(float(out.iloc[-1]["Low"]), low_px)
+            out.iloc[-1, out.columns.get_loc("Close")] = close_px
+            out.iloc[-1, out.columns.get_loc("Volume")] = vol
+        elif last_ts.date() < today_date:
+            new_ts = pd.Timestamp(today_date, tz=last_ts.tzinfo)
+            new_row = pd.DataFrame(
+                {"Open": [open_px], "High": [high_px], "Low": [low_px], "Close": [close_px], "Volume": [vol]},
+                index=[new_ts],
+            )
+            out = pd.concat([out, new_row])
+
+        new_source = source if "bist_live" in source else f"{source}+bist_live"
+        return out, new_source
+
