@@ -5,7 +5,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v62";
+  const CACHE_KEY = "bistq_mkt_v63";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
   const FAV_META_KEY = "bistq_favmeta_v61";
   const CACHE_TTL_OPEN_MS = 18 * 1000;
@@ -2547,6 +2547,7 @@
     if (tool === "alerts") loadAlerts();
     if (tool === "settings") {
       loadSystemHealth();
+      loadEvolutionStatus();
       if (!state.settings) loadSettings();
     }
     if (tool === "backtest" && state.btLastEquity) requestAnimationFrame(() => redrawBacktestCharts());
@@ -3378,6 +3379,126 @@
     }
   }
 
+  /* -------------------- Autonomous Evolution (v6.3) -------------------- */
+
+  function renderEvolutionStatus(data) {
+    if (!data) return;
+    const ch = data.active_champion || {};
+    const gh = data.github_bridge || {};
+    const ideas = data.all_ideas || data.pending_ideas || [];
+
+    const verEl = $("#evo-ver");
+    if (verEl) verEl.textContent = `Genom v${ch.genome_version || "6.3.0"}`;
+
+    const ghEl = $("#evo-gh-badge");
+    if (ghEl) {
+      if (gh.configured) {
+        ghEl.textContent = `🤖 AI Kod Hattı: ✅ Bağlı (${gh.repo})`;
+        ghEl.classList.add("ok");
+      } else {
+        ghEl.textContent = "🤖 AI Kod Hattı: ⚙️ Pasif (Render'da GITHUB_PAT + GITHUB_REPO gerekir)";
+        ghEl.classList.remove("ok");
+      }
+    }
+
+    const sumEl = $("#evo-summary");
+    if (sumEl) {
+      const atr = num(ch.atr_stop_multiplier, 2.0).toFixed(2);
+      const buy = Math.round(num(ch.buy_threshold, 42));
+      const trl = num(ch.trailing_stop_pct, 4.0).toFixed(1);
+      const fit = num(ch.fitness_score, 0).toFixed(1);
+      const ret = num(ch.return_pct, 0);
+      const sh = num(ch.sharpe_ratio, 0).toFixed(2);
+      sumEl.textContent =
+        `Şampiyon Parametreler: ATR Stop ${atr}x · AL Eşiği ${buy}p · İzleyen Stop %${trl} | ` +
+        `Fitness ${fit} · Getiri ${ret >= 0 ? "+" : ""}${ret.toFixed(1)}% · Sharpe ${sh}`;
+    }
+
+    const listEl = $("#evo-ideas-list");
+    if (listEl) {
+      if (!ideas.length) {
+        listEl.innerHTML = `<div class="muted">Fikir kuyruğu boş. Yukarıdan veya Telegram'dan <code>/fikir</code> ile yeni geliştirme önerisi ekleyebilirsin.</div>`;
+      } else {
+        listEl.innerHTML = ideas.slice(0, 8).map((it) => {
+          const st = String(it.status || "PENDING").toUpperCase();
+          const stIcon = st === "MERGED" ? "✅" : st === "REJECTED" ? "❌" : st === "PR_OPEN" ? "🔄" : "💡";
+          const prTag = it.pr_number ? ` · PR #${it.pr_number}` : "";
+          return `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg-soft)">
+            <span>${stIcon} <strong>#${esc(it.id)}</strong> ${esc(it.idea_text)}</span>
+            <span class="muted mono" style="white-space:nowrap">${esc(st)}${esc(prTag)}</span>
+          </div>`;
+        }).join("");
+      }
+    }
+  }
+
+  async function loadEvolutionStatus() {
+    try {
+      const data = await api("/api/evolution/status");
+      renderEvolutionStatus(data);
+    } catch {
+      /* optional on boot */
+    }
+  }
+
+  async function runStrategyEvolution() {
+    const btn = $("#btn-evo-strategy");
+    const sumEl = $("#evo-summary");
+    if (btn) btn.disabled = true;
+    if (sumEl) sumEl.textContent = "🧬 Şampiyon vs. Aday backtest turnuvası çalışıyor (6 lider BIST hissesi)…";
+    try {
+      const res = await api("/api/evolution/run-strategy?period=1y&apply_winner=true", { method: "POST" });
+      toast(res.summary_tr || "Strateji evrimi tamamlandı", res.promoted ? "success" : "info");
+      await loadEvolutionStatus();
+      await loadSettings();
+    } catch (err) {
+      toast(`Evrim hatası: ${err.message}`, "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function submitEvolutionIdea() {
+    const inp = $("#evo-idea-inp");
+    const txt = inp?.value?.trim() || "";
+    if (txt.length < 4) {
+      toast("Lütfen en az 4 karakterlik bir geliştirme fikri yazın", "error");
+      return;
+    }
+    const btn = $("#btn-evo-idea");
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api("/api/evolution/ideas", {
+        method: "POST",
+        body: JSON.stringify({ idea_text: txt, chat_id: state.chatId, source: "WEB" })
+      });
+      if (inp) inp.value = "";
+      toast(`💡 Fikir #${res?.idea?.id || ""} otonom geliştirme kuyruğuna eklendi!`, "success");
+      await loadEvolutionStatus();
+    } catch (err) {
+      toast(`Fikir eklenemedi: ${err.message}`, "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function triggerCodeEvolution() {
+    const btn = $("#btn-evo-code");
+    const ideaTxt = $("#evo-idea-inp")?.value?.trim() || "";
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api("/api/evolution/trigger-code-evolve", {
+        method: "POST",
+        body: JSON.stringify({ idea_text: ideaTxt, auto_merge: false })
+      });
+      toast(res.message_tr || "AI sürüm hattı tetiklendi", res.triggered ? "success" : "info");
+    } catch (err) {
+      toast(`AI sürüm hattı hatası: ${err.message}`, "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   /* -------------------- Event Wiring -------------------- */
 
   function bindEvents() {
@@ -3832,6 +3953,12 @@
     $("#btn-corr")?.addEventListener("click", runCorrelation);
     $("#btn-save-set")?.addEventListener("click", saveSettings);
     $("#btn-sub-save")?.addEventListener("click", saveSubscriptions);
+    $("#btn-evo-strategy")?.addEventListener("click", runStrategyEvolution);
+    $("#btn-evo-code")?.addEventListener("click", triggerCodeEvolution);
+    $("#btn-evo-idea")?.addEventListener("click", submitEvolutionIdea);
+    $("#evo-idea-inp")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submitEvolutionIdea();
+    });
     $("#btn-alpha-load")?.addEventListener("click", () => loadAlphaPicks(state.alphaOpen));
     $("#btn-alpha-close")?.addEventListener("click", () => setAlphaExpanded(false));
     $("#alpha-list")?.addEventListener("click", (e) => {
@@ -3871,7 +3998,7 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v6.2";
+    if (hdrVer) hdrVer.textContent = "v6.3";
     const savedTheme = localStorage.getItem("bistq_theme") || tg?.colorScheme || "dark";
     applyTheme(savedTheme);
     applyCurrency(state.ccy);
@@ -3887,6 +4014,7 @@
     loadAlerts();
     loadSystemHealth();
     loadSubscriptions();
+    loadEvolutionStatus();
 
     const cached = readMarketCache();
     if (cached) {

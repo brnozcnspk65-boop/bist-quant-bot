@@ -500,7 +500,7 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     # Health reports v6.2 UI + DB + AI engine
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "6.2"
+    assert h["ui_version"] == "6.3"
     assert "db_backend" in h and "ai_engine" in h
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -728,6 +728,95 @@ def test_v62_adaptive_learning_rotation_trailing_doctor_and_catalysts(tmp_path: 
     assert "PORTFÖY DOKTORU" in bot.handle_command("/doktor", sender_chat_id="999")
     assert "TEMETTÜ" in bot.handle_command("/temettu", sender_chat_id="999")
     assert "BİLANÇO" in bot.handle_command("/bilanco", sender_chat_id="999")
+
+
+def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: Path):
+    import sys
+
+    from bist_bot import cli
+    from bist_bot.alerts_store import AlertsStore
+    from bist_bot.evolution import EvolutionEngine
+    from bist_bot.signal_tracker import SignalTracker
+
+    cfg = BotConfig(db_path=tmp_path / "v63.db", cache_db_path=tmp_path / "v63_cache.db")
+    client = TestClient(create_app(config=cfg))
+
+    # 1. Health exposes ui_version 6.3 and active genome_version
+    h = client.get("/api/health").json()
+    assert h["ui_version"] == "6.3"
+    assert h["genome_version"].startswith("6.3.")
+
+    # 2. Level 1 — Strategy Genome Tournament API (Champion vs Challengers)
+    tour = client.post("/api/evolution/run-strategy?period=1y&apply_winner=true&demo=true")
+    assert tour.status_code == 200
+    tj = tour.json()
+    assert tj["genome_version"].startswith("6.3.")
+    assert len(tj["candidates"]) >= 2
+    assert "active_champion" in tj and tj["summary_tr"]
+
+    # 3. Level 2 — Improvement Backlog API
+    add = client.post(
+        "/api/evolution/ideas",
+        json={"idea_text": "Temettü radarına CSV dışa aktar butonu ekle", "chat_id": "u1", "source": "WEB"},
+    )
+    assert add.status_code == 200
+    assert add.json()["idea"]["status"] == "PENDING"
+
+    st = client.get("/api/evolution/status").json()
+    assert len(st["pending_ideas"]) >= 1
+    assert "active_champion" in st and "github_bridge" in st
+
+    # 4. CLI evolve-strategy --demo --dry-run
+    rc = cli.main(["evolve-strategy", "--demo", "--dry-run", "--period", "1y"])
+    assert rc == 0
+
+    # 5. Telegram /evrim, /fikir, and inline callbacks (evrim, evolve_now, merge_pr, close_pr)
+    evo = EvolutionEngine(db_path=tmp_path / "evo63.db", genome_json_path=tmp_path / "genome.json")
+    bot = InteractiveTelegramBot(
+        DemoMarketDataProvider(),
+        PaperPortfolio(tmp_path / "tp63.db"),
+        SettingsStore(tmp_path / "ts63.db"),
+        alerts_store=AlertsStore(tmp_path / "ta63.db"),
+        signal_tracker=SignalTracker(tmp_path / "tg63.db"),
+        evolution_engine=evo,
+        allowed_chat_id="777",
+        public_mode=True,
+    )
+    ev_txt, ev_mk = bot.handle_command_rich("/evrim", sender_chat_id="777")
+    assert "OTONOM EVRİM" in ev_txt
+    ev_cbs = [btn.get("callback_data") for row in ev_mk["inline_keyboard"] for btn in row]
+    assert "evolve_now" in ev_cbs and "evolve_code" in ev_cbs
+
+    fik_txt = bot.handle_command("/fikir Portföy grafiği ekle", sender_chat_id="777")
+    assert "Otonom Kuyruğa Eklendi" in fik_txt
+
+    cb_run, _, _, _ = bot.handle_callback_query("evolve_now", sender_chat_id="777")
+    assert "Strateji Evrimi Tamamlandı" in cb_run
+
+    # Non-admin cannot approve PR merge or trigger code evolution
+    deny_txt, _, _, _ = bot.handle_callback_query("merge_pr:42:v6.4", sender_chat_id="12345")
+    assert "yalnızca bot yöneticisine" in deny_txt
+    # Admin call handles missing GitHub PAT gracefully without crashing
+    adm_txt, _, _, _ = bot.handle_callback_query("merge_pr:42:v6.4", sender_chat_id="777")
+    assert "Otonom Sürüm Onayı" in adm_txt
+    cls_txt, _, _, _ = bot.handle_callback_query("close_pr:42", sender_chat_id="777")
+    assert "Reddedildi" in cls_txt
+
+    # 6. Atomic version bumper & AI coder strict path whitelist/blocklist
+    repo_root = str(Path(__file__).resolve().parent.parent)
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
+    from scripts.bump_version import compute_next_minor, to_cache_code
+    from scripts.self_evolve_agent import _is_safe_path
+
+    assert compute_next_minor("6.3") == "6.4"
+    assert to_cache_code("6.4") == "640"
+    assert _is_safe_path("bist_bot/alpha_engine.py") is True
+    assert _is_safe_path("tests/test_bist_bot.py") is True
+    assert _is_safe_path(".env") is False
+    assert _is_safe_path(".github/workflows/self_evolve.yml") is False
+    assert _is_safe_path("scripts/bump_version.py") is False
+    assert _is_safe_path("../outside.py") is False
 
 
 

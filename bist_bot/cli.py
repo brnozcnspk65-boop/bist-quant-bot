@@ -326,6 +326,38 @@ def cmd_setup_webhook(args: argparse.Namespace) -> None:
     print(f"✅ Telegram Webhook kaydedildi: {res}")
 
 
+def cmd_evolve_strategy(args: argparse.Namespace) -> None:
+    """Run Level-1 Champion vs. Challenger strategy genome tournament."""
+    import os
+    from bist_bot.evolution import EvolutionEngine
+
+    prov = _provider(args.demo)
+    store = SettingsStore()
+    engine = EvolutionEngine()
+    res = engine.run_strategy_tournament(
+        provider=prov,
+        settings_store=store,
+        period=args.period,
+        apply_winner=not args.dry_run,
+    )
+    champ = res["active_champion"]
+    lines = [
+        "🧬 <b>BIST QUANT — HAFTALIK STRATEJİ EVRİM RAPORU</b>",
+        "",
+        res["summary_tr"],
+        "",
+        f"• Aktif Genom: <b>v{champ['genome_version']}</b>",
+        f"• ATR Stop: <b>{champ['atr_stop_multiplier']}x</b> | AL Eşiği: <b>{champ['buy_threshold']:.0f}</b> | İzleyen Stop: <b>%{champ['trailing_stop_pct']:.1f}</b>",
+        f"• Fitness: <b>{champ['fitness_score']:.1f}</b> | Ort. Getiri: <b>{champ['return_pct']:+.1f}%</b> | Sharpe: <b>{champ['sharpe_ratio']:.2f}</b>",
+    ]
+    msg_html = "\n".join(lines)
+    print(msg_html)
+    if args.notify:
+        tok = os.getenv("TELEGRAM_BOT_TOKEN", "").strip() or DEFAULT_CONFIG.telegram_bot_token
+        cid = os.getenv("TELEGRAM_CHAT_ID", "").strip() or DEFAULT_CONFIG.telegram_chat_id
+        TelegramNotifier(bot_token=tok, chat_id=cid).send_text(msg_html, dry_run=args.dry_run)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="bist-bot", description="Borsa İstanbul v3.5 Quant Sinyal, ML, Portföy Backtest & 7/24 Bot Sistemi")
     sub = p.add_subparsers(dest="command", required=True)
@@ -398,6 +430,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp_ns.add_argument("--dry-run", action="store_true")
     sp_ns.add_argument("--demo", action="store_true")
     sp_ns.set_defaults(func=cmd_notify_scan)
+
+    sp_ev = sub.add_parser("evolve-strategy", help="Seviye 1: Şampiyon vs Aday otonom strateji evrim turnuvası")
+    sp_ev.add_argument("--period", default="1y")
+    sp_ev.add_argument("--notify", action="store_true")
+    sp_ev.add_argument("--dry-run", action="store_true")
+    sp_ev.add_argument("--demo", action="store_true")
+    sp_ev.set_defaults(func=cmd_evolve_strategy)
 
     sp_wh = sub.add_parser("setup-webhook", help="Telegram 7/24 Webhook URL kaydını yap (Render/Koyeb)")
     sp_wh.add_argument("public_url", help="HTTPS sunucu adresi, ör: https://bist-quant.onrender.com")

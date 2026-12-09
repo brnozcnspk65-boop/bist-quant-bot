@@ -27,6 +27,7 @@ from bist_bot.data.fundamentals import FundamentalProvider
 from bist_bot.data.kap_news import KAPNewsMonitor
 from bist_bot.notifications.telegram import TelegramNotifier
 from bist_bot.paper.portfolio import PaperPortfolio
+from bist_bot.evolution import EvolutionEngine
 from bist_bot.settings_store import SettingsStore
 from bist_bot.signal_tracker import SignalTracker
 from bist_bot.strategy.regime import evaluate_market_regime
@@ -35,7 +36,7 @@ from bist_bot.universe import STOCK_MAP, normalize_symbol
 
 
 class InteractiveTelegramBot:
-    """Handles two-way Telegram bot commands, clickable inline menus & callback queries (v6.0)."""
+    """Handles two-way Telegram bot commands, clickable inline menus & callback queries (v6.3)."""
 
     ADMIN_ONLY_COMMANDS = {"/al", "/sat", "/guncelle"}
 
@@ -52,6 +53,7 @@ class InteractiveTelegramBot:
         alerts_store: AlertsStore | None = None,
         signal_tracker: SignalTracker | None = None,
         alpha_engine: AlphaEngine | None = None,
+        evolution_engine: EvolutionEngine | None = None,
     ) -> None:
         self.config = config or DEFAULT_CONFIG
         self.provider = provider
@@ -59,6 +61,7 @@ class InteractiveTelegramBot:
         self.settings_store = settings_store or SettingsStore(config=self.config)
         self.alerts_store = alerts_store or AlertsStore(config=self.config)
         self.signal_tracker = signal_tracker or SignalTracker(config=self.config)
+        self.evolution_engine = evolution_engine or EvolutionEngine(config=self.config)
         self.bot_token = bot_token if bot_token is not None else self.config.telegram_bot_token
         self.allowed_chat_id = (
             str(allowed_chat_id).strip()
@@ -83,7 +86,7 @@ class InteractiveTelegramBot:
         allowed_set = {x.strip() for x in self.allowed_chat_id.split(",") if x.strip()}
         return str(sender_chat_id).strip() in allowed_set
 
-    # ---------------- Clickable Inline Keyboard Builders (v6.0) ----------------
+    # ---------------- Clickable Inline Keyboard Builders (v6.3) ----------------
 
     def _main_menu_markup(self, is_private: bool = True) -> dict[str, Any]:
         rows: list[list[dict[str, Any]]] = [
@@ -109,17 +112,32 @@ class InteractiveTelegramBot:
             ],
             [
                 {"text": "🗞️ Sabah/Akşam Bülten", "callback_data": "abone"},
+                {"text": "🧬 Otonom Evrim", "callback_data": "evrim"},
             ],
         ]
         if self.public_base_url.startswith("https://"):
-            app_url = f"{self.public_base_url}/?v=620"
+            app_url = f"{self.public_base_url}/?v=630"
             btn = (
-                {"text": "📈 BIST Quant v6.2 Uygulamasını Aç", "web_app": {"url": app_url}}
+                {"text": "📈 BIST Quant v6.3 Uygulamasını Aç", "web_app": {"url": app_url}}
                 if is_private
-                else {"text": "📈 BIST Quant v6.2 Uygulamasını Aç", "url": app_url}
+                else {"text": "📈 BIST Quant v6.3 Uygulamasını Aç", "url": app_url}
             )
             rows.append([btn])
         return {"inline_keyboard": rows}
+
+    def _evolution_markup(self) -> dict[str, Any]:
+        return {
+            "inline_keyboard": [
+                [
+                    {"text": "🧬 Stratejiyi Şimdi Evrimleştir", "callback_data": "evolve_now"},
+                    {"text": "🤖 AI Sürüm Başlat", "callback_data": "evolve_code"},
+                ],
+                [
+                    {"text": "🏆 Sinyal Karnesi", "callback_data": "karne"},
+                    {"text": "🏠 Ana Menü", "callback_data": "menu"},
+                ],
+            ]
+        }
 
     def _back_menu_markup(self) -> dict[str, Any]:
         return {
@@ -268,6 +286,22 @@ class InteractiveTelegramBot:
                 return self._cmd_dividends_earnings(mode="dividends"), self._back_menu_markup()
             if cmd in ("/bilanco", "/bilanço"):
                 return self._cmd_dividends_earnings(mode="earnings"), self._back_menu_markup()
+            if cmd == "/evrim":
+                return self._cmd_evolution_status(), self._evolution_markup()
+            if cmd == "/fikir":
+                if not args:
+                    return (
+                        "💡 <b>Otonom Geliştirme Fikri Kaydet</b>\n"
+                        "Kullanım: <code>/fikir Favorilere not ekleme özelliği ekle</code>\n"
+                        "<i>Kaydedilen fikirler haftalık otonom AI sürüm hattında değerlendirilir.</i>"
+                    ), self._evolution_markup()
+                idea_txt = " ".join(args)
+                item = self.evolution_engine.add_idea(idea_txt, chat_id=user_chat, source="TELEGRAM")
+                return (
+                    f"💡 <b>Fikir #{item.get('id', '')} Otonom Kuyruğa Eklendi!</b>\n"
+                    f"• <i>\"{idea_txt}\"</i>\n\n"
+                    "👇 Hemen AI geliştiriciyi başlatmak için aşağıdaki <b>🤖 AI Sürüm Başlat</b> butonuna dokunabilirsin."
+                ), self._evolution_markup()
             if cmd == "/backtest":
                 if not args:
                     return "⚠️ Kullanım: <code>/backtest ASELS</code>", self._back_menu_markup()
@@ -329,6 +363,23 @@ class InteractiveTelegramBot:
             return self._cmd_dividends_earnings(mode="both"), self._back_menu_markup(), "💰 Temettü & Bilanço", False
         if data == "doktor":
             return self._cmd_portfolio_doctor(chat_id=user_chat), self._back_menu_markup(), "🩺 Portföy Doktoru", False
+        if data == "evrim":
+            return self._cmd_evolution_status(), self._evolution_markup(), "🧬 Otonom Evrim", False
+        if data == "evolve_now":
+            res = self.evolution_engine.run_strategy_tournament(
+                provider=self.provider,
+                settings_store=self.settings_store,
+                period="1y",
+                apply_winner=self._is_admin(sender_chat_id),
+            )
+            return f"🧬 <b>Strateji Evrimi Tamamlandı</b>\n\n{res['summary_tr']}", self._evolution_markup(), "🧬 Evrim tamamlandı", False
+        if data == "evolve_code":
+            if self.public_mode and not self._is_admin(sender_chat_id):
+                return "🔒 AI kod geliştirme hattını yalnızca bot yöneticisi başlatabilir.", self._back_menu_markup(), "🔒 Yalnızca yönetici", False
+            pending = self.evolution_engine.list_ideas(status="PENDING", limit=1)
+            idea_txt = str(pending[0]["idea_text"]) if pending else ""
+            res = self.evolution_engine.trigger_github_self_evolve(idea_text=idea_txt, auto_merge=False)
+            return f"🤖 <b>Otonom AI Kod Geliştirme</b>\n{res['message_tr']}", self._evolution_markup(), "🤖 AI geliştirici", False
         if data == "rejim":
             return self._cmd_regime(), self._back_menu_markup(), "🧭 Piyasa Rejimi", False
         if data == "karne":
@@ -369,6 +420,20 @@ class InteractiveTelegramBot:
 
         if ":" in data:
             action, arg = data.split(":", 1)
+            if action == "merge_pr":
+                if self.public_mode and not self._is_admin(sender_chat_id):
+                    return "🔒 Sürüm onaylama yalnızca bot yöneticisine açıktır.", self._back_menu_markup(), "🔒 Yalnızca yönetici", False
+                pr_parts = arg.split(":", 1)
+                pr_num = int(pr_parts[0]) if pr_parts[0].isdigit() else 0
+                ver_tag = pr_parts[1] if len(pr_parts) > 1 else ""
+                res = self.evolution_engine.merge_pr_and_release(pr_num, version_tag=ver_tag)
+                return f"🚀 <b>Otonom Sürüm Onayı</b>\n{res['message_tr']}", self._back_menu_markup(), "✅ Sürüm onaylandı", False
+            if action == "close_pr":
+                if self.public_mode and not self._is_admin(sender_chat_id):
+                    return "🔒 PR kapatma yalnızca bot yöneticisine açıktır.", self._back_menu_markup(), "🔒 Yalnızca yönetici", False
+                pr_num = int(arg) if arg.isdigit() else 0
+                res = self.evolution_engine.close_pr(pr_num)
+                return f"🗑️ <b>Sürüm Adayı Reddedildi</b>\n{res['message_tr']}", self._back_menu_markup(), "❌ Reddedildi", False
             sym = normalize_symbol(arg)
             if action == "ai":
                 return self._cmd_ai_brief(sym), self._stock_actions_markup(sym, user_chat), f"🤖 {sym} AI Özeti", False
@@ -429,7 +494,7 @@ class InteractiveTelegramBot:
     def _help_text(self) -> str:
         return "\n".join(
             [
-                "🤖 <b>BIST Quant v6.2 — AI Alpha &amp; Komut Merkezi</b>",
+                "🤖 <b>BIST Quant v6.3 — AI Alpha &amp; Otonom Evrim Merkezi</b>",
                 "",
                 "👇 <b>Aşağıdaki butonlardan tek dokunuşla seçim yapabilirsin!</b>",
                 "",
@@ -437,11 +502,41 @@ class InteractiveTelegramBot:
                 "• <b>🔄 Sektör Rotasyonu</b> — Akıllı para akışı &amp; lider sektör radarı (<code>/rotasyon</code>)",
                 "• <b>💰 Temettü &amp; Bilanço</b> — Temettü şampiyonları &amp; yaklaşan bilançolar (<code>/temettu</code>, <code>/bilanco</code>)",
                 "• <b>🩺 Portföy Doktoru</b> — İzleyen stop, yoğunlaşma ve risk röntgeni (<code>/doktor</code>)",
-                "• <b>⭐ Favoriler &amp; 🔔 Alarmlar</b> — Kayıt fiyatı kâr/zarar takibi ve KAP/VBTS radarı",
+                "• <b>🧬 Otonom Evrim</b> — Strateji genomu turnuvası, fikir kuyruğu &amp; AI sürüm hattı (<code>/evrim</code>, <code>/fikir</code>)",
                 "",
                 "<i>💡 İpucu: Mesaj olarak direkt hisse kodu (ör. <code>THYAO</code>) veya Türkçe soru (ör. <code>temettü %4 üstü güvenli</code>) yazabilirsin.</i>",
             ]
         )
+
+    def _cmd_evolution_status(self) -> str:
+        st = self.evolution_engine.get_status()
+        ch = st.get("active_champion") or {}
+        gh = st.get("github_bridge") or {}
+        ideas = st.get("pending_ideas") or []
+        gh_txt = (
+            f"✅ Bağlı (<code>{gh.get('repo')}</code>)"
+            if gh.get("configured")
+            else "⚙️ Pasif (Render'da <code>GITHUB_PAT</code> &amp; <code>GITHUB_REPO</code> eklenince aktif)"
+        )
+        lines = [
+            f"🧬 <b>BIST QUANT OTONOM EVRİM MERKEZİ</b>",
+            f"• <b>Aktif Strateji Genomu:</b> <code>v{ch.get('genome_version', '6.3.0')}</code>",
+            f"• <b>Parametreler:</b> ATR Stop <code>{float(ch.get('atr_stop_multiplier', 2.0)):.2f}x</code> | "
+            f"AL Eşiği <code>{float(ch.get('buy_threshold', 42.0)):.0f}p</code> | "
+            f"İzleyen Stop <code>%{float(ch.get('trailing_stop_pct', 4.0)):.1f}</code>",
+            f"• <b>Turnuva Skoru:</b> Fitness <b>{float(ch.get('fitness_score', 0.0)):.1f}</b> | "
+            f"Getiri <b>{float(ch.get('return_pct', 0.0)):+.1f}%</b> | "
+            f"Sharpe <b>{float(ch.get('sharpe_ratio', 0.0)):.2f}</b>",
+            f"• <b>Seviye 2 GitHub AI Hattı:</b> {gh_txt}",
+        ]
+        if ideas:
+            lines.append(f"\n💡 <b>Bekleyen Geliştirme Fikirleri ({len(ideas)}):</b>")
+            for item in ideas[:5]:
+                lines.append(f"• #{item.get('id', '')} — {item.get('idea_text', '')}")
+        else:
+            lines.append("\n💡 <b>Fikir Kuyruğu Boş</b> — Yeni özellik önermek için: <code>/fikir Fikrinizi yazın</code>")
+        lines.append("\n<i>👇 Strateji turnuvasını hemen çalıştırabilir veya AI kod geliştiriciyi başlatabilirsin:</i>")
+        return "\n".join(lines)
 
     def _cmd_sector_rotation(self) -> str:
         rt = self.settings_store.load()
@@ -1050,7 +1145,7 @@ class InteractiveTelegramBot:
             if reply_markup:
                 body["reply_markup"] = reply_markup
             if self.public_base_url.startswith("https://") and cmd_head in ("/start", "/yardim", "/help", "/menu"):
-                app_url = f"{self.public_base_url}/?v=610"
+                app_url = f"{self.public_base_url}/?v=630"
                 if is_private and chat_id.isdigit():
                     try:
                         httpx.post(
@@ -1059,7 +1154,7 @@ class InteractiveTelegramBot:
                                 "chat_id": int(chat_id),
                                 "menu_button": {
                                     "type": "web_app",
-                                    "text": "📈 BIST Quant v6",
+                                    "text": "📈 BIST Quant v6.3",
                                     "web_app": {"url": app_url},
                                 },
                             },
@@ -1091,7 +1186,7 @@ class InteractiveTelegramBot:
         public_base_url: str,
         secret_token: str = "",
     ) -> dict[str, Any]:
-        """Register FastAPI /api/webhooks/telegram URL (with callback_query enabled) and v6.0 menu."""
+        """Register FastAPI /api/webhooks/telegram URL (with callback_query enabled) and latest menu."""
         if not self.bot_token:
             raise ValueError("TELEGRAM_BOT_TOKEN tanımlı değil.")
         base_url = public_base_url.strip().rstrip("/")
@@ -1119,17 +1214,19 @@ class InteractiveTelegramBot:
             {"command": "temettu", "description": "💰 Temettü Şampiyonları Radarı"},
             {"command": "bilanco", "description": "📅 Yaklaşan Bilanço Takvimi"},
             {"command": "doktor", "description": "🩺 AI Portföy Doktoru & İzleyen Stop"},
+            {"command": "evrim", "description": "🧬 Otonom Evrim & Strateji Genomu"},
+            {"command": "fikir", "description": "💡 Otonom AI Geliştirme Fikri Ekle"},
             {"command": "tum", "description": "649 BIST canlı tarama özeti"},
             {"command": "karne", "description": "🏆 Sinyal Karnesi & Adaptif Öğrenme"},
             {"command": "favori", "description": "⭐ Favorilerim (Kayıt Fiyatı & Kâr/Zarar)"},
             {"command": "alarm", "description": "🔔 Fiyat / AL alarmı kur"},
         ]
         httpx.post(f"{api_base}/setMyCommands", json={"commands": cmds}, timeout=10.0)
-        app_url = f"{base_url}/?v=620"
+        app_url = f"{base_url}/?v=630"
         try:
             httpx.post(
                 f"{api_base}/setChatMenuButton",
-                json={"menu_button": {"type": "web_app", "text": "📈 BIST Quant v6.2", "web_app": {"url": app_url}}},
+                json={"menu_button": {"type": "web_app", "text": "📈 BIST Quant v6.3", "web_app": {"url": app_url}}},
                 timeout=10.0,
             )
         except Exception:
@@ -1142,7 +1239,7 @@ class InteractiveTelegramBot:
                         "chat_id": int(self.allowed_chat_id),
                         "menu_button": {
                             "type": "web_app",
-                            "text": "📈 BIST Quant v6.2",
+                            "text": "📈 BIST Quant v6.3",
                             "web_app": {"url": app_url},
                         },
                     },

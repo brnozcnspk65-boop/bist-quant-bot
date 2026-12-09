@@ -1,0 +1,64 @@
+name: 🤖 Otonom AI Kod Geliştirme & Sürüm Yükseltme (Seviye 2)
+
+on:
+  schedule:
+    # Her Pazar 02:30 TRT (Cumartesi 23:30 UTC)
+    - cron: "30 23 * * 6"
+  workflow_dispatch:
+    inputs:
+      idea:
+        description: "İsteğe bağlı geliştirme fikri (boş bırakılırsa bekleyen /fikir kuyruğu kullanılır)"
+        required: false
+        default: ""
+        type: string
+      auto_merge:
+        description: "Tüm testler geçerse onaysız otomatik merge et (önerilen: false — Telegram onaylı)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  self-evolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Python 3.12 kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Node.js 22 kur (JS kalite kapısı için)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Bağımlılıkları yükle
+        run: pip install -r requirements.txt
+
+      - name: AI Ajanını, Kalite Kapılarını ve PR Hattını Çalıştır
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || 'gemini-2.0-flash' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LIVE_APP_URL: "https://bist-quant-terminal.onrender.com"
+        run: |
+          ARGS=""
+          if [ -n "${{ github.event.inputs.idea }}" ]; then
+            ARGS="--idea ${{ toJSON(github.event.inputs.idea) }}"
+          fi
+          if [ "${{ github.event.inputs.auto_merge }}" = "true" ]; then
+            ARGS="$ARGS --auto-merge"
+          fi
+          eval python scripts/self_evolve_agent.py $ARGS

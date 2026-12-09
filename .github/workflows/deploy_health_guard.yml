@@ -1,0 +1,112 @@
+name: 🛡️ Canlı Yayın Sağlık Kontrolü & Otomatik Rollback
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  verify-live-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Render dağıtımı için bekle ve /api/health doğrula
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          LIVE_APP_URL: "https://bist-quant-terminal.onrender.com"
+        run: |
+          python3 - << 'EOF'
+          import json, os, subprocess, time, urllib.request
+
+          base = os.getenv("LIVE_APP_URL", "https://bist-quant-terminal.onrender.com").rstrip("/")
+          token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+          chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+          target_ver = open("VERSION").read().strip() if os.path.exists("VERSION") else ""
+          commit_msg = subprocess.check_output(["git", "log", "-1", "--pretty=%s"], text=True).strip()
+
+          def send_tg(text: str):
+              if not token or not chat_id:
+                  return
+              try:
+                  req = urllib.request.Request(
+                      f"https://api.telegram.org/bot{token}/sendMessage",
+                      data=json.dumps({"chat_id": chat_id, "text": text, "parse_mode": "HTML"}).encode(),
+                      headers={"Content-Type": "application/json"},
+                  )
+                  urllib.request.urlopen(req, timeout=15)
+              except Exception:
+                  pass
+
+          def sync_menu(ver: str):
+              if not token or not ver:
+                  return
+              parts = ver.split(".")
+              code = f"{parts[0]}{parts[1]}0" if len(parts) == 2 else "630"
+              try:
+                  req = urllib.request.Request(
+                      f"https://api.telegram.org/bot{token}/setChatMenuButton",
+                      data=json.dumps({
+                          "menu_button": {
+                              "type": "web_app",
+                              "text": f"📈 BIST Quant v{ver}",
+                              "web_app": {"url": f"{base}/?v={code}"}
+                          }
+                      }).encode(),
+                      headers={"Content-Type": "application/json"},
+                  )
+                  urllib.request.urlopen(req, timeout=15)
+              except Exception:
+                  pass
+
+          # Wait for Render build & boot
+          time.sleep(75)
+          healthy = False
+          live_ver = ""
+          for attempt in range(6):
+              try:
+                  with urllib.request.urlopen(f"{base}/api/health", timeout=15) as r:
+                      if r.status == 200:
+                          j = json.loads(r.read().decode())
+                          live_ver = str(j.get("ui_version") or "")
+                          if j.get("status") == "ok" and (not target_ver or live_ver == target_ver):
+                              healthy = True
+                              break
+              except Exception as exc:
+                  print(f"Health check attempt {attempt+1} failed: {exc}")
+              time.sleep(20)
+
+          if healthy:
+              sync_menu(live_ver or target_ver)
+              send_tg(
+                  f"✅ <b>Canlı Yayın Doğrulandı: BIST Quant v{live_ver or target_ver}</b>\n"
+                  f"• Sunucu durumu: <code>HTTP 200 OK</code>\n"
+                  f"• Menü butonu otomatik güncellendi.\n"
+                  f"• Commit: <code>{commit_msg[:90]}</code>"
+              )
+          else:
+              print("HEALTH CHECK FAILED!")
+              # Auto-revert ONLY autonomous auto-release commits to protect production!
+              if "Auto-Release" in commit_msg or "🤖 v" in commit_msg:
+                  subprocess.run(["git", "config", "user.name", "BIST Quant Rollback Guard"], check=True)
+                  subprocess.run(["git", "config", "user.email", "rollback@bist-quant.local"], check=True)
+                  subprocess.run(["git", "revert", "--no-edit", "HEAD"], check=True)
+                  subprocess.run(["git", "push", "origin", "main"], check=True)
+                  send_tg(
+                      f"🚨 <b>OTOMATİK ROLLBACK DEVREYE GİRDİ!</b>\n"
+                      f"Son otonom sürüm (<code>{commit_msg[:80]}</code>) sağlık kontrolünü geçemedi ve güvenli şekilde geri alındı."
+                  )
+              else:
+                  send_tg(
+                      f"⚠️ <b>Yayın Sağlık Uyarısı</b>\n"
+                      f"<code>{base}/api/health</code> beklenen sürümü (v{target_ver}) henüz doğrulayamadı (görülen: v{live_ver or '?'})."
+                  )
+          EOF

@@ -209,6 +209,17 @@ class SubscriptionUpdateRequest(BaseModel):
     evening_enabled: bool | None = None
 
 
+class EvolutionIdeaRequest(BaseModel):
+    idea_text: str = Field(..., min_length=4, max_length=400)
+    chat_id: str | None = None
+    source: str = "WEB"
+
+
+class EvolutionCodeTriggerRequest(BaseModel):
+    idea: str = ""
+    auto_merge: bool = False
+
+
 def _detect_public_base_url() -> str:
     url = os.getenv("PUBLIC_BASE_URL", "").strip() or os.getenv("RENDER_EXTERNAL_URL", "").strip()
     if not url:
@@ -219,6 +230,8 @@ def _detect_public_base_url() -> str:
 
 
 def create_app(config: BotConfig | None = None) -> FastAPI:
+    from bist_bot.evolution import EvolutionEngine
+
     cfg = config or DEFAULT_CONFIG
 
     yahoo_provider = YahooFinanceProvider(config=cfg, allow_demo_fallback=True)
@@ -227,6 +240,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     settings_store = SettingsStore(config=cfg)
     alerts_store = AlertsStore(config=cfg)
     signal_tracker = SignalTracker(config=cfg)
+    evolution_engine = EvolutionEngine(config=cfg)
     fund_provider = FundamentalProvider(config=cfg)
     kap_monitor = KAPNewsMonitor(config=cfg)
     bist_screener = AllBistScreener(config=cfg)
@@ -436,10 +450,12 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     @app.get("/api/health")
     def health() -> dict[str, Any]:
         pub = _detect_public_base_url()
+        champ = evolution_engine.get_active_champion()
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "6.2",
+            "ui_version": "6.3",
+            "genome_version": champ.get("genome_version", "6.3.0"),
             "universe_size": len(BIST_STOCKS),
             "market_open": _is_bist_session_open(),
             "telegram_webhook_ready": bool(pub.startswith("https://") and (os.getenv("TELEGRAM_BOT_TOKEN") or cfg.telegram_bot_token)),
@@ -448,6 +464,42 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "ai_engine": get_ai_engine_label(),
             "gemini_active": is_gemini_configured(),
         }
+
+    @app.get("/api/evolution/status")
+    def api_evolution_status() -> dict[str, Any]:
+        return evolution_engine.get_status()
+
+    @app.post("/api/evolution/run-strategy")
+    def api_evolution_run_strategy(
+        demo: bool = Query(False),
+        apply_winner: bool = Query(True),
+    ) -> dict[str, Any]:
+        prov = _get_provider(demo)
+        return evolution_engine.run_strategy_tournament(
+            provider=prov,
+            settings_store=settings_store,
+            period="1y",
+            apply_winner=apply_winner,
+        )
+
+    @app.post("/api/evolution/ideas")
+    def api_evolution_add_idea(req: EvolutionIdeaRequest) -> dict[str, Any]:
+        try:
+            idea = evolution_engine.add_idea(
+                idea_text=req.idea_text,
+                chat_id=req.chat_id or "default",
+                source=req.source,
+            )
+            return {"idea": idea, "pending_ideas": evolution_engine.list_ideas(status="PENDING", limit=15)}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/evolution/trigger-code-evolve")
+    def api_evolution_trigger_code(req: EvolutionCodeTriggerRequest) -> dict[str, Any]:
+        return evolution_engine.trigger_github_self_evolve(
+            idea_text=req.idea,
+            auto_merge=req.auto_merge,
+        )
 
     @app.get("/api/universe")
     def list_universe(
@@ -1586,7 +1638,8 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         bot = InteractiveTelegramBot(
             provider=_get_provider(req.demo), portfolio=portfolio,
             settings_store=settings_store, alerts_store=alerts_store,
-            signal_tracker=signal_tracker, alpha_engine=alpha_engine, config=cfg,
+            signal_tracker=signal_tracker, alpha_engine=alpha_engine,
+            evolution_engine=evolution_engine, config=cfg,
         )
         return {"command": req.command, "reply_html": bot.handle_command(req.command)}
 
@@ -1615,6 +1668,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             alerts_store=alerts_store,
             signal_tracker=signal_tracker,
             alpha_engine=alpha_engine,
+            evolution_engine=evolution_engine,
             bot_token=bot_tok,
             allowed_chat_id=allowed_chat,
             config=cfg,
@@ -1662,6 +1716,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             alerts_store=alerts_store,
             signal_tracker=signal_tracker,
             alpha_engine=alpha_engine,
+            evolution_engine=evolution_engine,
             bot_token=bot_tok,
             config=cfg,
         )

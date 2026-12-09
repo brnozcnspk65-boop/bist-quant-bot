@@ -1,0 +1,52 @@
+name: 🧬 Haftalık Otonom Strateji Evrimi (Seviye 1)
+
+on:
+  schedule:
+    # Her Pazar 01:00 TRT (Cumartesi 22:00 UTC)
+    - cron: "0 22 * * 6"
+  workflow_dispatch:
+    inputs:
+      apply_winner:
+        description: "Kazanan şampiyonu otomatik uygula"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  evolve-strategy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: Python 3.12 kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Bağımlılıkları yükle
+        run: pip install -r requirements.txt
+
+      - name: Şampiyon vs Aday Strateji Turnuvasını Çalıştır
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python run.py evolve-strategy --notify
+
+      - name: Yeni Şampiyon Genomu Varsa Depoya Kaydet
+        run: |
+          if [ -f data/strategy_genome.json ]; then
+            git config user.name "BIST Quant Strategy Evolver"
+            git config user.email "evolver@bist-quant.local"
+            git add data/strategy_genome.json
+            if ! git diff --cached --quiet; then
+              git commit -m "🧬 Otonom strateji genomu güncellendi"
+              git push
+            fi
+          fi
