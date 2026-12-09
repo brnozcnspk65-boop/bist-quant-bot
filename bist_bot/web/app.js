@@ -247,22 +247,35 @@
   }
 
   async function api(url, opts = {}) {
-    const res = await fetch(url, {
-      headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
-      cache: "no-store",
-      ...opts
-    });
-    const text = await res.text();
-    let data = null;
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timeoutMs = opts.timeoutMs || 22000;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : 0;
     try {
-      data = text ? JSON.parse(text) : {};
-    } catch {
-      data = { detail: text };
+      const res = await fetch(url, {
+        headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+        cache: "no-store",
+        signal: controller ? controller.signal : undefined,
+        ...opts
+      });
+      const text = await res.text();
+      let data = null;
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        data = { detail: text };
+      }
+      if (!res.ok) {
+        throw new Error(data?.detail || data?.message || `HTTP ${res.status}`);
+      }
+      return data;
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        throw new Error("Sunucu yanıt süresi aşıldı, tekrar deneyin");
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
     }
-    if (!res.ok) {
-      throw new Error(data?.detail || data?.message || `HTTP ${res.status}`);
-    }
-    return data;
   }
 
   /* -------------------- Watchlist & Alerts Sync -------------------- */
@@ -820,20 +833,42 @@
     if (state.view === "tools") renderSectors();
   }
 
-  async function loadMarketData(forceRefresh = false, silent = false) {
+  async function loadMarketData(forceRefresh = false, silent = false, attempt = 0) {
     if (state.isRefreshing) return;
     state.isRefreshing = true;
     const btnRef = $("#btn-refresh");
     if (btnRef) btnRef.disabled = true;
 
     try {
-      const data = await api(`/api/screener/all?refresh=${forceRefresh ? "true" : "false"}`);
+      const data = await api(`/api/screener/all?refresh=${forceRefresh ? "true" : "false"}`, { timeoutMs: 25000 });
       writeMarketCache(data);
       hydrateMarketData(data);
       if (forceRefresh && !silent) toast("Canlı BIST verileri güncellendi", "success");
       scheduleLivePolling();
     } catch (err) {
+      if (attempt < 1 && state.items.length === 0) {
+        state.isRefreshing = false;
+        if (btnRef) btnRef.disabled = false;
+        if ($("#list-count-lbl")) $("#list-count-lbl").textContent = "Sunucu uyanıyor, yeniden deneniyor…";
+        setTimeout(() => loadMarketData(false, silent, attempt + 1), 1800);
+        return;
+      }
       if (!silent) toast(`Veri alınamadı: ${err.message}`, "error");
+      if (state.items.length === 0) {
+        const box = $("#stock-list-container");
+        if ($("#list-count-lbl")) $("#list-count-lbl").textContent = "Bağlantı hatası";
+        if (box) {
+          box.innerHTML = `
+            <div class="empty-card">
+              <div>Veriler yüklenemedi: ${esc(err.message)}</div>
+              <button type="button" class="btn btn-primary" id="btn-retry-mkt">🔄 Tekrar Dene</button>
+            </div>`;
+          $("#btn-retry-mkt", box)?.addEventListener("click", () => {
+            if ($("#list-count-lbl")) $("#list-count-lbl").textContent = "Yükleniyor…";
+            loadMarketData(false, false, 0);
+          });
+        }
+      }
     } finally {
       state.isRefreshing = false;
       if (btnRef) btnRef.disabled = false;
@@ -2112,9 +2147,11 @@
     ["sectors", "alerts", "backtest", "corr", "settings"].forEach((t) => {
       const el = $(`#tool-${t}`);
       if (!el) return;
-      el.classList.toggle("active", t === tool);
-      el.hidden = t !== tool;
-      el.style.display = t === tool ? "" : "none";
+      const show = t === tool;
+      el.classList.toggle("active", show);
+      el.classList.toggle("hidden", !show);
+      el.hidden = !show;
+      el.style.display = show ? "flex" : "none";
     });
     if (tool === "sectors") renderSectors();
     if (tool === "alerts") loadAlerts();
@@ -2128,9 +2165,11 @@
     ["single", "portfolio", "walkforward"].forEach((m) => {
       const f = $(`#bt-form-${m}`);
       if (!f) return;
-      f.classList.toggle("active", m === mode);
-      f.hidden = m !== mode;
-      f.style.display = m === mode ? "" : "none";
+      const show = m === mode;
+      f.classList.toggle("active", show);
+      f.classList.toggle("hidden", !show);
+      f.hidden = !show;
+      f.style.display = show ? "" : "none";
     });
   }
 
@@ -2851,6 +2890,8 @@
 
   function init() {
     const tg = initTelegram();
+    const hdrVer = $("#hdr-ver");
+    if (hdrVer) hdrVer.textContent = "v4.1";
     const savedTheme = localStorage.getItem("bistq_theme") || tg?.colorScheme || "dark";
     applyTheme(savedTheme);
     applyCurrency(state.ccy);

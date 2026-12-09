@@ -277,6 +277,17 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def _no_stale_webview_cache(request: Request, call_next):
+        response = await call_next(request)
+        p = request.url.path
+        if p == "/" or p.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+            response.headers["Pragma"] = "no-cache"
+            response.headers["Expires"] = "0"
+        return response
+
     _analyze_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
     def _get_provider(demo: bool = False):

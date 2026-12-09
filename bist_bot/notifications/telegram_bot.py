@@ -136,7 +136,7 @@ class InteractiveTelegramBot:
     def _help_text(self) -> str:
         return "\n".join(
             [
-                "🤖 <b>BIST Quant v4.0 Komut Merkezi (649 BIST Canlı)</b>",
+                "🤖 <b>BIST Quant v4.1 Komut Merkezi (649 BIST Canlı)</b>",
                 "",
                 "• <code>/tum</code> — Tüm 649 BIST canlı tarama özeti (AL &amp; ⚡ Tepki AL)",
                 "• <code>/analiz THYAO [1d|4h]</code> — Teknik, Temel &amp; ATR risk planı",
@@ -440,10 +440,11 @@ class InteractiveTelegramBot:
                 "disable_web_page_preview": True,
             }
             if self.public_base_url.startswith("https://") and cmd_head in ("/start", "/yardim", "/help"):
+                app_url = f"{self.public_base_url}/?v=410"
                 btn = (
-                    {"text": "📊 649 BIST Terminalini Aç", "web_app": {"url": self.public_base_url}}
+                    {"text": "📊 BIST Quant v4.1 Terminalini Aç", "web_app": {"url": app_url}}
                     if is_private
-                    else {"text": "📊 649 BIST Terminalini Aç", "url": self.public_base_url}
+                    else {"text": "📊 BIST Quant v4.1 Terminalini Aç", "url": app_url}
                 )
                 body["reply_markup"] = {"inline_keyboard": [[btn]]}
                 if is_private and chat_id.isdigit():
@@ -455,7 +456,7 @@ class InteractiveTelegramBot:
                                 "menu_button": {
                                     "type": "web_app",
                                     "text": "Terminal",
-                                    "web_app": {"url": self.public_base_url},
+                                    "web_app": {"url": app_url},
                                 },
                             },
                             timeout=8.0,
@@ -514,6 +515,15 @@ class InteractiveTelegramBot:
             {"command": "yardim", "description": "Tüm komutların listesi"},
         ]
         httpx.post(f"{api_base}/setMyCommands", json={"commands": cmds}, timeout=10.0)
+        app_url = f"{base_url}/?v=410"
+        try:
+            httpx.post(
+                f"{api_base}/setChatMenuButton",
+                json={"menu_button": {"type": "web_app", "text": "Terminal", "web_app": {"url": app_url}}},
+                timeout=10.0,
+            )
+        except Exception:
+            pass
         if self.allowed_chat_id and self.allowed_chat_id.lstrip("-").isdigit():
             try:
                 httpx.post(
@@ -523,7 +533,7 @@ class InteractiveTelegramBot:
                         "menu_button": {
                             "type": "web_app",
                             "text": "Terminal",
-                            "web_app": {"url": base_url},
+                            "web_app": {"url": app_url},
                         },
                     },
                     timeout=10.0,

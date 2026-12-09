@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/styles.css?v=410" />
   <script defer src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -18,6 +18,7 @@
       <div class="brand" onclick="switchView('market')">
         <span class="brand-mark" aria-hidden="true">BQ</span>
         <h1 class="brand-title">BIST Quant</h1>
+        <span class="brand-ver mono" id="hdr-ver">v4.1</span>
         <span class="brand-count mono" id="hdr-count">649</span>
       </div>
 
@@ -458,6 +459,6 @@
     <button class="bnav-btn" data-view="tools"><span class="bnav-ico">⚙️</span><span>Araçlar</span></button>
   </nav>
 
-  <script src="/static/app.js"></script>
+  <script defer src="/static/app.js?v=410"></script>
 </body>
 </html>
