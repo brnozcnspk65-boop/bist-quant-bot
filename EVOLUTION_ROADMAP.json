@@ -11,8 +11,9 @@
         "bist_bot/alpha_engine.py",
         "tests/test_bist_bot.py"
       ],
-      "status": "PENDING",
-      "priority": 1
+      "status": "COMPLETED",
+      "priority": 1,
+      "last_version": "7.1"
     },
     {
       "id": "EPIC-2",
@@ -91,6 +92,21 @@
         "EVOLUTION_ROADMAP.json"
       ],
       "outcome": "MERGED"
+    },
+    {
+      "version": "7.1",
+      "date": "2026-12-09",
+      "tier": "MAJOR",
+      "goal": "v7.1: Akıllı Para Akışı ve Hacim Profili Dedektörü Entegrasyonu — 649 BIST hissesi için OBV, MFI, RVOL ve dar aralık kırılımı temelli Akıllı Para / Kurumsal Birikim dedektörü indicators, alpha_engine ve ai_analyst bileşe",
+      "files": [
+        "EVOLUTION_ROADMAP.json",
+        "bist_bot/ai_analyst.py",
+        "bist_bot/alpha_engine.py",
+        "bist_bot/indicators/technical.py",
+        "tests/test_bist_bot.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-1"
     }
   ]
 }

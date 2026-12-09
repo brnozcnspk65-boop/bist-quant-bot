@@ -52,6 +52,16 @@ def _make_trend_df(direction: float = 0.004, bars: int = 260, start_price: float
     return pd.DataFrame({"Open": open_, "High": high, "Low": low, "Close": close, "Volume": vol}, index=dates)
 
 
+def test_smart_money_accumulation_detector():
+    from bist_bot.indicators.technical import compute_indicators, detect_smart_money_accumulation
+    df = _make_trend_df(direction=0.005, bars=100, start_price=50.0)
+    ind = compute_indicators(df)
+    assert "SmartMoney_Score" in ind.columns
+    sm = detect_smart_money_accumulation(df)
+    assert "score" in sm and "is_accumulating" in sm and "signal" in sm
+    assert isinstance(sm["reasons"], list)
+
+
 def test_complete_bist_universe_catalog():
     assert len(BIST_STOCKS) >= 500
     assert len(get_universe("bist30")) == 30
@@ -500,7 +510,7 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     # Health reports v6.2 UI + DB + AI engine
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "7.0"
+    assert h["ui_version"] == "7.1"
     assert "db_backend" in h and "ai_engine" in h
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -743,7 +753,7 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
 
     # 1. Health exposes ui_version 6.3 and active genome_version
     h = client.get("/api/health").json()
-    assert h["ui_version"] == "7.0"
+    assert h["ui_version"] == "7.1"
     assert h["genome_version"].startswith("6.3.")
 
     # 2. Level 1 — Strategy Genome Tournament API (Champion vs Challengers)
