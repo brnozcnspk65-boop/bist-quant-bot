@@ -400,3 +400,149 @@ def test_watchlist_alerts_and_telegram_alarm_commands(tmp_path: Path):
     lst_txt = bot.handle_command("/alarmlar", sender_chat_id="777")
     assert "THYAO" in lst_txt and "ASELS" in lst_txt
     assert "silindi" in bot.handle_command("/alarmsil 1", sender_chat_id="777")
+
+
+def test_v5_per_user_portfolio_isolation(tmp_path: Path):
+    cfg = BotConfig(db_path=tmp_path / "pf_multi.db", cache_db_path=tmp_path / "pf_cache.db")
+    client = TestClient(create_app(config=cfg))
+
+    # User 1 buys THYAO; User 2 buys ASELS -> completely isolated balances & positions
+    b1 = client.post(
+        "/api/portfolio/buy",
+        json={"symbol": "THYAO", "shares": 100, "price": 300.0, "stop_loss": 280.0, "tp1": 330.0, "tp2": 360.0, "chat_id": "user_1"},
+    )
+    assert b1.status_code == 200
+    assert len(b1.json()["positions"]) == 1 and b1.json()["positions"][0]["symbol"] == "THYAO"
+
+    p2_init = client.get("/api/portfolio?chat_id=user_2").json()
+    assert p2_init["positions"] == []
+    assert p2_init["cash"] == pytest.approx(250_000.0)
+
+    b2 = client.post(
+        "/api/portfolio/buy",
+        json={"symbol": "ASELS", "shares": 200, "price": 80.0, "stop_loss": 74.0, "tp1": 90.0, "tp2": 100.0, "chat_id": "user_2"},
+    )
+    assert b2.status_code == 200
+    p1_after = client.get("/api/portfolio?chat_id=user_1").json()
+    p2_after = client.get("/api/portfolio?chat_id=user_2").json()
+    assert [p["symbol"] for p in p1_after["positions"]] == ["THYAO"]
+    assert [p["symbol"] for p in p2_after["positions"]] == ["ASELS"]
+
+    # Resetting user_1 does not affect user_2
+    client.post("/api/portfolio/reset", json={"initial_capital": 100_000.0, "chat_id": "user_1"})
+    assert client.get("/api/portfolio?chat_id=user_1").json()["positions"] == []
+    assert [p["symbol"] for p in client.get("/api/portfolio?chat_id=user_2").json()["positions"]] == ["ASELS"]
+
+
+def test_v5_signal_tracker_and_scorecard(tmp_path: Path):
+    from bist_bot.signal_tracker import SignalTracker
+
+    tracker = SignalTracker(db_path=tmp_path / "sig.db")
+    day0_items = [
+        {
+            "symbol": "THYAO",
+            "signal": "STRONG_BUY",
+            "signal_tr": "GÜÇLÜ AL",
+            "composite_score": 68.0,
+            "price": 100.0,
+            "safety_risk": False,
+            "trade_plan": {"stop_loss": 95.0, "take_profit_1": 108.0, "take_profit_2": 115.0},
+        },
+        {
+            "symbol": "GARAN",
+            "signal": "BUY",
+            "signal_tr": "AL",
+            "composite_score": 52.0,
+            "price": 100.0,
+            "safety_risk": False,
+            "trade_plan": {"stop_loss": 94.0, "take_profit_1": 110.0, "take_profit_2": 120.0},
+        },
+    ]
+    r0 = tracker.sync_with_screener(day0_items)
+    assert r0["recorded"] == 2
+
+    # Price update: THYAO hits TP2 (116), GARAN hits STOP (93)
+    day1_items = [
+        {"symbol": "THYAO", "signal": "HOLD", "composite_score": 30.0, "price": 116.0},
+        {"symbol": "GARAN", "signal": "SELL", "composite_score": -20.0, "price": 93.0},
+    ]
+    tracker.sync_with_screener(day1_items)
+    sc = tracker.get_scorecard(limit=20)
+    assert sc["summary"]["total_signals"] == 2
+    assert sc["summary"]["tp2_hit_count"] == 1
+    assert sc["summary"]["stop_hit_count"] == 1
+    assert sc["summary"]["win_rate_pct"] == pytest.approx(50.0)
+    assert sc["summary"]["best_symbol"] == "THYAO"
+
+
+def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
+    from bist_bot.ai_analyst import parse_turkish_screener_query
+    from bist_bot.alerts_store import AlertsStore
+    from bist_bot.signal_tracker import SignalTracker
+
+    # NLP query parsing
+    parsed = parse_turkish_screener_query("BIST 100 F/K 10 altı PD/DD 2 altı ROE %20 üstü RSI 45 altı hacimli güvenli")
+    assert parsed["market"] == "BIST100"
+    assert parsed["max_pe"] == pytest.approx(10.0)
+    assert parsed["max_pb"] == pytest.approx(2.0)
+    assert parsed["min_roe"] == pytest.approx(20.0)
+    assert parsed["max_rsi"] == pytest.approx(45.0)
+    assert parsed["min_rvol"] >= 1.5
+    assert parsed["only_safe"] is True
+
+    cfg = BotConfig(db_path=tmp_path / "v5_api.db", cache_db_path=tmp_path / "v5_cache.db")
+    client = TestClient(create_app(config=cfg))
+
+    # Health reports v5.0 UI + DB + AI engine
+    h = client.get("/api/health").json()
+    assert h["version"] == "3.5.0"
+    assert h["ui_version"] == "5.0"
+    assert "db_backend" in h and "ai_engine" in h
+
+    # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
+    ai = client.get("/api/ai/analyze/THYAO?demo=true")
+    assert ai.status_code == 200
+    ai_j = ai.json()
+    assert ai_j["symbol"] == "THYAO"
+    assert len(ai_j["summary_bullets"]) >= 3
+    assert ai_j["verdict_tr"]
+
+    # Custom + NLP Screener endpoint
+    cs = client.post("/api/screener/custom", json={"query": "BIST 30 güvenli", "limit": 20, "demo": True})
+    assert cs.status_code == 200
+    cs_j = cs.json()
+    assert cs_j["applied_criteria"]["market"] == "BIST30"
+    assert cs_j["applied_criteria"]["only_safe"] is True
+    assert all(it["is_bist30"] for it in cs_j["items"])
+
+    # Scorecard API auto-hydrates and returns summary
+    sc = client.get("/api/signals/scorecard?demo=true")
+    assert sc.status_code == 200 and "summary" in sc.json()
+
+    # SSE real-time tick stream (single event for fast deterministic test)
+    with client.stream("GET", "/api/stream/ticks?demo=true&max_events=1&interval_sec=1") as resp:
+        assert resp.status_code == 200
+        assert "text/event-stream" in resp.headers.get("content-type", "")
+        body_text = "".join(resp.iter_text())
+        assert "event: ticks" in body_text and "THYAO" in body_text
+
+    # PWA manifest & service worker routes
+    man = client.get("/manifest.json")
+    assert man.status_code == 200 and "BIST Quant" in man.text
+    sw = client.get("/sw.js")
+    assert sw.status_code == 200 and "self.addEventListener" in sw.text
+
+    # Telegram v5.0 commands: /ai, /sor, /karne, and natural non-slash ticker/query
+    bot = InteractiveTelegramBot(
+        DemoMarketDataProvider(),
+        PaperPortfolio(tmp_path / "tp5.db"),
+        SettingsStore(tmp_path / "ts5.db"),
+        alerts_store=AlertsStore(tmp_path / "ta5.db"),
+        signal_tracker=SignalTracker(tmp_path / "tg5.db"),
+    )
+    assert "THYAO" in bot.handle_command("/ai THYAO", sender_chat_id="888")
+    assert "THYAO" in bot.handle_command("THYAO", sender_chat_id="888")
+    assert "Akıllı Tarama" in bot.handle_command("/sor BIST 30", sender_chat_id="888")
+    assert "Akıllı Tarama" in bot.handle_command("BIST 30 hisseleri", sender_chat_id="888")
+    assert "Sinyal Performans Karnesi" in bot.handle_command("/karne", sender_chat_id="888")
+

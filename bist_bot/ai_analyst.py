@@ -1,0 +1,420 @@
+"""AI BIST Stock Analyst (Gemini LLM + Deterministic Quant Brief) & Natural-Language Custom Screener (v5.0)."""
+
+from __future__ import annotations
+
+import os
+import re
+from datetime import datetime
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import httpx
+
+
+def is_gemini_configured() -> bool:
+    return bool(os.getenv("GEMINI_API_KEY", "").strip())
+
+
+def get_ai_engine_label() -> str:
+    return "Gemini AI + Quant Engine" if is_gemini_configured() else "Quant AI Analist Motoru"
+
+
+def _build_quant_narrative(report: dict[str, Any], regime: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Deterministic institutional-grade Turkish analyst brief from full technical/fundamental/ML/KAP data."""
+    sym = str(report.get("symbol") or "")
+    name = str(report.get("name") or sym)
+    px = float(report.get("price") or 0.0)
+    chg = float(report.get("change_pct") or 0.0)
+    sig = str(report.get("signal") or "HOLD").upper()
+    sig_tr = str(report.get("signal_tr") or sig)
+    score = float(report.get("composite_score") or 0.0)
+    pillars = report.get("pillars") or {}
+    ind = report.get("indicators") or {}
+    tp = report.get("trade_plan") or {}
+    fund = report.get("fundamentals") or {}
+    usd = report.get("usd_analysis") or {}
+    ml = report.get("ml_meta") or {}
+    kap = report.get("kap_catalysts") or {}
+    safe = report.get("safety_guard") or {}
+    mtf = report.get("mtf_confirmation") or {}
+    mr = report.get("mean_reversion") or {}
+
+    bullets: list[str] = []
+
+    # 1. Technical & Trend synthesis
+    t_val = float(pillars.get("trend") or 0.0)
+    m_val = float(pillars.get("momentum") or 0.0)
+    v_val = float(pillars.get("volume") or 0.0)
+    rsi = ind.get("rsi")
+    adx = ind.get("adx")
+    rvol = ind.get("rvol")
+    trend_desc = "güçlü yükseliş" if t_val >= 30 else ("zayıf/düşüş" if t_val <= -20 else "yatay/geçiş")
+    mtf_txt = ""
+    if mtf and mtf.get("timeframe"):
+        mtf_txt = f" 4 saatlik zaman dilimi ise {'uyumlu' if mtf.get('aligned') else 'henüz tam teyit vermiyor'}."
+    bullets.append(
+        f"📈 Teknik Yapı: {sym} şu an ₺{px:.2f} ({chg:+.2f}%) fiyatla {trend_desc} yapısında "
+        f"(Trend {t_val:+.0f}, Momentum {m_val:+.0f}, Hacim {v_val:+.0f}"
+        f"{f', RSI {rsi:.1f}' if rsi is not None else ''}"
+        f"{f', RVOL {rvol:.1f}x' if rvol is not None else ''}).{mtf_txt}"
+    )
+
+    # 2. Valuation & Fundamentals
+    pe = fund.get("pe_ratio")
+    pb = fund.get("pb_ratio")
+    roe = fund.get("roe_pct")
+    grade = fund.get("grade")
+    if pe is not None or pb is not None or roe is not None:
+        parts = []
+        if pe is not None:
+            parts.append(f"F/K {pe:.1f}")
+        if pb is not None:
+            parts.append(f"PD/DD {pb:.2f}")
+        if roe is not None:
+            parts.append(f"ROE %{roe:.1f}")
+        bullets.append(f"🏦 Temel Değerleme (Not {grade or 'B'}): {', '.join(parts)} ile bilanço profili izlenebilir düzeyde.")
+    else:
+        bullets.append("🏦 Temel Değerleme: Bu enstrüman için güncel bilanço çarpanı sınırlı; ağırlıklı olarak teknik ve hacim sinyalleri baz alınıyor.")
+
+    # 3. USD Reality & ML Probability
+    usd_parts = []
+    if usd and usd.get("price_usd"):
+        if usd.get("inflation_illusion"):
+            usd_parts.append(
+                f"⚠️ Dolar bazında (${usd['price_usd']:.2f}) enflasyon illüzyonu mevcut (60G USD: {usd.get('change_60d_usd_pct', 0):+.1f}%)"
+            )
+        else:
+            usd_parts.append(f"USD fiyat ${usd['price_usd']:.2f} ({usd.get('usd_trend_label_tr', 'Nötr')})")
+    if ml and ml.get("win_probability_pct") is not None:
+        usd_parts.append(f"ML yükseliş olasılığı %{float(ml['win_probability_pct']):.0f}")
+    if usd_parts:
+        bullets.append(f"💵 Dolar & Yapay Zekâ: {' | '.join(usd_parts)}.")
+
+    # 4. KAP & Safety Guard
+    kap_heads = kap.get("headlines") or []
+    vbts = bool(safe.get("vbts_risk") or kap.get("has_vbts_news"))
+    if vbts:
+        bullets.append("🚨 Risk & Tedbir: Yüksek oynaklık veya VBTS/brüt takas tedbir riski tespit edildi; agresif pozisyon boyutu önerilmez.")
+    elif kap_heads:
+        top_title = str(kap_heads[0].get("title") or "")[:95]
+        bullets.append(f"📰 KAP / Haber Akışı ({kap.get('label_tr', 'Nötr')}): \"{top_title}\"")
+    else:
+        bullets.append("🛡️ Güvenlik Kalkanı: Likidite ve volatilite normal sınırlar içinde; olağandışı tedbir sinyali görünmüyor.")
+
+    # 5. Actionable Plan & Regime Context
+    reg_lbl = (regime or {}).get("label_tr") or "Temkinli"
+    sl = tp.get("stop_loss")
+    tp1 = tp.get("take_profit_1")
+    tp2 = tp.get("take_profit_2")
+    if sl and tp1:
+        plan_txt = f"Stop ₺{sl:.2f} (-%{tp.get('stop_distance_pct', 0):.1f}), H1 ₺{tp1:.2f} (+%{tp.get('tp1_gain_pct', 0):.1f}), H2 ₺{tp2:.2f}"
+    else:
+        plan_txt = "ATR bazlı stop-loss disiplini önerilir"
+    mr_note = " (⚡ Ek olarak aşırı satım tepki kurulumu aktif!)" if mr.get("triggered") else ""
+    bullets.append(f"🎯 Strateji & Rejim ({reg_lbl}): {plan_txt}.{mr_note}")
+
+    if sig in ("STRONG_BUY", "BUY"):
+        verdict = f"{name} ({sym}) teknik olarak {sig_tr} bölgesinde (Skor {score:+.1f}). Stop seviyesine sadık kalınarak kademeli strateji uygulanabilir."
+    elif sig in ("SELL", "STRONG_SELL"):
+        verdict = f"{name} ({sym}) satış baskısı altında ({sig_tr}, Skor {score:+.1f}). Yeni alım için destek üzerinde dönüş teyidi beklenmeli."
+    else:
+        verdict = f"{name} ({sym}) şu an {sig_tr} (Skor {score:+.1f}) bölgesinde. Kırılım veya destek tepkisi görülmeden acele edilmemeli."
+
+    risk_note = "⚠️ Bu analiz istatistiksel teknik/temel göstergelere dayanır, yatırım tavsiyesi değildir."
+    return {
+        "symbol": sym,
+        "mode": "quant_ai",
+        "mode_label_tr": "Quant AI Analist",
+        "verdict_tr": verdict,
+        "summary_bullets": bullets,
+        "risk_note_tr": risk_note,
+        "score": score,
+        "signal_tr": sig_tr,
+        "as_of": datetime.now(ZoneInfo("Europe/Istanbul")).strftime("%Y-%m-%d %H:%M TRT"),
+    }
+
+
+def generate_ai_stock_brief(report: dict[str, Any], regime: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Generate a concise Turkish AI analyst report (Gemini LLM if key configured, else Quant AI)."""
+    fallback = _build_quant_narrative(report, regime=regime)
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return fallback
+
+    model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash").strip() or "gemini-2.0-flash"
+    prompt = (
+        "Sen deneyimli bir Borsa İstanbul (BIST) kantitatif hisse analistisin. "
+        "Aşağıdaki gerçek verilere dayanarak yatırımcının 15 saniyede anlayacağı sade, objektif ve net Türkçe bir özet yaz.\n"
+        "Format: Tam olarak 4 kısa madde (her satır emoji ile başlasın, yatırım tavsiyesi vermeden objektif yorum yap) "
+        "ve son satırda 'ÖZET:' ile başlayan 1 cümlelik genel değerlendirme.\n\n"
+        f"Hisse: {report.get('symbol')} ({report.get('name')}) | Sektör: {report.get('sector')}\n"
+        f"Fiyat: ₺{report.get('price')} ({report.get('change_pct')}%) | Sinyal: {report.get('signal_tr')} | Skor: {report.get('composite_score')}/100\n"
+        f"Pillarlar: {report.get('pillars')}\n"
+        f"İndikatörler: RSI={((report.get('indicators') or {}).get('rsi'))}, ADX={((report.get('indicators') or {}).get('adx'))}, RVOL={((report.get('indicators') or {}).get('rvol'))}\n"
+        f"Temel: {report.get('fundamentals')}\n"
+        f"USD Analiz: {report.get('usd_analysis')}\n"
+        f"ML Meta: {report.get('ml_meta')}\n"
+        f"Plan: {report.get('trade_plan')}\n"
+        f"KAP: {(report.get('kap_catalysts') or {}).get('label_tr')} | Başlıklar: {[h.get('title') for h in ((report.get('kap_catalysts') or {}).get('headlines') or [])[:2]]}\n"
+        f"Piyasa Rejimi: {(regime or {}).get('label_tr')} (XU100: {(regime or {}).get('xu100_close')})"
+    )
+
+    try:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        resp = httpx.post(
+            url,
+            json={
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"temperature": 0.35, "maxOutputTokens": 420},
+            },
+            timeout=10.0,
+        )
+        if resp.status_code == 200:
+            cands = resp.json().get("candidates") or []
+            parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
+            text = str(parts[0].get("text") or "").strip() if parts else ""
+            if text:
+                lines = [ln.strip().lstrip("*-• ").strip() for ln in text.splitlines() if ln.strip()]
+                verdict = fallback["verdict_tr"]
+                bullets = []
+                for ln in lines:
+                    if ln.upper().startswith("ÖZET:") or ln.upper().startswith("OZET:"):
+                        verdict = ln.split(":", 1)[1].strip()
+                    else:
+                        bullets.append(ln)
+                if bullets:
+                    return {
+                        **fallback,
+                        "mode": "gemini_llm",
+                        "mode_label_tr": f"Gemini AI ({model})",
+                        "verdict_tr": verdict,
+                        "summary_bullets": bullets[:5],
+                    }
+    except Exception:
+        pass
+    return fallback
+
+
+# ---------------- Natural-Language Turkish & Custom Multi-Criteria BIST Screener ----------------
+
+_SECTOR_HINTS: dict[str, list[str]] = {
+    "Bankacılık": ["banka", "bankacılık", "bankalar"],
+    "Enerji": ["enerji", "elektrik", "yenilenebilir"],
+    "Havacılık": ["havacılık", "havayolu", "uçak"],
+    "Teknoloji": ["teknoloji", "yazılım", "bilişim"],
+    "Savunma": ["savunma", "aselsan"],
+    "Otomotiv": ["otomotiv", "araba", "oto"],
+    "Holding": ["holding", "holdingler"],
+    "Perakende": ["perakende", "market", "gıda"],
+    "Demir": ["demir", "çelik", "metal", "madencilik"],
+    "GYO": ["gyo", "gayrimenkul"],
+    "İletişim": ["iletişim", "telekom"],
+    "Kimya": ["kimya", "petrokimya", "gübre"],
+    "Çimento": ["çimento", "inşaat"],
+    "BYF": ["byf", "altın", "fon", "etf"],
+}
+
+
+def _extract_bound(q: str, metric_patterns: list[str]) -> tuple[float | None, float | None]:
+    """Extract (min_val, max_val) for patterns like 'f/k 10 altı' or 'rsi > 50' or 'roe %20 üstü'."""
+    min_v: float | None = None
+    max_v: float | None = None
+    for pat in metric_patterns:
+        # e.g. "rsi 35 altı", "f/k < 10", "pd/dd 1.5 altında", "roe %20 üstü"
+        m_max = re.search(rf"{pat}\s*(?:<=|<|en\s*fazla|alt[ıi]nda|alt[ıi]|k[üu][çc][üu]k)?\s*%?\s*(\d+(?:[.,]\d+)?)\s*(?:alt[ıi]|alt[ıi]nda|ve\s*alt[ıi])", q)
+        if not m_max:
+            m_max = re.search(rf"{pat}\s*(?:<=|<|en\s*fazla)\s*%?\s*(\d+(?:[.,]\d+)?)", q)
+        if m_max:
+            max_v = float(m_max.group(1).replace(",", "."))
+
+        m_min = re.search(rf"{pat}\s*(?:>=|>|en\s*az|[üu]st[üu]nde|[üu]st[üu]|b[üu]y[üu]k)?\s*%?\s*(\d+(?:[.,]\d+)?)\s*(?:[üu]st[üu]|[üu]st[üu]nde|[üu]zeri|[üu]zerinde|ve\s*[üu]st[üu]|x)", q)
+        if not m_min:
+            m_min = re.search(rf"{pat}\s*(?:>=|>|en\s*az)\s*%?\s*(\d+(?:[.,]\d+)?)", q)
+        if m_min:
+            min_v = float(m_min.group(1).replace(",", "."))
+    return min_v, max_v
+
+
+def parse_turkish_screener_query(query: str) -> dict[str, Any]:
+    """Parse free-form Turkish investor query into structured BIST screener criteria."""
+    q = (query or "").strip().lower()
+    criteria: dict[str, Any] = {}
+    if not q:
+        return criteria
+
+    # Universe / Market tier
+    if "bist 30" in q or "bist30" in q or "xu030" in q:
+        criteria["market"] = "BIST30"
+    elif "bist 100" in q or "bist100" in q or "xu100" in q:
+        criteria["market"] = "BIST100"
+    elif "yıldız" in q or "yildiz" in q:
+        criteria["market"] = "STARS"
+    elif "ana pazar" in q:
+        criteria["market"] = "MAIN"
+    elif "alt pazar" in q:
+        criteria["market"] = "SUBMARKET"
+    elif "byf" in q or "altın" in q or "altin" in q or "fon" in q:
+        criteria["market"] = "BYF"
+
+    # Numeric indicator bounds
+    min_pe, max_pe = _extract_bound(q, [r"f\s*/\s*k", r"\bfk\b", r"\bpe\b"])
+    if max_pe is not None:
+        criteria["max_pe"] = max_pe
+    if min_pe is not None:
+        criteria["min_pe"] = min_pe
+
+    min_pb, max_pb = _extract_bound(q, [r"pd\s*/\s*dd", r"\bpddd\b", r"\bpb\b"])
+    if max_pb is not None:
+        criteria["max_pb"] = max_pb
+    if min_pb is not None:
+        criteria["min_pb"] = min_pb
+
+    min_roe, max_roe = _extract_bound(q, [r"\broe\b", r"[öo]zsermaye"])
+    if min_roe is not None:
+        criteria["min_roe"] = min_roe
+    if max_roe is not None:
+        criteria["max_roe"] = max_roe
+
+    min_rsi, max_rsi = _extract_bound(q, [r"\brsi\b"])
+    if min_rsi is not None:
+        criteria["min_rsi"] = min_rsi
+    if max_rsi is not None:
+        criteria["max_rsi"] = max_rsi
+
+    min_rvol, _ = _extract_bound(q, [r"\brvol\b", r"hacim"])
+    if min_rvol is not None:
+        criteria["min_rvol"] = min_rvol
+
+    min_sc, max_sc = _extract_bound(q, [r"skor", r"puan"])
+    if min_sc is not None:
+        criteria["min_score"] = min_sc
+    if max_sc is not None:
+        criteria["max_score"] = max_sc
+
+    # Semantic investor keywords
+    if "ucuz" in q or "kelepır" in q or "kelepír" in q or "kelepir" in q:
+        criteria.setdefault("max_pe", 12.0)
+        criteria.setdefault("max_pb", 2.2)
+    if "kârlı" in q or "karlı" in q or "karli" in q or "güçlü temel" in q:
+        criteria.setdefault("min_roe", 18.0)
+    if "aşırı satım" in q or "asiri satim" in q or "dip" in q or "tepki" in q:
+        criteria["only_mr"] = True
+        criteria.setdefault("max_rsi", 38.0)
+    if "hacim patlama" in q or "hacimli" in q or "yüksek hacim" in q:
+        criteria.setdefault("min_rvol", 1.5)
+    if re.search(r"\b(güçlü\s*al|guclu\s*al|al\s*sinyal|alım|alim)\b", q):
+        criteria["signal"] = "BUY_ALL"
+    elif "sat" in q and "aşırı sat" not in q and "asiri sat" not in q:
+        criteria["signal"] = "SELL_ALL"
+    if "yükselen" in q or "yukselen" in q or "artı" in q or "pozitif" in q:
+        criteria["min_change_pct"] = 0.2
+    elif "düşen" in q or "dusen" in q or "eksi" in q:
+        criteria["max_change_pct"] = -0.2
+    if "güvenli" in q or "guvenli" in q or "temiz" in q or "düşük risk" in q:
+        criteria["only_safe"] = True
+    if "enflasyon" in q or "dolar bazlı" in q or "reel" in q:
+        criteria["no_illusion"] = True
+
+    # Sector matching
+    for sec_key, hints in _SECTOR_HINTS.items():
+        if any(h in q for h in hints):
+            criteria["sector_hint"] = sec_key
+            break
+
+    return criteria
+
+
+def filter_custom_screener(
+    items: list[dict[str, Any]],
+    criteria: dict[str, Any],
+    limit: int = 40,
+) -> dict[str, Any]:
+    """Filter live 649 BIST items against structured + NLP-parsed criteria."""
+    out: list[dict[str, Any]] = []
+    mkt = str(criteria.get("market") or "ALL").upper()
+    sig_f = str(criteria.get("signal") or "ALL").upper()
+    sec_exact = str(criteria.get("sector") or "ALL")
+    sec_hint = str(criteria.get("sector_hint") or "").lower()
+
+    for it in items:
+        if mkt == "BIST30" and not it.get("is_bist30"):
+            continue
+        elif mkt == "BIST100" and not it.get("is_bist100"):
+            continue
+        elif mkt not in ("ALL", "BIST30", "BIST100") and it.get("submarket") != mkt:
+            continue
+
+        if sec_exact != "ALL" and it.get("sector") != sec_exact:
+            continue
+        if sec_hint and sec_hint not in str(it.get("sector") or "").lower():
+            continue
+
+        if sig_f == "BUY_ALL" and it.get("signal") not in ("STRONG_BUY", "BUY"):
+            continue
+        elif sig_f == "SELL_ALL" and it.get("signal") not in ("SELL", "STRONG_SELL"):
+            continue
+        elif sig_f == "MR" and not (it.get("mean_reversion") or {}).get("triggered"):
+            continue
+
+        if criteria.get("only_mr") and not (it.get("mean_reversion") or {}).get("triggered"):
+            if float(it.get("rsi") or 50.0) > float(criteria.get("max_rsi") or 38.0):
+                continue
+        if criteria.get("only_safe") and (it.get("safety_risk") or it.get("submarket") in ("WL", "PMTP")):
+            continue
+        if criteria.get("no_illusion") and it.get("inflation_illusion"):
+            continue
+
+        pe = it.get("pe_ratio")
+        if criteria.get("max_pe") is not None:
+            if pe is None or pe <= 0 or pe > float(criteria["max_pe"]):
+                continue
+        if criteria.get("min_pe") is not None:
+            if pe is None or pe < float(criteria["min_pe"]):
+                continue
+
+        pb = it.get("pb_ratio")
+        if criteria.get("max_pb") is not None:
+            if pb is None or pb <= 0 or pb > float(criteria["max_pb"]):
+                continue
+        if criteria.get("min_pb") is not None:
+            if pb is None or pb < float(criteria["min_pb"]):
+                continue
+
+        roe = it.get("roe_pct")
+        if criteria.get("min_roe") is not None:
+            if roe is None or roe < float(criteria["min_roe"]):
+                continue
+        if criteria.get("max_roe") is not None:
+            if roe is None or roe > float(criteria["max_roe"]):
+                continue
+
+        rsi = float(it.get("rsi") if it.get("rsi") is not None else 50.0)
+        if criteria.get("max_rsi") is not None and rsi > float(criteria["max_rsi"]):
+            continue
+        if criteria.get("min_rsi") is not None and rsi < float(criteria["min_rsi"]):
+            continue
+
+        rvol = float(it.get("rvol") or 0.0)
+        if criteria.get("min_rvol") is not None and rvol < float(criteria["min_rvol"]):
+            continue
+
+        sc = float(it.get("composite_score") or 0.0)
+        if criteria.get("min_score") is not None and sc < float(criteria["min_score"]):
+            continue
+        if criteria.get("max_score") is not None and sc > float(criteria["max_score"]):
+            continue
+
+        chg = float(it.get("change_pct") or 0.0)
+        if criteria.get("min_change_pct") is not None and chg < float(criteria["min_change_pct"]):
+            continue
+        if criteria.get("max_change_pct") is not None and chg > float(criteria["max_change_pct"]):
+            continue
+
+        out.append(it)
+
+    out.sort(key=lambda x: (float(x.get("composite_score") or 0.0), float(x.get("rvol") or 0.0)), reverse=True)
+    return {
+        "applied_criteria": criteria,
+        "total_matched": len(out),
+        "items": out[:limit],
+    }

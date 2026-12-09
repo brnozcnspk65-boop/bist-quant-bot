@@ -1,11 +1,11 @@
-/* BIST Quant Terminal v4.0 — TradingView Pro Charts, Watchlist, Heatmap, Real-Time 12s Live Stream & Telegram Alerts */
+/* BIST Quant Terminal v5.0 — AI Analyst, NLP Screener, Signal Scorecard, Personal Portfolio, SSE Live Stream & PWA */
 (() => {
   "use strict";
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v40";
+  const CACHE_KEY = "bistq_mkt_v50";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
   const CACHE_TTL_OPEN_MS = 12 * 1000;
   const CACHE_TTL_CLOSED_MS = 120 * 1000;
@@ -36,6 +36,8 @@
     marketOpen: true,
     refreshIntervalMs: 12000,
     liveTimer: 0,
+    sseSource: null,
+    pwaPrompt: null,
     pollBusy: false,
     marketData: null,
     items: [],
@@ -467,9 +469,52 @@
     }
   }
 
+  function stopMarketSse() {
+    if (state.sseSource) {
+      try {
+        state.sseSource.close();
+      } catch {
+        /* ignore */
+      }
+      state.sseSource = null;
+    }
+  }
+
+  function startMarketSse() {
+    if (state.sseSource || !state.liveEnabled || document.hidden || state.view !== "market") return;
+    if (typeof EventSource === "undefined" || !state.items.length) return;
+    try {
+      const es = new EventSource("/api/stream/ticks");
+      state.sseSource = es;
+      es.addEventListener("ticks", (ev) => {
+        try {
+          const tickData = JSON.parse(ev.data);
+          applyMarketTicksPayload(tickData);
+        } catch {
+          /* ignore malformed event */
+        }
+      });
+      es.onerror = () => {
+        stopMarketSse();
+        scheduleLivePolling();
+      };
+    } catch {
+      stopMarketSse();
+    }
+  }
+
   function scheduleLivePolling() {
     clearTimeout(state.liveTimer);
-    if (!state.liveEnabled || document.hidden) return;
+    if (!state.liveEnabled || document.hidden) {
+      stopMarketSse();
+      return;
+    }
+    if (state.view === "market" && state.marketOpen && state.items.length && typeof EventSource !== "undefined") {
+      startMarketSse();
+      if (state.sseSource) return;
+    } else {
+      stopMarketSse();
+    }
     const delay = state.marketOpen ? state.refreshIntervalMs : 45000;
     state.liveTimer = setTimeout(async () => {
       await runLivePollCycle();
@@ -496,12 +541,7 @@
     }
   }
 
-  async function pollMarketTicks() {
-    if (!state.items.length) {
-      await loadMarketData(true, true);
-      return;
-    }
-    const tickData = await api("/api/screener/ticks?refresh=true");
+  function applyMarketTicksPayload(tickData) {
     if (!tickData || !tickData.ticks) return;
 
     if (state.marketData) {
@@ -544,6 +584,15 @@
     if ($("#list-asof") && tickData.as_of) {
       $("#list-asof").textContent = `Güncel: ${tickData.as_of}`;
     }
+  }
+
+  async function pollMarketTicks() {
+    if (!state.items.length) {
+      await loadMarketData(true, true);
+      return;
+    }
+    const tickData = await api("/api/screener/ticks?refresh=true");
+    applyMarketTicksPayload(tickData);
   }
 
   function patchVisibleSymbolRow(sym, it, delta) {
@@ -1514,6 +1563,13 @@
         <div class="verdict-body">${esc(verdict.body)}</div>`;
     }
 
+    const aiOut = $("#an-ai-out");
+    if (aiOut && aiOut.dataset.sym !== r.symbol) {
+      aiOut.dataset.sym = r.symbol;
+      aiOut.className = "muted";
+      aiOut.innerHTML = `${esc(r.symbol)} için teknik, temel, dolar bazlı görünüm ve KAP özetini görmek için <strong>✨ AI Yorumla</strong> butonuna dokunun.`;
+    }
+
     renderPlanAndSizing(r, regime);
 
     const srBox = $("#an-sr-strip");
@@ -2046,11 +2102,42 @@
     }
   }
 
+  /* -------------------- AI Stock Analyst (v5.0) -------------------- */
+
+  async function loadAiBrief(symOverride = null) {
+    const sym = String(symOverride || state.activeReport?.symbol || state.activeSymbol || "THYAO").trim().toUpperCase();
+    const out = $("#an-ai-out");
+    const modeTag = $("#an-ai-mode");
+    const btn = $("#btn-an-ai");
+    if (!out) return;
+    if (btn) btn.disabled = true;
+    out.className = "muted";
+    out.innerHTML = `🤖 ${esc(sym)} için yapay zekâ analizi hazırlanıyor…`;
+    try {
+      const res = await api(`/api/ai/analyze/${encodeURIComponent(sym)}?timeframe=${encodeURIComponent(state.activeTf || "1d")}`);
+      if (modeTag && res.mode_label_tr) modeTag.textContent = res.mode_label_tr;
+      const bullets = Array.isArray(res.summary_bullets) ? res.summary_bullets : [];
+      out.dataset.sym = sym;
+      out.className = "";
+      out.innerHTML = `
+        <div class="ai-verdict">${esc(res.verdict_tr || "")}</div>
+        <ul class="ai-bullets">${bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>
+        <div class="ai-note">${esc(res.risk_note_tr || "")}</div>`;
+    } catch (err) {
+      out.className = "neg";
+      out.textContent = `AI analizi alınamadı: ${err.message}`;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   /* -------------------- Portfolio View -------------------- */
 
   async function loadPortfolio(live = true) {
     try {
-      const data = await api(`/api/portfolio?live=${live ? "true" : "false"}`);
+      const data = await api(
+        `/api/portfolio?live=${live ? "true" : "false"}&chat_id=${encodeURIComponent(state.chatId)}`
+      );
       state.portfolio = data;
       updateLivePill(data);
       renderPortfolio(data);
@@ -2139,12 +2226,12 @@
     }
   }
 
-  /* -------------------- Tools View (Heatmap, Sectors, Alerts, Backtest, Corr, Settings) -------------------- */
+  /* -------------------- Tools View (Heatmap, Custom Screener, Scorecard, Alerts, Backtest, Corr, Settings) -------------------- */
 
   function switchTool(tool) {
     state.activeTool = tool;
     $$(".tool-tab").forEach((b) => b.classList.toggle("active", b.dataset.tool === tool));
-    ["sectors", "alerts", "backtest", "corr", "settings"].forEach((t) => {
+    ["sectors", "custom", "scorecard", "alerts", "backtest", "corr", "settings"].forEach((t) => {
       const el = $(`#tool-${t}`);
       if (!el) return;
       const show = t === tool;
@@ -2154,9 +2241,200 @@
       el.style.display = show ? "flex" : "none";
     });
     if (tool === "sectors") renderSectors();
+    if (tool === "scorecard") loadScorecard();
     if (tool === "alerts") loadAlerts();
-    if (tool === "settings" && !state.settings) loadSettings();
+    if (tool === "settings") {
+      loadSystemHealth();
+      if (!state.settings) loadSettings();
+    }
     if (tool === "backtest" && state.btLastEquity) requestAnimationFrame(() => redrawBacktestCharts());
+  }
+
+  function applyCustomPreset(preset) {
+    const qEl = $("#cs-query");
+    const mktEl = $("#cs-mkt");
+    const peEl = $("#cs-pe");
+    const pbEl = $("#cs-pb");
+    const roeEl = $("#cs-roe");
+    const rsiEl = $("#cs-rsi");
+    const rvolEl = $("#cs-rvol");
+    const scEl = $("#cs-score");
+    const safeEl = $("#cs-safe");
+
+    if (qEl) qEl.value = "";
+    if (mktEl) mktEl.value = "ALL";
+    [peEl, pbEl, roeEl, rsiEl, rvolEl, scEl].forEach((el) => {
+      if (el) el.value = "";
+    });
+    if (safeEl) safeEl.checked = false;
+
+    if (preset === "cheap") {
+      if (qEl) qEl.value = "BIST 100 ucuz ve kârlı güvenli";
+      if (mktEl) mktEl.value = "BIST100";
+      if (peEl) peEl.value = "12";
+      if (pbEl) pbEl.value = "2.5";
+      if (roeEl) roeEl.value = "18";
+      if (safeEl) safeEl.checked = true;
+    } else if (preset === "dip") {
+      if (qEl) qEl.value = "Aşırı satım dip tepki RSI 38 altı";
+      if (rsiEl) rsiEl.value = "38";
+      if (safeEl) safeEl.checked = true;
+    } else if (preset === "vol") {
+      if (qEl) qEl.value = "Hacim patlaması RVOL 1.5 üstü yükselen";
+      if (rvolEl) rvolEl.value = "1.5";
+      if (scEl) scEl.value = "10";
+    } else if (preset === "bist30") {
+      if (qEl) qEl.value = "BIST 30 güçlü al sinyali";
+      if (mktEl) mktEl.value = "BIST30";
+      if (scEl) scEl.value = "20";
+    }
+    runCustomScreener();
+  }
+
+  async function runCustomScreener() {
+    const out = $("#cs-results");
+    const cnt = $("#cs-count");
+    const btn = $("#btn-cs-run");
+    if (!out) return;
+    if (btn) btn.disabled = true;
+    out.innerHTML = `<div class="empty-msg">649 BIST hissesi kriterlere göre taranıyor…</div>`;
+
+    const numVal = (sel) => {
+      const raw = $(sel)?.value;
+      if (raw === undefined || raw === null || String(raw).trim() === "") return null;
+      const n = Number(raw);
+      return Number.isFinite(n) ? n : null;
+    };
+
+    const payload = {
+      query: $("#cs-query")?.value?.trim() || "",
+      market: $("#cs-mkt")?.value || "ALL",
+      max_pe: numVal("#cs-pe"),
+      max_pb: numVal("#cs-pb"),
+      min_roe: numVal("#cs-roe"),
+      max_rsi: numVal("#cs-rsi"),
+      min_rvol: numVal("#cs-rvol"),
+      min_score: numVal("#cs-score"),
+      only_safe: Boolean($("#cs-safe")?.checked),
+      limit: 50
+    };
+
+    try {
+      const res = await api("/api/screener/custom", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+      const items = Array.isArray(res.items) ? res.items : [];
+      if (cnt) cnt.textContent = `${res.total_matched ?? items.length} hisse eşleşti`;
+      if (!items.length) {
+        out.innerHTML = `<div class="empty-msg">Bu kriterlere uyan hisse bulunamadı. Filtreleri biraz gevşetip tekrar deneyin.</div>`;
+        return;
+      }
+      out.innerHTML = items
+        .map((it) => {
+          const sc = sigClass(it.signal);
+          const cc = chgClass(it.change_pct);
+          const metaParts = [
+            it.sector,
+            it.pe_ratio ? `F/K ${fmtNum(it.pe_ratio, 1)}` : "",
+            it.pb_ratio ? `PD/DD ${fmtNum(it.pb_ratio, 2)}` : "",
+            it.roe_pct ? `ROE %${fmtNum(it.roe_pct, 0)}` : "",
+            it.rsi !== undefined ? `RSI ${fmtNum(it.rsi, 0)}` : "",
+            it.rvol ? `RVOL ${fmtNum(it.rvol, 1)}x` : ""
+          ].filter(Boolean);
+          return `
+            <div class="cs-row" data-open-sym="${esc(it.symbol)}">
+              <div style="min-width:0">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                  <strong>${esc(it.symbol)}</strong>
+                  <span class="sig-pill ${sc}">${esc(sigLabel(it))}</span>
+                  <span class="mini-tag mono">${fmtInt(it.composite_score)}p</span>
+                </div>
+                <div class="cs-meta">${esc(metaParts.join(" · "))}</div>
+              </div>
+              <div style="text-align:right;flex-shrink:0">
+                <div class="mono" style="font-weight:700">${esc(fmtPx(it.price, it.price_usd))}</div>
+                <div class="mono ${cc}" style="font-size:12px;font-weight:700">${esc(fmtPct(it.change_pct))}</div>
+              </div>
+            </div>`;
+        })
+        .join("");
+    } catch (err) {
+      out.innerHTML = `<div class="neg" style="padding:12px">Tarama hatası: ${esc(err.message)}</div>`;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function loadScorecard() {
+    const kpiEl = $("#sc-kpis");
+    const listEl = $("#sc-list");
+    if (!listEl) return;
+    listEl.innerHTML = `<div class="empty-msg">Canlı sinyal karnesi güncelleniyor…</div>`;
+    try {
+      const res = await api("/api/signals/scorecard?limit=40");
+      const s = res.summary || {};
+      if (kpiEl) {
+        kpiEl.innerHTML = `
+          <div class="kpi-tile"><span>Takip Edilen</span><strong>${fmtInt(s.total_signals)}</strong><small>${fmtInt(s.open_count)} Açık</small></div>
+          <div class="kpi-tile"><span>Başarı Oranı</span><strong class="pos">%${fmtNum(s.win_rate_pct, 1)}</strong><small>TP1/TP2 veya Artı</small></div>
+          <div class="kpi-tile"><span>Ort. Canlı Getiri</span><strong class="${chgClass(s.avg_return_pct)}">${esc(fmtPct(s.avg_return_pct))}</strong><small>Maks Ort: ${esc(fmtPct(s.avg_max_return_pct))}</small></div>
+          <div class="kpi-tile"><span>Hedef / Stop</span><strong>${fmtInt((s.tp1_hit_count || 0) + (s.tp2_hit_count || 0))} / ${fmtInt(s.stop_hit_count)}</strong><small>${s.best_symbol ? `En iyi: ${esc(s.best_symbol)} (${esc(fmtPct(s.best_return_pct))})` : "Canlı takip"}</small></div>`;
+      }
+      const items = Array.isArray(res.items) ? res.items : [];
+      if (!items.length) {
+        listEl.innerHTML = `<div class="empty-msg">Henüz kaydedilmiş sinyal bulunmuyor.</div>`;
+        return;
+      }
+      listEl.innerHTML = items
+        .map((r) => {
+          const stCls = `sc-${esc(r.status || "OPEN")}`;
+          const retCls = chgClass(r.current_return_pct);
+          return `
+            <div class="sc-row" data-open-sym="${esc(r.symbol)}">
+              <div style="min-width:0">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                  <strong>${esc(r.symbol)}</strong>
+                  <span class="sc-badge ${stCls}">${esc(r.status_tr || r.status)}</span>
+                  <span class="mini-tag">${esc(r.signal_tr || r.signal)}</span>
+                </div>
+                <div class="sc-meta">${esc(r.created_date)} · Giriş ₺${fmtNum(r.entry_price)} → ₺${fmtNum(r.last_price)} · TP1 ₺${fmtNum(r.tp1)} · SL ₺${fmtNum(r.stop_loss)}</div>
+              </div>
+              <div style="text-align:right;flex-shrink:0">
+                <div class="mono ${retCls}" style="font-weight:700">${esc(fmtPct(r.current_return_pct))}</div>
+                <div class="mono muted" style="font-size:11px">Zirve ${esc(fmtPct(r.max_return_pct))}</div>
+              </div>
+            </div>`;
+        })
+        .join("");
+    } catch (err) {
+      listEl.innerHTML = `<div class="neg" style="padding:12px">Karne yüklenemedi: ${esc(err.message)}</div>`;
+    }
+  }
+
+  async function loadSystemHealth() {
+    try {
+      const h = await api("/api/health");
+      if ($("#sys-db-badge")) {
+        $("#sys-db-badge").textContent = `🗄️ Veritabanı: ${h.db_backend || "Yerel SQLite"}`;
+      }
+      if ($("#sys-ai-badge")) {
+        $("#sys-ai-badge").textContent = `🤖 AI: ${h.ai_engine || "Quant AI"}`;
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function initPwa() {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      state.pwaPrompt = e;
+      setVisible($("#btn-pwa-install"), true);
+    });
   }
 
   function switchBtMode(mode) {
@@ -2483,6 +2761,7 @@
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
         clearTimeout(state.liveTimer);
+        stopMarketSse();
       } else {
         runLivePollCycle();
         scheduleLivePolling();
@@ -2507,11 +2786,12 @@
       localStorage.setItem("bistq_live", state.liveEnabled ? "1" : "0");
       updateLivePill();
       if (state.liveEnabled) {
-        toast("Canlı akış açıldı (12 sn aralıkla otomatik güncellenecek)", "success");
+        toast("Canlı akış açıldı (SSE + 12 sn yedek akış aktif)", "success");
         runLivePollCycle();
         scheduleLivePolling();
       } else {
         clearTimeout(state.liveTimer);
+        stopMarketSse();
         toast("Canlı akış duraklatıldı", "info");
       }
     });
@@ -2682,6 +2962,7 @@
       localStorage.setItem("bistq_cap", String(state.selectedCap));
       if (state.activeReport) renderPlanAndSizing(state.activeReport, state.activeRegime);
     });
+    $("#btn-an-ai")?.addEventListener("click", () => loadAiBrief());
     $("#btn-an-buy")?.addEventListener("click", async () => {
       if (!state.activeReport) return;
       const sz = computePositionSizing(state.activeReport, state.activeRegime);
@@ -2696,10 +2977,11 @@
             stop_loss: Number(sz.stop),
             tp1: Number(sz.tp1),
             tp2: Number(sz.tp2),
-            note: "WEB_UI"
+            note: "WEB_UI",
+            chat_id: state.chatId
           })
         });
-        toast(`${state.activeReport.symbol} (${shares} lot) sanal portföye eklendi`, "success");
+        toast(`${state.activeReport.symbol} (${shares} lot) sanal portföyüne eklendi`, "success");
       } catch (err) {
         toast(`Alım eklenemedi: ${err.message}`, "error");
       }
@@ -2727,10 +3009,12 @@
       drawFallbackCanvasPrice();
     });
 
-    // Portfolio events
+    // Portfolio events (per-user chat_id)
     $("#btn-pf-refresh")?.addEventListener("click", async () => {
       try {
-        const res = await api("/api/portfolio/refresh?auto_execute=true", { method: "POST" });
+        const res = await api(`/api/portfolio/refresh?auto_execute=true&chat_id=${encodeURIComponent(state.chatId)}`, {
+          method: "POST"
+        });
         const summary = res?.summary || res;
         state.portfolio = summary;
         renderPortfolio(summary);
@@ -2748,7 +3032,7 @@
       try {
         const res = await api("/api/portfolio/reset", {
           method: "POST",
-          body: JSON.stringify({ initial_capital: 250000 })
+          body: JSON.stringify({ initial_capital: 250000, chat_id: state.chatId })
         });
         state.portfolio = res;
         renderPortfolio(res);
@@ -2773,7 +3057,8 @@
               symbol: sellBtn.dataset.sellSym,
               price: px > 0 ? px : 1,
               shares: Number(sellBtn.dataset.sellSh || 0) || undefined,
-              reason: "MANUAL_SELL"
+              reason: "MANUAL_SELL",
+              chat_id: state.chatId
             })
           });
           state.portfolio = res;
@@ -2788,6 +3073,39 @@
     // Tools events
     $$(".tool-tab").forEach((b) => b.addEventListener("click", () => switchTool(b.dataset.tool)));
     $$(".bt-mode").forEach((b) => b.addEventListener("click", () => switchBtMode(b.dataset.bt)));
+
+    // Custom Screener & Signal Scorecard events (v5.0)
+    $("#btn-cs-run")?.addEventListener("click", runCustomScreener);
+    $("#cs-query")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") runCustomScreener();
+    });
+    $$("[data-cs-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => applyCustomPreset(btn.dataset.csPreset));
+    });
+    $("#cs-results")?.addEventListener("click", (e) => {
+      const row = e.target.closest("[data-open-sym]");
+      if (row) openAnalyze(row.dataset.openSym);
+    });
+    $("#btn-sc-refresh")?.addEventListener("click", loadScorecard);
+    $("#sc-list")?.addEventListener("click", (e) => {
+      const row = e.target.closest("[data-open-sym]");
+      if (row) openAnalyze(row.dataset.openSym);
+    });
+    $("#btn-pwa-install")?.addEventListener("click", async () => {
+      if (!state.pwaPrompt) return;
+      try {
+        state.pwaPrompt.prompt();
+        const choice = await state.pwaPrompt.userChoice;
+        if (choice?.outcome === "accepted") {
+          toast("📲 BIST Quant ana ekrana eklendi!", "success");
+          setVisible($("#btn-pwa-install"), false);
+        }
+      } catch {
+        /* ignore */
+      } finally {
+        state.pwaPrompt = null;
+      }
+    });
 
     const onSectorPick = (e) => {
       const card = e.target.closest("[data-sec]");
@@ -2891,7 +3209,7 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v4.1";
+    if (hdrVer) hdrVer.textContent = "v5.0";
     const savedTheme = localStorage.getItem("bistq_theme") || tg?.colorScheme || "dark";
     applyTheme(savedTheme);
     applyCurrency(state.ccy);
@@ -2901,8 +3219,10 @@
     setVisible($("#an-alarm-box"), false);
     switchBtMode("single");
     bindEvents();
+    initPwa();
     syncWatchlistFromServer();
     loadAlerts();
+    loadSystemHealth();
 
     const cached = readMarketCache();
     if (cached) {

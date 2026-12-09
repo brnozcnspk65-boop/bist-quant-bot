@@ -4,12 +4,17 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>BIST Quant — 649 Borsa İstanbul Hissesi &amp; Akıllı Sinyal Uygulaması</title>
-  <meta name="description" content="Borsa İstanbul'daki tüm 649 hisse için sade, hızlı, akıcı teknik analiz, tepki sinyalleri, ATR risk planı, portföy ve backtest uygulaması." />
+  <meta name="description" content="Borsa İstanbul'daki tüm 649 hisse için AI analist, doğal dil tarayıcı, şeffaf sinyal karnesi, TradingView grafik, kişisel portföy ve canlı akış." />
+  <meta name="theme-color" content="#090d16" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=410" />
+  <link rel="stylesheet" href="/static/styles.css?v=500" />
   <script defer src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -18,7 +23,7 @@
       <div class="brand" onclick="switchView('market')">
         <span class="brand-mark" aria-hidden="true">BQ</span>
         <h1 class="brand-title">BIST Quant</h1>
-        <span class="brand-ver mono" id="hdr-ver">v4.1</span>
+        <span class="brand-ver mono" id="hdr-ver">v5.0</span>
         <span class="brand-count mono" id="hdr-count">649</span>
       </div>
 
@@ -273,6 +278,20 @@
         </div>
 
         <div style="display:flex;flex-direction:column;gap:12px">
+          <!-- AI Stock Analyst Brief -->
+          <div class="card ai-card" id="an-ai-card">
+            <div class="card-header">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <h3 class="card-title">🤖 AI Analist Özeti</h3>
+                <span class="mini-tag" id="an-ai-mode">Quant AI</span>
+              </div>
+              <button id="btn-an-ai" class="btn btn-primary btn-sm" type="button">✨ AI Yorumla</button>
+            </div>
+            <div id="an-ai-out" class="muted" style="font-size:12.5px">
+              Tek dokunuşla teknik, temel, dolar bazlı görünüm ve KAP akışının sade Türkçe yapay zekâ özetini oluştur.
+            </div>
+          </div>
+
           <!-- Clear Why & Scores -->
           <div class="card">
             <div class="card-header">
@@ -329,6 +348,8 @@
     <section id="view-tools" class="view-panel">
       <div class="chip-scroll">
         <button class="chip tool-tab active" data-tool="sectors">🗺️ Isı Haritası &amp; Sektörler</button>
+        <button class="chip tool-tab" data-tool="custom">🎯 Özel Tarayıcı</button>
+        <button class="chip tool-tab" data-tool="scorecard">🏆 Sinyal Karnesi</button>
         <button class="chip tool-tab" data-tool="alerts">🔔 Alarmlar <span class="mono" id="al-badge">0</span></button>
         <button class="chip tool-tab" data-tool="backtest">Geçmiş Testi</button>
         <button class="chip tool-tab" data-tool="corr">Korelasyon</button>
@@ -344,6 +365,68 @@
           <div id="sector-heatmap" class="heatmap-grid"></div>
         </div>
         <div id="sector-grid" class="sector-grid"></div>
+      </div>
+
+      <div id="tool-custom" class="tool-pane hidden" style="display:flex;flex-direction:column;gap:12px">
+        <div class="card" style="display:flex;flex-direction:column;gap:10px">
+          <div class="card-header" style="margin-bottom:0">
+            <h3 class="card-title">🎯 Kendi Stratejini Kur &amp; Doğal Dil Tarayıcı</h3>
+            <span class="muted mono" id="cs-count" style="font-size:11.5px">649 hisse hazır</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <input id="cs-query" type="text" placeholder="Türkçe yaz: Örn. BIST 100 F/K 10 altı RSI 45 altı güvenli" style="flex:1;min-width:210px" />
+            <button id="btn-cs-run" class="btn btn-primary btn-sm" type="button">🔍 Tara</button>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn-chip-sm" data-cs-preset="cheap">💎 Ucuz &amp; Kârlı</button>
+            <button type="button" class="btn-chip-sm" data-cs-preset="dip">⚡ Aşırı Satım Dip</button>
+            <button type="button" class="btn-chip-sm" data-cs-preset="vol">🔥 Hacim Patlaması</button>
+            <button type="button" class="btn-chip-sm" data-cs-preset="bist30">🏛️ BIST 30 Güçlü AL</button>
+          </div>
+          <div class="form-grid">
+            <label class="field">
+              <span>Endeks / Pazar</span>
+              <select id="cs-mkt">
+                <option value="ALL">Tüm BIST (649)</option>
+                <option value="BIST30">BIST 30</option>
+                <option value="BIST100">BIST 100</option>
+                <option value="STARS">Yıldız Pazar</option>
+                <option value="MAIN">Ana Pazar</option>
+              </select>
+            </label>
+            <label class="field"><span>Maks. F/K</span><input id="cs-pe" type="number" step="0.5" min="1" placeholder="Örn: 12" /></label>
+            <label class="field"><span>Maks. PD/DD</span><input id="cs-pb" type="number" step="0.1" min="0.1" placeholder="Örn: 2.5" /></label>
+            <label class="field"><span>Min. ROE %</span><input id="cs-roe" type="number" step="1" placeholder="Örn: 20" /></label>
+            <label class="field"><span>Maks. RSI</span><input id="cs-rsi" type="number" step="1" min="5" max="95" placeholder="Örn: 45" /></label>
+            <label class="field"><span>Min. Hacim (RVOL)</span><input id="cs-rvol" type="number" step="0.1" min="0.1" placeholder="Örn: 1.5" /></label>
+            <label class="field"><span>Min. Skor</span><input id="cs-score" type="number" step="5" min="-100" max="100" placeholder="Örn: 30" /></label>
+            <label class="field" style="flex-direction:row;align-items:center;gap:6px;padding-bottom:8px">
+              <input id="cs-safe" type="checkbox" style="width:auto" />
+              <span style="margin:0">Sadece Güvenli Pazar</span>
+            </label>
+          </div>
+        </div>
+        <div class="card list-card">
+          <div class="list-head-bar"><strong style="color:var(--text)">Tarama Sonuçları</strong><span class="muted" style="font-size:11.5px">Detay için hisseye dokun</span></div>
+          <div id="cs-results" style="padding:10px 12px"><div class="empty-msg">Yukarıdan Türkçe sorgu yazıp veya hazır strateji seçip <strong>Tara</strong> butonuna dokunun.</div></div>
+        </div>
+      </div>
+
+      <div id="tool-scorecard" class="tool-pane hidden" style="display:flex;flex-direction:column;gap:12px">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">🏆 Şeffaf Canlı Sinyal Karnesi</h3>
+            <button id="btn-sc-refresh" class="btn btn-secondary btn-sm" type="button">↻ Yenile</button>
+          </div>
+          <p class="muted" style="font-size:12px;margin:0 0 10px">
+            Botun her gün ürettiği AL ve Tepki AL sinyalleri otomatik kaydedilir ve gerçek ileri fiyatlarla TP1 / TP2 / Stop performansı şeffafça ölçülür.
+          </p>
+          <div id="sc-kpis" class="kpi-grid"></div>
+        </div>
+        <div class="card list-card">
+          <div class="list-head-bar"><strong style="color:var(--text)">Takip Edilen Son Sinyaller</strong><span class="muted" style="font-size:11.5px">Canlı getiri &amp; hedef durumu</span></div>
+          <div id="sc-list" style="padding:10px 12px"><div class="empty-msg">Karne verileri yükleniyor…</div></div>
+        </div>
       </div>
 
       <div id="tool-alerts" class="tool-pane hidden" style="display:flex;flex-direction:column;gap:12px">
@@ -371,7 +454,7 @@
         <div class="card list-card">
           <div class="list-head-bar">
             <strong style="color:var(--text)">Kayıtlı Alarmlar</strong>
-            <span class="muted" style="font-size:11.5px">Seans içinde 60 sn'de bir otomatik kontrol</span>
+            <span class="muted" style="font-size:11.5px">Seans içinde 60 sn'de bir otomatik kontrol + KAP/VBTS Radarı</span>
           </div>
           <div id="alerts-list" style="padding:10px 12px"><div class="empty-msg">Henüz alarm eklenmedi.</div></div>
         </div>
@@ -427,6 +510,16 @@
       <div id="tool-settings" class="tool-pane hidden" style="display:flex;flex-direction:column;gap:12px">
         <div class="card">
           <div class="card-header">
+            <h3 class="card-title">⚡ Sistem Altyapısı &amp; Mobil Uygulama (v5.0)</h3>
+            <button id="btn-pwa-install" class="btn btn-buy btn-sm hidden" type="button">📲 Telefona Kur</button>
+          </div>
+          <div class="sys-strip">
+            <span class="sys-pill" id="sys-db-badge">🗄️ Veritabanı: Kontrol ediliyor…</span>
+            <span class="sys-pill" id="sys-ai-badge">🤖 AI Motoru: Kontrol ediliyor…</span>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header">
             <h3 class="card-title">Risk &amp; Strateji Ayarları</h3>
             <button id="btn-save-set" class="btn btn-primary btn-sm">Kaydet</button>
           </div>
@@ -459,6 +552,6 @@
     <button class="bnav-btn" data-view="tools"><span class="bnav-ico">⚙️</span><span>Araçlar</span></button>
   </nav>
 
-  <script defer src="/static/app.js?v=410"></script>
+  <script defer src="/static/app.js?v=500"></script>
 </body>
 </html>

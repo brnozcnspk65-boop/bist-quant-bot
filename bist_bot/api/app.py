@@ -1,8 +1,9 @@
-"""FastAPI REST API & Web Dashboard server for BIST Quant Signal Bot (v3.5)."""
+"""FastAPI REST API & Web Dashboard server for BIST Quant Signal Bot (v5.0)."""
 
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -13,11 +14,18 @@ from typing import Any
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from bist_bot import __version__
+from bist_bot.ai_analyst import (
+    filter_custom_screener,
+    generate_ai_stock_brief,
+    get_ai_engine_label,
+    is_gemini_configured,
+    parse_turkish_screener_query,
+)
 from bist_bot.alerts_store import AlertsStore
 from bist_bot.backtest.engine import run_backtest
 from bist_bot.backtest.portfolio_engine import run_portfolio_backtest, run_walk_forward
@@ -28,6 +36,7 @@ from bist_bot.data.demo_provider import DemoMarketDataProvider
 from bist_bot.data.fundamentals import FundamentalProfile, FundamentalProvider
 from bist_bot.data.kap_news import KAPNewsMonitor
 from bist_bot.data.yahoo_provider import YahooFinanceProvider, _is_bist_session_open
+from bist_bot.db import get_db_backend_label, is_postgres_active
 from bist_bot.indicators.technical import compute_indicators
 from bist_bot.ml.meta_labeler import evaluate_meta_probability
 from bist_bot.notifications.telegram import TelegramNotifier
@@ -36,6 +45,7 @@ from bist_bot.paper.portfolio import PaperPortfolio
 from bist_bot.reporting.eod_report import build_eod_report, screener_items_to_csv, signals_to_csv
 from bist_bot.risk.portfolio_risk import check_correlation_guard, compute_correlation_matrix, run_monte_carlo
 from bist_bot.settings_store import SettingsStore
+from bist_bot.signal_tracker import SignalTracker
 from bist_bot.strategy.regime import evaluate_market_regime
 from bist_bot.strategy.scoring import scan_universe_full, score_symbol
 from bist_bot.strategy.usd_analysis import compute_usd_analysis, fetch_usdtry
@@ -125,6 +135,7 @@ class PaperBuyRequest(BaseModel):
     tp1: float = Field(..., gt=0)
     tp2: float = Field(..., gt=0)
     note: str = ""
+    chat_id: str | None = None
 
 
 class PaperSellRequest(BaseModel):
@@ -132,10 +143,12 @@ class PaperSellRequest(BaseModel):
     price: float = Field(..., gt=0)
     shares: int | None = None
     reason: str = "MANUAL_SELL"
+    chat_id: str | None = None
 
 
 class PortfolioResetRequest(BaseModel):
     initial_capital: float = Field(250_000.0, gt=1000)
+    chat_id: str | None = None
 
 
 class TelegramTestRequest(BaseModel):
@@ -168,6 +181,24 @@ class AlertCreateRequest(BaseModel):
     chat_id: str | None = None
 
 
+class CustomScreenerRequest(BaseModel):
+    query: str = ""
+    market: str = "ALL"
+    sector: str = "ALL"
+    signal: str = "ALL"
+    max_pe: float | None = Field(None, gt=0)
+    max_pb: float | None = Field(None, gt=0)
+    min_roe: float | None = None
+    min_rsi: float | None = Field(None, ge=0, le=100)
+    max_rsi: float | None = Field(None, ge=0, le=100)
+    min_rvol: float | None = Field(None, ge=0)
+    min_score: float | None = Field(None, ge=-100, le=100)
+    only_safe: bool = False
+    no_illusion: bool = False
+    limit: int = Field(50, ge=1, le=200)
+    demo: bool = False
+
+
 def _detect_public_base_url() -> str:
     url = os.getenv("PUBLIC_BASE_URL", "").strip() or os.getenv("RENDER_EXTERNAL_URL", "").strip()
     if not url:
@@ -185,6 +216,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     portfolio = PaperPortfolio(config=cfg)
     settings_store = SettingsStore(config=cfg)
     alerts_store = AlertsStore(config=cfg)
+    signal_tracker = SignalTracker(config=cfg)
     fund_provider = FundamentalProvider(config=cfg)
     kap_monitor = KAPNewsMonitor(config=cfg)
     bist_screener = AllBistScreener(config=cfg)
@@ -198,9 +230,59 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             force_refresh=not demo,
             demo=demo,
         )
+        if not demo:
+            try:
+                signal_tracker.sync_with_screener(data["items"])
+            except Exception:
+                pass
+
         default_chat = os.getenv("TELEGRAM_CHAT_ID", "").strip() or cfg.telegram_chat_id
         bot_tok = os.getenv("TELEGRAM_BOT_TOKEN", "").strip() or cfg.telegram_bot_token
         triggered = alerts_store.evaluate_alerts(data["items"], default_chat_id=default_chat)
+
+        # KAP / VBTS Radar for watchlisted stocks (max 6 unique symbols per cycle, cached 30m)
+        if not demo:
+            try:
+                watch_map = alerts_store.get_all_watchlists()
+                sym_owners: dict[str, list[str]] = {}
+                for cid_k, syms in watch_map.items():
+                    for sym in syms:
+                        sym_owners.setdefault(sym, []).append(cid_k)
+                for sym, owners in list(sym_owners.items())[:6]:
+                    kap_res = kap_monitor.fetch_catalysts(sym, force_refresh=False)
+                    if not kap_res.headlines:
+                        continue
+                    high_impact = bool(kap_res.has_vbts_news) or abs(float(kap_res.catalyst_score)) >= 15.0
+                    if not high_impact:
+                        continue
+                    top = kap_res.headlines[0]
+                    headline = str(top.get("title") or "").strip()
+                    if not headline:
+                        continue
+                    tag = "🚨 VBTS / TEDBİR RADARI" if kap_res.has_vbts_news else f"📰 KAP / HABER RADARI ({kap_res.label_tr})"
+                    for owner_cid in owners:
+                        target_cid = default_chat if owner_cid == "default" else owner_cid
+                        if not target_cid:
+                            continue
+                        dedup_key = f"{target_cid}:{sym}:{headline[:60]}"
+                        if alerts_store.record_and_check_kap_dedup(dedup_key):
+                            msg_html = (
+                                f"{tag}\n"
+                                f"<b>{sym}</b> — {headline}\n"
+                                f"Skor: <code>{kap_res.catalyst_score:+.0f}</code> | Takip listenizde"
+                            )
+                            triggered.append(
+                                {
+                                    "id": None,
+                                    "symbol": sym,
+                                    "condition": "KAP_VBTS_RADAR",
+                                    "chat_id": target_cid,
+                                    "message_html": msg_html,
+                                }
+                            )
+            except Exception:
+                pass
+
         deliveries: list[dict[str, Any]] = []
         if send_telegram and triggered:
             for ev in triggered:
@@ -229,6 +311,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
                     portfolio=portfolio,
                     settings_store=settings_store,
                     alerts_store=alerts_store,
+                    signal_tracker=signal_tracker,
                     bot_token=bot_tok,
                     config=cfg,
                 )
@@ -266,7 +349,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     app = FastAPI(
         title="BIST Quant Signal Bot API",
         version=__version__,
-        description="Borsa İstanbul v3.5 — Tüm 649 BIST Enstrümanı, USD Analiz, ML Meta-Labeling, Çift Strateji + PPF Portföy Backtest, Monte Carlo, KAP, TradingView & 7/24 Telegram Webhook API",
+        description="Borsa İstanbul v5.0 — Tüm 649 BIST Enstrümanı, AI Analist, Doğal Dil Tarayıcı, Sinyal Karnesi, Kişisel Portföy, KAP/VBTS Radarı, SSE Canlı Akış & PWA",
         lifespan=_lifespan,
     )
 
@@ -282,7 +365,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     async def _no_stale_webview_cache(request: Request, call_next):
         response = await call_next(request)
         p = request.url.path
-        if p == "/" or p.startswith("/static/"):
+        if p in ("/", "/manifest.json", "/sw.js") or p.startswith("/static/"):
             response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
             response.headers["Pragma"] = "no-cache"
             response.headers["Expires"] = "0"
@@ -299,9 +382,14 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
+            "ui_version": "5.0",
             "universe_size": len(BIST_STOCKS),
             "market_open": _is_bist_session_open(),
             "telegram_webhook_ready": bool(pub.startswith("https://") and (os.getenv("TELEGRAM_BOT_TOKEN") or cfg.telegram_bot_token)),
+            "db_backend": get_db_backend_label(),
+            "postgres_active": is_postgres_active(),
+            "ai_engine": get_ai_engine_label(),
+            "gemini_active": is_gemini_configured(),
         }
 
     @app.get("/api/universe")
@@ -467,6 +555,11 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             force_refresh=refresh,
             demo=demo,
         )
+        if not demo:
+            try:
+                signal_tracker.sync_with_screener(data["items"])
+            except Exception:
+                pass
         items = data["items"]
         mkt = market.strip().upper()
         if mkt == "BIST30":
@@ -533,6 +626,118 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             risk_per_trade_pct=rk,
             force_refresh=refresh,
             demo=demo,
+        )
+
+    @app.post("/api/screener/custom")
+    def api_screener_custom(req: CustomScreenerRequest) -> dict[str, Any]:
+        rt = settings_store.load()
+        pf_eq = portfolio.get_summary()["total_equity"]
+        data = bist_screener.screen_all(
+            equity_try=pf_eq,
+            risk_per_trade_pct=rt.risk_per_trade_pct,
+            force_refresh=False,
+            demo=req.demo,
+        )
+        parsed = parse_turkish_screener_query(req.query)
+        merged: dict[str, Any] = dict(parsed)
+        if req.market and req.market.upper() != "ALL":
+            merged["market"] = req.market.upper()
+        if req.sector and req.sector != "ALL":
+            merged["sector"] = req.sector
+        if req.signal and req.signal.upper() != "ALL":
+            merged["signal"] = req.signal.upper()
+        for fld in ("max_pe", "max_pb", "min_roe", "min_rsi", "max_rsi", "min_rvol", "min_score"):
+            val = getattr(req, fld)
+            if val is not None:
+                merged[fld] = val
+        if req.only_safe:
+            merged["only_safe"] = True
+        if req.no_illusion:
+            merged["no_illusion"] = True
+
+        res = filter_custom_screener(data["items"], merged, limit=req.limit)
+        return {
+            "query": req.query,
+            "as_of": data["as_of"],
+            "total_catalog": len(BIST_STOCKS),
+            **res,
+        }
+
+    @app.get("/api/signals/scorecard")
+    def api_signals_scorecard(
+        limit: int = Query(40, ge=5, le=200),
+        demo: bool = Query(False),
+    ) -> dict[str, Any]:
+        card = signal_tracker.get_scorecard(limit=limit)
+        if card["summary"]["total_signals"] == 0:
+            try:
+                rt = settings_store.load()
+                data = bist_screener.screen_all(
+                    equity_try=portfolio.get_summary()["total_equity"],
+                    risk_per_trade_pct=rt.risk_per_trade_pct,
+                    force_refresh=False,
+                    demo=demo,
+                )
+                signal_tracker.sync_with_screener(data["items"])
+                card = signal_tracker.get_scorecard(limit=limit)
+            except Exception:
+                pass
+        return card
+
+    @app.get("/api/kap/radar")
+    def api_kap_radar(
+        symbols: str = Query("THYAO,ASELS,TUPRS,GARAN"),
+        refresh: bool = Query(False),
+    ) -> dict[str, Any]:
+        sym_list = [normalize_symbol(s) for s in symbols.split(",") if s.strip()][:6]
+        results: list[dict[str, Any]] = []
+        if not sym_list:
+            return {"count": 0, "items": []}
+        with ThreadPoolExecutor(max_workers=min(4, len(sym_list))) as pool:
+            futs = {pool.submit(kap_monitor.fetch_catalysts, s, force_refresh=refresh): s for s in sym_list}
+            for fut, s in futs.items():
+                try:
+                    results.append(fut.result(timeout=4.0).to_dict())
+                except Exception:
+                    results.append({"symbol": s, "catalyst_score": 0.0, "label_tr": "Erişim Yok", "has_vbts_news": False, "headlines": []})
+        results.sort(key=lambda r: (1 if r.get("has_vbts_news") else 0, abs(float(r.get("catalyst_score") or 0.0))), reverse=True)
+        return {"count": len(results), "items": results}
+
+    @app.get("/api/stream/ticks")
+    async def api_stream_ticks(
+        request: Request,
+        demo: bool = Query(False),
+        interval_sec: int = Query(12, ge=1, le=60),
+        max_events: int = Query(15, ge=1, le=60),
+    ) -> StreamingResponse:
+        async def _event_gen():
+            rt = settings_store.load()
+            pf_eq = portfolio.get_summary()["total_equity"]
+            for idx in range(max_events):
+                if await request.is_disconnected():
+                    break
+                try:
+                    payload = await asyncio.to_thread(
+                        bist_screener.screen_ticks,
+                        pf_eq,
+                        rt.risk_per_trade_pct,
+                        idx > 0 and not demo,
+                        demo,
+                    )
+                    yield f"event: ticks\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+                except Exception as exc:
+                    yield f"event: error\ndata: {json.dumps({'detail': str(exc)}, ensure_ascii=False)}\n\n"
+                if idx + 1 < max_events:
+                    await asyncio.sleep(interval_sec)
+
+        return StreamingResponse(
+            _event_gen(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache, no-store, must-revalidate",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
         )
 
     @app.get("/api/quote/{symbol}")
@@ -768,6 +973,23 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         _analyze_cache[cache_key] = (now_ts, payload)
         return payload
 
+    @app.get("/api/ai/analyze/{symbol}")
+    def api_ai_analyze(
+        symbol: str,
+        timeframe: str = Query("1d", pattern="^(1d|4h|1wk)$"),
+        demo: bool = Query(False),
+    ) -> dict[str, Any]:
+        an = api_analyze(
+            symbol=symbol,
+            timeframe=timeframe,
+            bars=90,
+            include_ml=True,
+            include_kap=True,
+            refresh=False,
+            demo=demo,
+        )
+        return generate_ai_stock_brief(an["report"], regime=an["regime"])
+
     @app.post("/api/backtest")
     def api_backtest(req: BacktestRequest) -> dict[str, Any]:
         clean = normalize_symbol(req.symbol)
@@ -899,8 +1121,9 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return eod
 
     @app.get("/api/portfolio")
-    def api_portfolio(live: bool = Query(False)) -> dict[str, Any]:
-        summary = portfolio.get_summary()
+    def api_portfolio(live: bool = Query(False), chat_id: str | None = Query(None)) -> dict[str, Any]:
+        cid = chat_id or "default"
+        summary = portfolio.get_summary(chat_id=cid)
         summary["market_open"] = _is_bist_session_open()
         if not live or not summary.get("positions"):
             return summary
@@ -944,24 +1167,36 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     @app.post("/api/portfolio/buy")
     def api_portfolio_buy(req: PaperBuyRequest) -> dict[str, Any]:
         try:
-            return portfolio.buy(req.symbol, req.shares, req.price, req.stop_loss, req.tp1, req.tp2, req.note)
+            return portfolio.buy(
+                req.symbol, req.shares, req.price, req.stop_loss, req.tp1, req.tp2, req.note,
+                chat_id=req.chat_id or "default",
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/portfolio/sell")
     def api_portfolio_sell(req: PaperSellRequest) -> dict[str, Any]:
         try:
-            return portfolio.sell(req.symbol, req.price, req.shares, req.reason)
+            return portfolio.sell(
+                req.symbol, req.price, req.shares, req.reason,
+                chat_id=req.chat_id or "default",
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/portfolio/refresh")
-    def api_portfolio_refresh(auto_execute: bool = True, demo: bool = False) -> dict[str, Any]:
-        return portfolio.refresh_and_check_stops(_get_provider(demo), auto_execute=auto_execute)
+    def api_portfolio_refresh(
+        auto_execute: bool = True,
+        demo: bool = False,
+        chat_id: str | None = Query(None),
+    ) -> dict[str, Any]:
+        return portfolio.refresh_and_check_stops(
+            _get_provider(demo), auto_execute=auto_execute, chat_id=chat_id or "default"
+        )
 
     @app.post("/api/portfolio/reset")
     def api_portfolio_reset(req: PortfolioResetRequest) -> dict[str, Any]:
-        return portfolio.reset(initial_capital=req.initial_capital)
+        return portfolio.reset(initial_capital=req.initial_capital, chat_id=req.chat_id or "default")
 
     @app.get("/api/watchlist")
     def api_get_watchlist(chat_id: str | None = Query(None)) -> dict[str, Any]:
@@ -1030,7 +1265,8 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     def api_telegram_command(req: TelegramCommandRequest) -> dict[str, Any]:
         bot = InteractiveTelegramBot(
             provider=_get_provider(req.demo), portfolio=portfolio,
-            settings_store=settings_store, alerts_store=alerts_store, config=cfg,
+            settings_store=settings_store, alerts_store=alerts_store,
+            signal_tracker=signal_tracker, config=cfg,
         )
         return {"command": req.command, "reply_html": bot.handle_command(req.command)}
 
@@ -1057,6 +1293,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             portfolio=portfolio,
             settings_store=settings_store,
             alerts_store=alerts_store,
+            signal_tracker=signal_tracker,
             bot_token=bot_tok,
             allowed_chat_id=allowed_chat,
             config=cfg,
@@ -1092,6 +1329,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             portfolio=portfolio,
             settings_store=settings_store,
             alerts_store=alerts_store,
+            signal_tracker=signal_tracker,
             bot_token=bot_tok,
             config=cfg,
         )
@@ -1102,6 +1340,14 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
 
     if WEB_DIR.exists():
         app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+
+        @app.get("/manifest.json")
+        def serve_manifest() -> FileResponse:
+            return FileResponse(WEB_DIR / "manifest.json", media_type="application/manifest+json")
+
+        @app.get("/sw.js")
+        def serve_sw() -> FileResponse:
+            return FileResponse(WEB_DIR / "sw.js", media_type="application/javascript")
 
         @app.get("/")
         def serve_index() -> FileResponse:

@@ -17,13 +17,19 @@ from bist_bot.config import BotConfig, DEFAULT_CONFIG
 from bist_bot.data.base import MarketDataProvider
 from bist_bot.data.bist_screener import AllBistScreener
 from bist_bot.data.fundamentals import FundamentalProvider
+from bist_bot.ai_analyst import (
+    filter_custom_screener,
+    generate_ai_stock_brief,
+    parse_turkish_screener_query,
+)
 from bist_bot.alerts_store import AlertsStore
 from bist_bot.notifications.telegram import TelegramNotifier
 from bist_bot.paper.portfolio import PaperPortfolio
 from bist_bot.settings_store import SettingsStore
+from bist_bot.signal_tracker import SignalTracker
 from bist_bot.strategy.regime import evaluate_market_regime
 from bist_bot.strategy.scoring import scan_universe_full, score_symbol
-from bist_bot.universe import normalize_symbol
+from bist_bot.universe import STOCK_MAP, normalize_symbol
 
 
 class InteractiveTelegramBot:
@@ -42,12 +48,14 @@ class InteractiveTelegramBot:
         public_mode: bool = False,
         public_base_url: str = "",
         alerts_store: AlertsStore | None = None,
+        signal_tracker: SignalTracker | None = None,
     ) -> None:
         self.config = config or DEFAULT_CONFIG
         self.provider = provider
         self.portfolio = portfolio or PaperPortfolio(config=self.config)
         self.settings_store = settings_store or SettingsStore(config=self.config)
         self.alerts_store = alerts_store or AlertsStore(config=self.config)
+        self.signal_tracker = signal_tracker or SignalTracker(config=self.config)
         self.bot_token = bot_token if bot_token is not None else self.config.telegram_bot_token
         self.allowed_chat_id = (
             str(allowed_chat_id).strip()
@@ -66,7 +74,7 @@ class InteractiveTelegramBot:
         return str(sender_chat_id).strip() in allowed_set
 
     def handle_command(self, text: str, sender_chat_id: str | None = None) -> str:
-        """Parse and execute a Turkish slash command, returning an HTML reply string."""
+        """Parse and execute a Turkish slash command or natural-language BIST query."""
         raw = (text or "").strip()
         if not raw:
             return self._help_text()
@@ -79,13 +87,20 @@ class InteractiveTelegramBot:
             return (
                 "🔒 Bu komut (<code>/al</code>, <code>/sat</code>, <code>/guncelle</code>) "
                 "yalnızca bot yöneticisine açıktır.\n\n"
-                "Kullanabileceğiniz komutlar: <code>/tum</code>, <code>/rejim</code>, "
-                "<code>/analiz THYAO</code>, <code>/favori THYAO</code>, <code>/alarm THYAO 320</code>."
+                "Kullanabileceğiniz komutlar: <code>/tum</code>, <code>/ai THYAO</code>, "
+                "<code>/sor BIST 100 ucuz hisseler</code>, <code>/karne</code>, <code>/favori THYAO</code>, <code>/alarm THYAO 320</code>."
             )
 
         user_chat = str(sender_chat_id or self.allowed_chat_id or "default").strip() or "default"
 
         try:
+            # Support natural-language Turkish questions without a slash!
+            if not raw.startswith("/"):
+                clean_one = normalize_symbol(parts[0])
+                if len(parts) == 1 and clean_one in STOCK_MAP:
+                    return self._cmd_ai_brief(clean_one)
+                return self._cmd_natural_query(raw)
+
             if cmd in ("/start", "/yardim", "/help"):
                 return self._help_text()
             if cmd == "/rejim":
@@ -100,12 +115,22 @@ class InteractiveTelegramBot:
                     return "⚠️ Kullanım: <code>/analiz THYAO</code> veya <code>/analiz THYAO 4h</code>"
                 tf = args[1].lower() if len(args) > 1 and args[1].lower() in ("1d", "4h", "1wk") else "1d"
                 return self._cmd_analyze(args[0], tf)
+            if cmd == "/ai":
+                if not args:
+                    return "⚠️ Kullanım: <code>/ai THYAO</code>"
+                return self._cmd_ai_brief(args[0])
+            if cmd == "/sor":
+                if not args:
+                    return "⚠️ Örnek: <code>/sor BIST 100 F/K 12 altı RSI 45 altı yükselen</code>"
+                return self._cmd_natural_query(" ".join(args))
+            if cmd == "/karne":
+                return self._cmd_scorecard()
             if cmd == "/backtest":
                 if not args:
                     return "⚠️ Kullanım: <code>/backtest ASELS</code>"
                 return self._cmd_backtest(args[0])
             if cmd == "/portfoy":
-                return self._cmd_portfolio()
+                return self._cmd_portfolio(chat_id=user_chat)
             if cmd == "/favori":
                 return self._cmd_watchlist(args, user_chat)
             if cmd == "/alarm":
@@ -121,14 +146,14 @@ class InteractiveTelegramBot:
                 if not args:
                     return "⚠️ Kullanım: <code>/al THYAO</code> (önerilen lot) veya <code>/al THYAO 50</code>"
                 lot = int(args[1]) if len(args) > 1 and args[1].isdigit() else None
-                return self._cmd_buy(args[0], lot)
+                return self._cmd_buy(args[0], lot, chat_id=user_chat)
             if cmd == "/sat":
                 if not args:
                     return "⚠️ Kullanım: <code>/sat THYAO</code> (tümü) veya <code>/sat THYAO 25</code>"
                 lot = int(args[1]) if len(args) > 1 and args[1].isdigit() else None
-                return self._cmd_sell(args[0], lot)
+                return self._cmd_sell(args[0], lot, chat_id=user_chat)
             if cmd == "/guncelle":
-                return self._cmd_refresh_portfolio()
+                return self._cmd_refresh_portfolio(chat_id=user_chat)
             return f"❓ Bilinmeyen komut: <code>{cmd}</code>\n\n" + self._help_text()
         except Exception as exc:
             return f"❌ İşlem hatası: <code>{exc}</code>"
@@ -136,21 +161,121 @@ class InteractiveTelegramBot:
     def _help_text(self) -> str:
         return "\n".join(
             [
-                "🤖 <b>BIST Quant v4.1 Komut Merkezi (649 BIST Canlı)</b>",
+                "🤖 <b>BIST Quant v5.0 Komut Merkezi (649 BIST Canlı)</b>",
                 "",
                 "• <code>/tum</code> — Tüm 649 BIST canlı tarama özeti (AL &amp; ⚡ Tepki AL)",
-                "• <code>/analiz THYAO [1d|4h]</code> — Teknik, Temel &amp; ATR risk planı",
-                "• <code>/favori THYAO</code> — Takip listene ekle/çıkar (veya <code>/favori</code> ile listele)",
-                "• <code>/alarm THYAO 320</code> — Fiyat alarmı kur (veya <code>/alarm THYAO al</code>)",
-                "• <code>/alarmlar</code> — Aktif alarmlarını gör (silmek için <code>/alarmsil ID</code>)",
-                "• <code>/rejim</code> — XU100 piyasa rejimi ve piyasa genişliği",
-                "• <code>/tara [bist30|bist100]</code> — Çoklu strateji teknik tarama",
-                "• <code>/backtest ASELS</code> — 2 yıllık gerçekçi backtest özeti",
-                "• <code>/portfoy</code> — Sanal portföy varlık &amp; açık pozisyonlar",
+                "• <code>/ai THYAO</code> — Yapay Zekâ hisse özeti ve risk değerlendirmesi",
+                "• <code>/sor BIST 100 F/K 12 altı yükselen</code> — Doğal dille BIST tarama",
+                "• <code>/karne</code> — Botun canlı sinyal performans karnesi",
+                "• <code>/analiz THYAO [1d|4h]</code> — Detaylı teknik, temel &amp; ATR risk planı",
+                "• <code>/favori THYAO</code> — Kişisel takip listen (AL sinyali gelince bildirim)",
+                "• <code>/alarm THYAO 320</code> — Fiyat / sinyal alarmı (<code>/alarmlar</code>, <code>/alarmsil</code>)",
+                "• <code>/rejim</code> · <code>/tara bist30</code> · <code>/backtest ASELS</code> · <code>/portfoy</code>",
                 "",
-                "<i>⚠️ Yatırım tavsiyesi değildir; teknik analiz ve istatistik amaçlıdır.</i>",
+                "<i>💡 İpucu: Direkt hisse kodu (ör. THYAO) veya Türkçe soru yazarak da tarama yapabilirsin.</i>",
+                "<i>⚠️ Yatırım tavsiyesi değildir; istatistiksel analiz amaçlıdır.</i>",
             ]
         )
+
+    def _cmd_ai_brief(self, symbol: str) -> str:
+        clean = normalize_symbol(symbol)
+        rt = self.settings_store.load()
+        res = self.provider.get_ohlcv(clean, timeframe="1d")
+        if res.df.empty:
+            return f"❌ {clean} için veri bulunamadı."
+        is_demo = self.provider.__class__.__name__ == "DemoMarketDataProvider"
+        df_an, src_an = (
+            (res.df, res.source)
+            if is_demo
+            else self.screener.patch_df_with_live_bar(clean, res.df, res.source, timeframe="1d")
+        )
+        bench = self.provider.get_benchmark(timeframe="1d")
+        regime = evaluate_market_regime(bench.df)
+        fund = self.fund_provider.get_fundamentals(clean)
+        rep = score_symbol(
+            symbol=clean,
+            df=df_an,
+            source=src_an,
+            timeframe="1d",
+            benchmark_df=bench.df,
+            regime=regime,
+            equity_try=self.portfolio.get_summary()["total_equity"],
+            settings=rt,
+            fundamental_profile=fund,
+        )
+        brief = generate_ai_stock_brief(rep.to_dict(), regime=regime.to_dict())
+        lines = [
+            f"🤖 <b>{brief['symbol']} — {brief['mode_label_tr']}</b> [{brief['signal_tr']}]",
+            "",
+            *brief["summary_bullets"],
+            "",
+            f"💡 <b>Sonuç:</b> {brief['verdict_tr']}",
+            f"<i>{brief['risk_note_tr']}</i>",
+        ]
+        return "\n".join(lines)
+
+    def _cmd_natural_query(self, query: str) -> str:
+        rt = self.settings_store.load()
+        eq = self.portfolio.get_summary()["total_equity"]
+        is_demo = self.provider.__class__.__name__ == "DemoMarketDataProvider"
+        data = self.screener.screen_all(
+            equity_try=eq,
+            risk_per_trade_pct=rt.risk_per_trade_pct,
+            demo=is_demo,
+        )
+        criteria = parse_turkish_screener_query(query)
+        res = filter_custom_screener(data["items"], criteria, limit=8)
+        items = res["items"]
+        if not items:
+            return (
+                f"🔍 <b>\"{query}\"</b> için eşleşen hisse bulunamadı.\n"
+                "Daha esnek kriterle deneyin, örn: <code>/sor BIST 100 F/K 15 altı yükselen</code>"
+            )
+        lines = [
+            f"🎯 <b>Akıllı Tarama: \"{query}\"</b>",
+            f"Toplam <b>{res['total_matched']}</b> eşleşme (İlk {len(items)}):",
+            "",
+        ]
+        for x in items:
+            pe_s = f" | F/K {x['pe_ratio']:.1f}" if x.get("pe_ratio") else ""
+            lines.append(
+                f"• <b>{x['symbol']}</b> [{x['signal_tr']}] ₺{x['price']:.2f} ({x['change_pct']:+.1f}%) "
+                f"| Skor {x['composite_score']:+.0f} | RSI {x['rsi']:.0f}{pe_s}"
+            )
+        lines.append("\n<i>AI yorumu için: /ai SEMBOL</i>")
+        return "\n".join(lines)
+
+    def _cmd_scorecard(self) -> str:
+        sc = self.signal_tracker.get_scorecard(limit=8)
+        if sc["summary"]["total_signals"] == 0:
+            try:
+                rt = self.settings_store.load()
+                is_demo = self.provider.__class__.__name__ == "DemoMarketDataProvider"
+                data = self.screener.screen_all(
+                    equity_try=self.portfolio.get_summary()["total_equity"],
+                    risk_per_trade_pct=rt.risk_per_trade_pct,
+                    demo=is_demo,
+                )
+                self.signal_tracker.sync_with_screener(data["items"])
+                sc = self.signal_tracker.get_scorecard(limit=8)
+            except Exception:
+                pass
+        s = sc["summary"]
+        if s["total_signals"] == 0:
+            return "🏆 <b>Sinyal Karnesi</b>\nHenüz kaydedilmiş canlı sinyal yok; tarama çalıştıkça otomatik dolacak."
+        lines = [
+            "🏆 <b>BIST Quant Canlı Sinyal Performans Karnesi</b>",
+            f"• Toplam Takip: <b>{s['total_signals']}</b> (Açık: {s['open_count']} | TP1: {s['tp1_hit_count']} | TP2: {s['tp2_hit_count']} | Stop: {s['stop_hit_count']})",
+            f"• Başarı Oranı: <b>%{s['win_rate_pct']:.1f}</b> | Ort. Getiri: <b>{s['avg_return_pct']:+.2f}%</b>",
+        ]
+        if s.get("best_symbol"):
+            lines.append(f"• En İyi Sinyal: <b>{s['best_symbol']}</b> ({s['best_return_pct']:+.2f}% zirve)")
+        lines.append("")
+        for it in sc["items"][:6]:
+            lines.append(
+                f"• <b>{it['symbol']}</b> [{it['status_tr']}] Giriş ₺{it['entry_price']:.2f} → ₺{it['last_price']:.2f} ({it['current_return_pct']:+.2f}%)"
+            )
+        return "\n".join(lines)
 
     def _cmd_watchlist(self, args: list[str], chat_id: str) -> str:
         if args:
@@ -351,10 +476,10 @@ class InteractiveTelegramBot:
             ]
         )
 
-    def _cmd_portfolio(self) -> str:
-        s = self.portfolio.get_summary()
+    def _cmd_portfolio(self, chat_id: str | None = None) -> str:
+        s = self.portfolio.get_summary(chat_id=chat_id)
         lines = [
-            f"💼 <b>Sanal Portföy Özeti</b>",
+            "💼 <b>Kişisel Sanal Portföy Özeti</b>",
             f"• Toplam Varlık: <b>₺{s['total_equity']:,.2f}</b> ({s['total_pnl_pct']:+.2f}%)",
             f"• Nakit: ₺{s['cash']:,.2f} | Hisse Değeri: ₺{s['market_value']:,.2f}",
             f"• Açık Pozisyon: {s['open_position_count']}/{s['max_open_positions']}",
@@ -368,7 +493,7 @@ class InteractiveTelegramBot:
                 )
         return "\n".join(lines)
 
-    def _cmd_buy(self, symbol: str, lot: int | None) -> str:
+    def _cmd_buy(self, symbol: str, lot: int | None, chat_id: str | None = None) -> str:
         clean = normalize_symbol(symbol)
         rt = self.settings_store.load()
         res = self.provider.get_ohlcv(clean, timeframe="1d")
@@ -379,7 +504,7 @@ class InteractiveTelegramBot:
             df=res.df,
             benchmark_df=bench.df,
             regime=regime,
-            equity_try=self.portfolio.get_summary()["total_equity"],
+            equity_try=self.portfolio.get_summary(chat_id=chat_id)["total_equity"],
             settings=rt,
         )
         tp = rep.trade_plan
@@ -392,6 +517,7 @@ class InteractiveTelegramBot:
             tp1=tp.take_profit_1,
             tp2=tp.take_profit_2,
             note="TELEGRAM_CMD_BUY",
+            chat_id=chat_id,
         )
         return (
             f"✅ <b>{clean} Alım Gerçekleşti (Sanal Portföy)</b>\n"
@@ -399,15 +525,15 @@ class InteractiveTelegramBot:
             f"• Stop-Loss: ₺{tp.stop_loss:.2f} | TP1: ₺{tp.take_profit_1:.2f} | TP2: ₺{tp.take_profit_2:.2f}"
         )
 
-    def _cmd_sell(self, symbol: str, lot: int | None) -> str:
+    def _cmd_sell(self, symbol: str, lot: int | None, chat_id: str | None = None) -> str:
         clean = normalize_symbol(symbol)
         res = self.provider.get_ohlcv(clean, timeframe="1d")
         px = round(float(res.df["Close"].iloc[-1]), 2)
-        self.portfolio.sell(clean, price=px, shares=lot, reason="TELEGRAM_CMD_SELL")
+        self.portfolio.sell(clean, price=px, shares=lot, reason="TELEGRAM_CMD_SELL", chat_id=chat_id)
         return f"🔴 <b>{clean} Satış Tamamlandı</b> ({lot or 'Tümü'} lot @ ₺{px:.2f})"
 
-    def _cmd_refresh_portfolio(self) -> str:
-        out = self.portfolio.refresh_and_check_stops(self.provider, auto_execute=True)
+    def _cmd_refresh_portfolio(self, chat_id: str | None = None) -> str:
+        out = self.portfolio.refresh_and_check_stops(self.provider, auto_execute=True, chat_id=chat_id)
         evs = "\n".join(out["events"]) if out["events"] else "Tetiklenen SL/TP yok."
         return f"🔄 Portföy güncellendi (Varlık: ₺{out['summary']['total_equity']:,.2f})\n{evs}"
 
@@ -440,11 +566,11 @@ class InteractiveTelegramBot:
                 "disable_web_page_preview": True,
             }
             if self.public_base_url.startswith("https://") and cmd_head in ("/start", "/yardim", "/help"):
-                app_url = f"{self.public_base_url}/?v=410"
+                app_url = f"{self.public_base_url}/?v=500"
                 btn = (
-                    {"text": "📊 BIST Quant v4.1 Terminalini Aç", "web_app": {"url": app_url}}
+                    {"text": "📊 BIST Quant v5.0 Terminalini Aç", "web_app": {"url": app_url}}
                     if is_private
-                    else {"text": "📊 BIST Quant v4.1 Terminalini Aç", "url": app_url}
+                    else {"text": "📊 BIST Quant v5.0 Terminalini Aç", "url": app_url}
                 )
                 body["reply_markup"] = {"inline_keyboard": [[btn]]}
                 if is_private and chat_id.isdigit():
@@ -504,18 +630,18 @@ class InteractiveTelegramBot:
 
         cmds = [
             {"command": "tum", "description": "Tüm 649 BIST canlı tarama özeti (AL & Tepki AL)"},
-            {"command": "analiz", "description": "Tek hisse canlı analiz (ör: /analiz THYAO)"},
+            {"command": "ai", "description": "Yapay Zekâ hisse özeti (ör: /ai THYAO)"},
+            {"command": "sor", "description": "Doğal Türkçe tarama (ör: /sor BIST 100 ucuz)"},
+            {"command": "karne", "description": "Botun canlı sinyal performans karnesi"},
+            {"command": "analiz", "description": "Detaylı teknik analiz (ör: /analiz THYAO)"},
             {"command": "favori", "description": "Takip listesi ekle/gör (ör: /favori THYAO)"},
             {"command": "alarm", "description": "Fiyat veya AL alarmı kur (ör: /alarm THYAO 325)"},
             {"command": "alarmlar", "description": "Kayıtlı alarmları listele (/alarmsil ID)"},
             {"command": "rejim", "description": "XU100 piyasa rejimi ve piyasa genişliği"},
-            {"command": "tara", "description": "BIST 30 / BIST 100 teknik tarama"},
-            {"command": "backtest", "description": "2 yıllık backtest özeti (ör: /backtest TUPRS)"},
-            {"command": "portfoy", "description": "Sanal portföy varlık ve açık pozisyonlar"},
-            {"command": "yardim", "description": "Tüm komutların listesi"},
+            {"command": "portfoy", "description": "Kişisel sanal portföy ve açık pozisyonlar"},
         ]
         httpx.post(f"{api_base}/setMyCommands", json={"commands": cmds}, timeout=10.0)
-        app_url = f"{base_url}/?v=410"
+        app_url = f"{base_url}/?v=500"
         try:
             httpx.post(
                 f"{api_base}/setChatMenuButton",

@@ -1558,3 +1558,109 @@ input:focus { border-color: var(--primary); }
   border-radius: 999px;
   letter-spacing: 0.02em;
 }
+
+/* === v5.0 AI Analyst, Custom Screener, Signal Scorecard & System Pills === */
+.ai-card {
+  border-color: rgba(56, 189, 248, 0.32);
+  background: linear-gradient(160deg, rgba(14, 165, 233, 0.09), var(--surface) 58%);
+}
+.ai-verdict {
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  border-left: 3px solid var(--primary);
+  font-size: 12.8px;
+  font-weight: 600;
+  line-height: 1.45;
+  margin-bottom: 9px;
+}
+.ai-bullets {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.ai-bullets li {
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(148, 163, 184, 0.07);
+}
+.ai-note {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.cs-row,
+.sc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  margin-bottom: 8px;
+  cursor: pointer;
+}
+.cs-row:last-child,
+.sc-row:last-child {
+  margin-bottom: 0;
+}
+.cs-meta,
+.sc-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 3px;
+}
+
+.sc-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.sc-OPEN {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.sc-TP1_HIT {
+  background: rgba(34, 197, 94, 0.18);
+  color: #4ade80;
+}
+.sc-TP2_HIT {
+  background: var(--buy);
+  color: #fff;
+}
+.sc-STOP_HIT {
+  background: var(--sell-soft);
+  color: var(--sell);
+}
+[data-theme="light"] .sc-TP1_HIT {
+  color: #15803d;
+}
+
+.sys-strip {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sys-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
