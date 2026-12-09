@@ -59,6 +59,10 @@ def _build_quant_narrative(report: dict[str, Any], regime: dict[str, Any] | None
         f"{f', RVOL {rvol:.1f}x' if rvol is not None else ''}).{mtf_txt}"
     )
 
+    sm_sc = float(ind.get("smart_money_score") or report.get("smart_money_score") or 50.0)
+    if sm_sc >= 65.0:
+        bullets.append(f"🐋 Akıllı Para: Hacim profili ve OBV/MFI göstergeleri kurumsal birikim işaret ediyor (Birikim Skoru {sm_sc:.0f}/100).")
+
     # 2. Valuation & Fundamentals
     pe = fund.get("pe_ratio")
     pb = fund.get("pb_ratio")

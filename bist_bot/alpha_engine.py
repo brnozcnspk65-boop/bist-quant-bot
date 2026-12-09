@@ -79,10 +79,13 @@ def _classify_stage1_candidate(
     setups: list[tuple[str, float, list[str]]] = []
 
     # 1. VCP / Squeeze Breakout (fresh volume, healthy RSI 50-67, not overextended)
+    sm_sc = float(it.get("smart_money_score") or 50.0)
     if 48.0 <= rsi <= 67.0 and rvol >= 1.25 and 0.3 <= chg <= 6.2 and score >= 20.0:
-        s_vcp = 45.0 + score * 0.45 + min(22.0, (rvol - 1.0) * 16.0) + (8.0 if in_lead_sec else 0.0)
+        s_vcp = 45.0 + score * 0.45 + min(22.0, (rvol - 1.0) * 16.0) + (8.0 if in_lead_sec else 0.0) + (6.0 if sm_sc >= 65.0 else 0.0)
         notes = [f"Taze hacimli çıkış (RVOL {rvol:.1f}x, RSI {rsi:.0f})"]
-        if in_lead_sec:
+        if sm_sc >= 65.0:
+            notes.append(f"Akıllı para kurumsal birikim sinyali (Skor {sm_sc:.0f})")
+        elif in_lead_sec:
             notes.append(f"Akıllı para rotasyonu ({sector})")
         setups.append(("VCP_SQUEEZE", s_vcp, notes))
 
@@ -515,7 +518,7 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
     picks = alpha_data.get("picks") or []
     reg = alpha_data.get("regime") or {}
     lines = [
-        "💎 <b>BIST QUANT v7.0 — AI ALTIN FIRSATLAR</b>",
+        "💎 <b>BIST QUANT v7.1 — AI ALTIN FIRSATLAR</b>",
         f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",

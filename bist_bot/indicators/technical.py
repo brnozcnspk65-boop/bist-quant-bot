@@ -242,6 +242,71 @@ def mfi(df: pd.DataFrame, period: int = 14) -> pd.Series:
     return result.fillna(50.0)
 
 
+def detect_smart_money_accumulation(df: pd.DataFrame) -> dict[str, object]:
+    """Detect Smart Money / Institutional Accumulation using OBV, MFI, RVOL and tight range breakouts."""
+    if df is None or len(df) < 20:
+        return {"score": 50.0, "signal": "NEUTRAL", "is_accumulating": False, "reasons": []}
+
+    close = df["Close"]
+    high = df["High"]
+    low = df["Low"]
+    volume = df["Volume"]
+
+    obv_val = obv(df)
+    obv_ema = ema(obv_val, 20)
+    obv_bullish = bool(obv_val.iloc[-1] > obv_ema.iloc[-1])
+
+    mfi_val = mfi(df, 14)
+    last_mfi = float(mfi_val.iloc[-1])
+
+    vol_sma20 = sma(volume.astype(float), 20).replace(0.0, np.nan)
+    rvol_val = (volume / vol_sma20).fillna(1.0)
+    last_rvol = float(rvol_val.iloc[-1])
+
+    tr = atr(df, 14)
+    tr_pct = tr / close.replace(0.0, np.nan) * 100.0
+    recent_tr = tr_pct.tail(20)
+    tr_min, tr_max = float(recent_tr.min()), float(recent_tr.max())
+    tight_range = bool(float(tr_pct.iloc[-1]) <= tr_min + (tr_max - tr_min) * 0.35) if tr_max > tr_min else False
+
+    tp = (high + low + close) / 3.0
+    tp_vol = (tp * volume).rolling(20, min_periods=1).sum()
+    vol_sum = volume.rolling(20, min_periods=1).sum().replace(0.0, np.nan)
+    vwap20 = (tp_vol / vol_sum).fillna(close)
+    above_vwap = bool(close.iloc[-1] > vwap20.iloc[-1])
+
+    score = 50.0
+    reasons: list[str] = []
+
+    if obv_bullish:
+        score += 15.0
+        reasons.append("OBV 20 günlük ortalamanın üzerinde (Akıllı Para Girişi)")
+    if 55.0 <= last_mfi <= 80.0:
+        score += 15.0
+        reasons.append(f"MFI para akışı pozitif ({last_mfi:.1f})")
+    elif last_mfi > 80.0:
+        score += 5.0
+    if last_rvol >= 1.25:
+        score += 10.0
+        reasons.append(f"Yüksek göreceli hacim (RVOL {last_rvol:.1f}x)")
+    if tight_range:
+        score += 5.0
+        reasons.append("Dar aralık sıkışması (Kurumsal Birikim Evresi)")
+    if above_vwap:
+        score += 5.0
+
+    score = float(np.clip(score, 0.0, 100.0))
+    is_accumulating = score >= 65.0
+    sig = "ACCUMULATION" if is_accumulating else ("DISTRIBUTION" if score <= 35.0 else "NEUTRAL")
+
+    return {
+        "score": round(score, 1),
+        "signal": sig,
+        "is_accumulating": is_accumulating,
+        "reasons": reasons,
+    }
+
+
 @dataclass
 class SupportResistance:
     nearest_support: float | None
@@ -371,6 +436,18 @@ def compute_indicators(
     out["OBV"] = obv(out)
     out["OBV_EMA20"] = ema(out["OBV"], 20)
     out["MFI"] = mfi(out, 14)
+
+    # Smart Money Accumulation Score
+    obv_bull = out["OBV"] > out["OBV_EMA20"]
+    mfi_bull = (out["MFI"] >= 55.0) & (out["MFI"] <= 80.0)
+    rvol_bull = out["RVOL"] >= 1.25
+    out["SmartMoney_Score"] = (
+        50.0
+        + np.where(obv_bull, 15.0, 0.0)
+        + np.where(mfi_bull, 15.0, 0.0)
+        + np.where(rvol_bull, 10.0, 0.0)
+        + np.where(out["BB_Squeeze"], 10.0, 0.0)
+    ).clip(0.0, 100.0)
 
     tp = (out["High"] + out["Low"] + out["Close"]) / 3.0
     tp_vol = (tp * out["Volume"]).rolling(20, min_periods=1).sum()
