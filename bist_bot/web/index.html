@@ -10,6 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
   <header class="app-header">
@@ -88,7 +89,9 @@
       <!-- Quick Single-Line Filter Chips -->
       <div class="chip-scroll">
         <button class="chip active" data-qf="ALL">Tümü <span class="mono" id="qc-all">649</span></button>
+        <button class="chip" data-qf="FAV">⭐ Favorilerim <span class="mono" id="qc-fav">0</span></button>
         <button class="chip" data-qf="BUY">🟢 AL Fırsatı <span class="mono" id="qc-buy">0</span></button>
+        <button class="chip" data-qf="VOL">🔥 Hacim Patlaması <span class="mono" id="qc-vol">0</span></button>
         <button class="chip" data-qf="MR">⚡ Tepki AL <span class="mono" id="qc-mr">0</span></button>
         <button class="chip" data-qf="BIST30">BIST 30</button>
         <button class="chip" data-qf="BIST100">BIST 100</button>
@@ -117,6 +120,7 @@
           <span>Sıralama</span>
           <select id="f-sort">
             <option value="score_desc" selected>En Yüksek Skor</option>
+            <option value="rvol_desc">En Yüksek Hacim (RVOL)</option>
             <option value="mr_desc">En Güçlü Tepki AL</option>
             <option value="chg_desc">Günün En Çok Yükselenleri</option>
             <option value="chg_asc">Günün En Çok Düşenleri</option>
@@ -131,11 +135,16 @@
         </div>
       </div>
 
-      <!-- Today's Highlights Carousel -->
+      <!-- Smart Opportunity Radar Carousel -->
       <div id="highlights-wrap">
-        <div class="section-label">
-          <span>Günün Öne Çıkanları</span>
-          <span style="font-weight:500">İncelemek için dokun</span>
+        <div class="section-label" style="margin-bottom:6px">
+          <span>Akıllı Fırsat Akışı</span>
+          <div class="hl-tabs" id="hl-tabs">
+            <button type="button" class="hl-tab active" data-hl="BUY">🟢 AL</button>
+            <button type="button" class="hl-tab" data-hl="VOL">🔥 Hacim</button>
+            <button type="button" class="hl-tab" data-hl="MR">⚡ Tepki</button>
+            <button type="button" class="hl-tab" data-hl="FAV">⭐ Favori</button>
+          </div>
         </div>
         <div id="hl-strip" class="hl-scroll"></div>
       </div>
@@ -162,8 +171,10 @@
     <section id="view-analyze" class="view-panel">
       <div class="an-topbar">
         <button class="btn btn-secondary btn-sm" onclick="switchView('market')">← Piyasa</button>
-        <input id="an-sym-input" type="text" value="THYAO" style="width:108px;text-transform:uppercase;font-weight:700" aria-label="Hisse sembolü" />
+        <input id="an-sym-input" type="text" value="THYAO" style="width:94px;text-transform:uppercase;font-weight:700" aria-label="Hisse sembolü" />
         <button id="btn-an-go" class="btn btn-primary btn-sm">Aç</button>
+        <button id="btn-an-fav" class="btn btn-secondary btn-sm" type="button" title="Favorilere ekle/çıkar">☆</button>
+        <button id="btn-an-alarm-toggle" class="btn btn-secondary btn-sm" type="button" title="Alarm kur">🔔</button>
         <div style="margin-left:auto;display:flex;gap:4px">
           <button class="chip an-tf active" data-tf="1d" style="padding:5px 10px">1G</button>
           <button class="chip an-tf" data-tf="4h" style="padding:5px 10px">4S</button>
@@ -171,9 +182,37 @@
         </div>
       </div>
 
+      <!-- Inline Quick Alarm Creator -->
+      <div id="an-alarm-box" class="card hidden" style="padding:12px">
+        <div class="card-header" style="margin-bottom:8px">
+          <h3 class="card-title">🔔 Telegram Alarmı Kur</h3>
+          <div style="display:flex;gap:5px;flex-wrap:wrap">
+            <button type="button" class="btn-chip-sm" data-al-preset="up3">+%3 Hedef</button>
+            <button type="button" class="btn-chip-sm" data-al-preset="dn3">-%3 Destek</button>
+            <button type="button" class="btn-chip-sm" data-al-preset="buy">AL Sinyali</button>
+          </div>
+        </div>
+        <div class="form-grid">
+          <label class="field">
+            <span>Koşul</span>
+            <select id="an-al-cond">
+              <option value="PRICE_ABOVE">Fiyat ≥ Hedef (Yukarı Kırılım)</option>
+              <option value="PRICE_BELOW">Fiyat ≤ Hedef (Destek / Stop)</option>
+              <option value="SIGNAL_BUY">🟢 AL / GÜÇLÜ AL Sinyali</option>
+              <option value="SIGNAL_MR">⚡ Tepki AL (Aşırı Satım)</option>
+            </select>
+          </label>
+          <label class="field" id="an-al-price-wrap">
+            <span>Hedef Fiyat (₺)</span>
+            <input id="an-al-price" type="number" step="0.01" placeholder="Örn: 325.00" />
+          </label>
+          <button id="btn-an-al-save" class="btn btn-primary" type="button">Alarmı Kaydet</button>
+        </div>
+      </div>
+
       <div class="an-desktop-grid">
         <div style="display:flex;flex-direction:column;gap:12px">
-          <!-- Hero & Candlestick Chart Card -->
+          <!-- Hero & TradingView Pro Interactive Chart Card -->
           <div class="card">
             <div class="an-hero">
               <div style="min-width:0">
@@ -191,20 +230,23 @@
 
             <div class="verdict-box" id="an-verdict">Teknik, temel ve rejim sinyalleri yükleniyor…</div>
 
-            <div class="chart-legend mono">
-              <span><i class="dot" style="background:#38bdf8"></i>EMA21</span>
-              <span><i class="dot" style="background:#f59e0b"></i>EMA50</span>
-              <span><i class="dot" style="background:#f43f5e"></i>Stop</span>
-              <span><i class="dot" style="background:#10b981"></i>H1</span>
-              <span><i class="dot" style="background:#14b8a6"></i>H2</span>
+            <div class="chart-toolbar">
+              <div class="chart-legend mono" id="tv-ohlc-bar">Yakınlaştır · Sürükle · Dokun</div>
+              <div class="tv-toggles">
+                <button type="button" class="tv-ov active" data-ov="ema">EMA</button>
+                <button type="button" class="tv-ov active" data-ov="st">SuperTrend</button>
+                <button type="button" class="tv-ov active" data-ov="plan">Stop/TP</button>
+                <button type="button" class="tv-ov active" data-ov="vol">Hacim</button>
+              </div>
             </div>
 
-            <div class="canvas-box">
+            <div id="tv-chart-box" class="tv-chart-box"></div>
+            <div id="canvas-fallback-wrap" class="canvas-box hidden">
               <canvas id="price-chart" height="250"></canvas>
               <div id="chart-tip" class="chart-tip hidden mono"></div>
             </div>
-            <div class="canvas-box" style="margin-top:4px;border-top:1px solid var(--border);padding-top:4px">
-              <canvas id="rsi-chart" height="74"></canvas>
+            <div class="canvas-box" style="margin-top:6px;border-top:1px solid var(--border);padding-top:4px">
+              <canvas id="rsi-chart" height="70"></canvas>
             </div>
           </div>
 
@@ -285,14 +327,53 @@
     <!-- ==================== VIEW 4: ARAÇLAR ==================== -->
     <section id="view-tools" class="view-panel">
       <div class="chip-scroll">
-        <button class="chip tool-tab active" data-tool="sectors">Sektörler</button>
+        <button class="chip tool-tab active" data-tool="sectors">🗺️ Isı Haritası &amp; Sektörler</button>
+        <button class="chip tool-tab" data-tool="alerts">🔔 Alarmlar <span class="mono" id="al-badge">0</span></button>
         <button class="chip tool-tab" data-tool="backtest">Geçmiş Testi</button>
         <button class="chip tool-tab" data-tool="corr">Korelasyon</button>
         <button class="chip tool-tab" data-tool="settings">Ayarlar &amp; Bot</button>
       </div>
 
-      <div id="tool-sectors" class="tool-pane">
+      <div id="tool-sectors" class="tool-pane" style="display:flex;flex-direction:column;gap:12px">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">🗺️ BIST Sektör Isı Haritası (Treemap)</h3>
+            <span class="muted" style="font-size:11.5px">Filtrelemek için dokun</span>
+          </div>
+          <div id="sector-heatmap" class="heatmap-grid"></div>
+        </div>
         <div id="sector-grid" class="sector-grid"></div>
+      </div>
+
+      <div id="tool-alerts" class="tool-pane hidden" style="display:flex;flex-direction:column;gap:12px">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">🔔 Yeni Fiyat &amp; Sinyal Alarmı</h3>
+            <button id="btn-al-check" class="btn btn-secondary btn-sm" type="button">⚡ Şimdi Kontrol Et</button>
+          </div>
+          <div class="form-grid">
+            <label class="field"><span>Hisse</span><input id="al-sym" type="text" value="THYAO" style="text-transform:uppercase" /></label>
+            <label class="field">
+              <span>Koşul</span>
+              <select id="al-cond">
+                <option value="PRICE_ABOVE">Fiyat ≥ Hedef</option>
+                <option value="PRICE_BELOW">Fiyat ≤ Hedef</option>
+                <option value="SIGNAL_BUY">🟢 AL / GÜÇLÜ AL</option>
+                <option value="SIGNAL_MR">⚡ Tepki AL</option>
+              </select>
+            </label>
+            <label class="field" id="al-price-wrap"><span>Hedef Fiyat (₺)</span><input id="al-price" type="number" step="0.01" placeholder="Örn: 325.00" /></label>
+            <label class="field"><span>Not (İsteğe Bağlı)</span><input id="al-note" type="text" placeholder="Örn: Direnç kırılımı" /></label>
+            <button id="btn-al-create" class="btn btn-primary" type="button">Alarm Ekle</button>
+          </div>
+        </div>
+        <div class="card list-card">
+          <div class="list-head-bar">
+            <strong style="color:var(--text)">Kayıtlı Alarmlar</strong>
+            <span class="muted" style="font-size:11.5px">Seans içinde 60 sn'de bir otomatik kontrol</span>
+          </div>
+          <div id="alerts-list" style="padding:10px 12px"><div class="empty-msg">Henüz alarm eklenmedi.</div></div>
+        </div>
       </div>
 
       <div id="tool-backtest" class="tool-pane hidden" style="display:flex;flex-direction:column;gap:12px">

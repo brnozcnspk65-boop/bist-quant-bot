@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -17,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from bist_bot import __version__
+from bist_bot.alerts_store import AlertsStore
 from bist_bot.backtest.engine import run_backtest
 from bist_bot.backtest.portfolio_engine import run_portfolio_backtest, run_walk_forward
 from bist_bot.brokers import list_broker_statuses
@@ -153,6 +155,19 @@ class TelegramWebhookSetupRequest(BaseModel):
     secret_token: str | None = None
 
 
+class WatchlistRequest(BaseModel):
+    symbol: str = Field(..., examples=["THYAO"])
+    chat_id: str | None = None
+
+
+class AlertCreateRequest(BaseModel):
+    symbol: str = Field(..., examples=["THYAO"])
+    condition: str = Field(..., pattern="^(PRICE_ABOVE|PRICE_BELOW|SIGNAL_BUY|SIGNAL_MR)$")
+    target_value: float | None = Field(None, gt=0)
+    note: str = ""
+    chat_id: str | None = None
+
+
 def _detect_public_base_url() -> str:
     url = os.getenv("PUBLIC_BASE_URL", "").strip() or os.getenv("RENDER_EXTERNAL_URL", "").strip()
     if not url:
@@ -169,10 +184,39 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     demo_provider = DemoMarketDataProvider()
     portfolio = PaperPortfolio(config=cfg)
     settings_store = SettingsStore(config=cfg)
+    alerts_store = AlertsStore(config=cfg)
     fund_provider = FundamentalProvider(config=cfg)
     kap_monitor = KAPNewsMonitor(config=cfg)
     bist_screener = AllBistScreener(config=cfg)
     live_provider = LivePatchedMarketProvider(yahoo_provider, bist_screener)
+
+    def _run_alerts_check(send_telegram: bool = True, demo: bool = False) -> dict[str, Any]:
+        rt = settings_store.load()
+        data = bist_screener.screen_all(
+            equity_try=portfolio.get_summary()["total_equity"],
+            risk_per_trade_pct=rt.risk_per_trade_pct,
+            force_refresh=not demo,
+            demo=demo,
+        )
+        default_chat = os.getenv("TELEGRAM_CHAT_ID", "").strip() or cfg.telegram_chat_id
+        bot_tok = os.getenv("TELEGRAM_BOT_TOKEN", "").strip() or cfg.telegram_bot_token
+        triggered = alerts_store.evaluate_alerts(data["items"], default_chat_id=default_chat)
+        deliveries: list[dict[str, Any]] = []
+        if send_telegram and triggered:
+            for ev in triggered:
+                cid = str(ev.get("chat_id") or "").strip()
+                if not cid or cid == "default":
+                    continue
+                notifier = TelegramNotifier(bot_token=bot_tok, chat_id=cid, config=cfg)
+                res = notifier.send_text(ev["message_html"], dry_run=not bool(bot_tok))
+                deliveries.append({"symbol": ev["symbol"], "chat_id": cid, "sent": bool(res.get("sent"))})
+        return {
+            "checked_count": len(data["items"]),
+            "triggered_count": len(triggered),
+            "triggered": triggered,
+            "deliveries": deliveries,
+            "as_of": data["as_of"],
+        }
 
     @asynccontextmanager
     async def _lifespan(_app: FastAPI):
@@ -184,13 +228,40 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
                     provider=live_provider,
                     portfolio=portfolio,
                     settings_store=settings_store,
+                    alerts_store=alerts_store,
                     bot_token=bot_tok,
                     config=cfg,
                 )
                 bot.register_webhook(public_url, secret_token=os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip())
             except Exception as exc:
                 print(f"[BIST-BOT] Otomatik Telegram Webhook kaydı atlandı: {exc}")
-        yield
+
+        monitor_task: asyncio.Task | None = None
+        if bot_tok and os.getenv("AUTO_ALERT_MONITOR", "true").lower() == "true":
+            async def _alert_monitor_loop() -> None:
+                await asyncio.sleep(15)
+                while True:
+                    try:
+                        has_active = bool(alerts_store.list_alerts(active_only=True)) or bool(alerts_store.get_all_watchlists())
+                        if has_active and _is_bist_session_open():
+                            await asyncio.to_thread(_run_alerts_check, True, False)
+                    except asyncio.CancelledError:
+                        break
+                    except Exception:
+                        pass
+                    await asyncio.sleep(60)
+
+            monitor_task = asyncio.create_task(_alert_monitor_loop())
+
+        try:
+            yield
+        finally:
+            if monitor_task is not None:
+                monitor_task.cancel()
+                try:
+                    await monitor_task
+                except asyncio.CancelledError:
+                    pass
 
     app = FastAPI(
         title="BIST Quant Signal Bot API",
@@ -881,6 +952,50 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     def api_portfolio_reset(req: PortfolioResetRequest) -> dict[str, Any]:
         return portfolio.reset(initial_capital=req.initial_capital)
 
+    @app.get("/api/watchlist")
+    def api_get_watchlist(chat_id: str | None = Query(None)) -> dict[str, Any]:
+        cid = chat_id or "default"
+        return {"chat_id": cid, "symbols": alerts_store.get_watchlist(chat_id=cid)}
+
+    @app.post("/api/watchlist")
+    def api_add_watchlist(req: WatchlistRequest) -> dict[str, Any]:
+        cid = req.chat_id or "default"
+        return {"chat_id": cid, "symbols": alerts_store.add_watchlist(req.symbol, chat_id=cid)}
+
+    @app.delete("/api/watchlist/{symbol}")
+    def api_remove_watchlist(symbol: str, chat_id: str | None = Query(None)) -> dict[str, Any]:
+        cid = chat_id or "default"
+        return {"chat_id": cid, "symbols": alerts_store.remove_watchlist(symbol, chat_id=cid)}
+
+    @app.get("/api/alerts")
+    def api_list_alerts(chat_id: str | None = Query(None), active_only: bool = Query(False)) -> dict[str, Any]:
+        return {"alerts": alerts_store.list_alerts(chat_id=chat_id, active_only=active_only)}
+
+    @app.post("/api/alerts")
+    def api_create_alert(req: AlertCreateRequest) -> dict[str, Any]:
+        try:
+            al = alerts_store.create_alert(
+                symbol=req.symbol,
+                condition=req.condition,
+                target_value=req.target_value,
+                note=req.note,
+                chat_id=req.chat_id or "default",
+            )
+            return {"alert": al}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.delete("/api/alerts/{alert_id}")
+    def api_delete_alert(alert_id: int, chat_id: str | None = Query(None)) -> dict[str, Any]:
+        ok = alerts_store.delete_alert(alert_id, chat_id=chat_id)
+        if not ok:
+            raise HTTPException(status_code=404, detail="Alarm bulunamadı.")
+        return {"deleted": True, "id": alert_id}
+
+    @app.post("/api/alerts/check")
+    def api_check_alerts(send_telegram: bool = Query(True), demo: bool = Query(False)) -> dict[str, Any]:
+        return _run_alerts_check(send_telegram=send_telegram, demo=demo)
+
     @app.post("/api/telegram/test")
     def api_telegram_test(req: TelegramTestRequest) -> dict[str, Any]:
         clean = normalize_symbol(req.symbol)
@@ -904,7 +1019,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     def api_telegram_command(req: TelegramCommandRequest) -> dict[str, Any]:
         bot = InteractiveTelegramBot(
             provider=_get_provider(req.demo), portfolio=portfolio,
-            settings_store=settings_store, config=cfg,
+            settings_store=settings_store, alerts_store=alerts_store, config=cfg,
         )
         return {"command": req.command, "reply_html": bot.handle_command(req.command)}
 
@@ -930,6 +1045,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             provider=_get_provider(demo),
             portfolio=portfolio,
             settings_store=settings_store,
+            alerts_store=alerts_store,
             bot_token=bot_tok,
             allowed_chat_id=allowed_chat,
             config=cfg,
@@ -961,9 +1077,10 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         bot_tok = os.getenv("TELEGRAM_BOT_TOKEN", "").strip() or cfg.telegram_bot_token
         secret = (req.secret_token if req.secret_token is not None else os.getenv("TELEGRAM_WEBHOOK_SECRET", "")).strip()
         bot = InteractiveTelegramBot(
-            provider=yahoo_provider,
+            provider=live_provider,
             portfolio=portfolio,
             settings_store=settings_store,
+            alerts_store=alerts_store,
             bot_token=bot_tok,
             config=cfg,
         )

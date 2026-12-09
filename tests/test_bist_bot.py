@@ -335,3 +335,68 @@ def test_live_ticks_quote_and_mtf_patching(tmp_path: Path, monkeypatch):
     assert "bist_live" in b_src
     usd_patched = scr.patch_usdtry_with_live(df)
     assert float(usd_patched["Close"].iloc[-1]) == pytest.approx(51.08)
+
+
+def test_watchlist_alerts_and_telegram_alarm_commands(tmp_path: Path):
+    from bist_bot.alerts_store import AlertsStore
+
+    cfg = BotConfig(db_path=tmp_path / "al.db", cache_db_path=tmp_path / "al_cache.db")
+    client = TestClient(create_app(config=cfg))
+
+    # Watchlist REST CRUD
+    r1 = client.post("/api/watchlist", json={"symbol": "THYAO", "chat_id": "u1"}).json()
+    assert "THYAO" in r1["symbols"]
+    r2 = client.get("/api/watchlist?chat_id=u1").json()
+    assert r2["symbols"] == ["THYAO"]
+    r3 = client.delete("/api/watchlist/THYAO?chat_id=u1").json()
+    assert r3["symbols"] == []
+
+    # Alerts REST CRUD + Trigger evaluation
+    al_res = client.post(
+        "/api/alerts",
+        json={"symbol": "THYAO", "condition": "PRICE_ABOVE", "target_value": 1.0, "note": "test", "chat_id": "u1"},
+    )
+    assert al_res.status_code == 200
+    al_id = al_res.json()["alert"]["id"]
+
+    listed = client.get("/api/alerts?chat_id=u1&active_only=true").json()
+    assert any(a["id"] == al_id for a in listed["alerts"])
+
+    chk = client.post("/api/alerts/check?send_telegram=false&demo=true").json()
+    assert chk["triggered_count"] >= 1
+    assert any(ev["symbol"] == "THYAO" and ev["alert_id"] == al_id for ev in chk["triggered"])
+
+    # Alert is now inactive after triggering
+    active_after = client.get("/api/alerts?chat_id=u1&active_only=true").json()
+    assert all(a["id"] != al_id for a in active_after["alerts"])
+
+    # Delete alert
+    d = client.delete(f"/api/alerts/{al_id}?chat_id=u1")
+    assert d.status_code == 200 and d.json()["deleted"] is True
+
+    # Watchlist BUY flip detection
+    store = AlertsStore(db_path=tmp_path / "flip.db")
+    store.add_watchlist("ASELS", chat_id="12345")
+    ev0 = store.evaluate_alerts(
+        [{"symbol": "ASELS", "price": 70.0, "change_pct": 0.5, "signal": "HOLD", "signal_tr": "İZLE / TUT", "composite_score": 10.0}],
+        default_chat_id="12345",
+    )
+    assert ev0 == []
+    ev1 = store.evaluate_alerts(
+        [{"symbol": "ASELS", "price": 74.0, "change_pct": 5.7, "signal": "BUY", "signal_tr": "AL", "composite_score": 52.0, "trade_plan": {"stop_loss": 68.0, "take_profit_1": 84.0}}],
+        default_chat_id="12345",
+    )
+    assert len(ev1) == 1 and ev1[0]["type"] == "WATCHLIST_FLIP" and ev1[0]["symbol"] == "ASELS"
+
+    # Telegram bot /favori, /alarm, /alarmlar, /alarmsil commands
+    bot = InteractiveTelegramBot(
+        DemoMarketDataProvider(), PaperPortfolio(tmp_path / "tp.db"), SettingsStore(tmp_path / "ts.db"),
+        alerts_store=AlertsStore(tmp_path / "tb.db"),
+    )
+    assert "Takip listene eklendi" in bot.handle_command("/favori THYAO", sender_chat_id="777")
+    assert "THYAO" in bot.handle_command("/favori", sender_chat_id="777")
+    assert "Kuruldu" in bot.handle_command("/alarm THYAO 325", sender_chat_id="777")
+    assert "Kuruldu" in bot.handle_command("/alarm ASELS al", sender_chat_id="777")
+    lst_txt = bot.handle_command("/alarmlar", sender_chat_id="777")
+    assert "THYAO" in lst_txt and "ASELS" in lst_txt
+    assert "silindi" in bot.handle_command("/alarmsil 1", sender_chat_id="777")

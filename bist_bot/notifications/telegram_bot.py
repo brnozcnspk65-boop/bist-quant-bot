@@ -17,6 +17,7 @@ from bist_bot.config import BotConfig, DEFAULT_CONFIG
 from bist_bot.data.base import MarketDataProvider
 from bist_bot.data.bist_screener import AllBistScreener
 from bist_bot.data.fundamentals import FundamentalProvider
+from bist_bot.alerts_store import AlertsStore
 from bist_bot.notifications.telegram import TelegramNotifier
 from bist_bot.paper.portfolio import PaperPortfolio
 from bist_bot.settings_store import SettingsStore
@@ -40,11 +41,13 @@ class InteractiveTelegramBot:
         config: BotConfig | None = None,
         public_mode: bool = False,
         public_base_url: str = "",
+        alerts_store: AlertsStore | None = None,
     ) -> None:
         self.config = config or DEFAULT_CONFIG
         self.provider = provider
         self.portfolio = portfolio or PaperPortfolio(config=self.config)
         self.settings_store = settings_store or SettingsStore(config=self.config)
+        self.alerts_store = alerts_store or AlertsStore(config=self.config)
         self.bot_token = bot_token if bot_token is not None else self.config.telegram_bot_token
         self.allowed_chat_id = (
             str(allowed_chat_id).strip()
@@ -77,8 +80,10 @@ class InteractiveTelegramBot:
                 "🔒 Bu komut (<code>/al</code>, <code>/sat</code>, <code>/guncelle</code>) "
                 "yalnızca bot yöneticisine açıktır.\n\n"
                 "Kullanabileceğiniz komutlar: <code>/tum</code>, <code>/rejim</code>, "
-                "<code>/tara bist30</code>, <code>/analiz THYAO</code>, <code>/backtest TUPRS</code>."
+                "<code>/analiz THYAO</code>, <code>/favori THYAO</code>, <code>/alarm THYAO 320</code>."
             )
+
+        user_chat = str(sender_chat_id or self.allowed_chat_id or "default").strip() or "default"
 
         try:
             if cmd in ("/start", "/yardim", "/help"):
@@ -101,6 +106,17 @@ class InteractiveTelegramBot:
                 return self._cmd_backtest(args[0])
             if cmd == "/portfoy":
                 return self._cmd_portfolio()
+            if cmd == "/favori":
+                return self._cmd_watchlist(args, user_chat)
+            if cmd == "/alarm":
+                return self._cmd_create_alert(args, user_chat)
+            if cmd == "/alarmlar":
+                return self._cmd_list_alerts(user_chat)
+            if cmd == "/alarmsil":
+                if not args or not args[0].isdigit():
+                    return "⚠️ Kullanım: <code>/alarmsil 3</code> (ID için /alarmlar yazın)"
+                ok = self.alerts_store.delete_alert(int(args[0]), chat_id=user_chat)
+                return f"🗑️ Alarm #{args[0]} silindi." if ok else f"❌ #{args[0]} numaralı alarm bulunamadı."
             if cmd == "/al":
                 if not args:
                     return "⚠️ Kullanım: <code>/al THYAO</code> (önerilen lot) veya <code>/al THYAO 50</code>"
@@ -120,18 +136,85 @@ class InteractiveTelegramBot:
     def _help_text(self) -> str:
         return "\n".join(
             [
-                "🤖 <b>BIST Quant v3.5 Komut Merkezi (649 BIST)</b>",
+                "🤖 <b>BIST Quant v4.0 Komut Merkezi (649 BIST Canlı)</b>",
                 "",
                 "• <code>/tum</code> — Tüm 649 BIST canlı tarama özeti (AL &amp; ⚡ Tepki AL)",
+                "• <code>/analiz THYAO [1d|4h]</code> — Teknik, Temel &amp; ATR risk planı",
+                "• <code>/favori THYAO</code> — Takip listene ekle/çıkar (veya <code>/favori</code> ile listele)",
+                "• <code>/alarm THYAO 320</code> — Fiyat alarmı kur (veya <code>/alarm THYAO al</code>)",
+                "• <code>/alarmlar</code> — Aktif alarmlarını gör (silmek için <code>/alarmsil ID</code>)",
                 "• <code>/rejim</code> — XU100 piyasa rejimi ve piyasa genişliği",
                 "• <code>/tara [bist30|bist100]</code> — Çoklu strateji teknik tarama",
-                "• <code>/analiz THYAO [1d|4h]</code> — Teknik, Ichimoku, Temel &amp; ATR risk planı",
                 "• <code>/backtest ASELS</code> — 2 yıllık gerçekçi backtest özeti",
                 "• <code>/portfoy</code> — Sanal portföy varlık &amp; açık pozisyonlar",
                 "",
                 "<i>⚠️ Yatırım tavsiyesi değildir; teknik analiz ve istatistik amaçlıdır.</i>",
             ]
         )
+
+    def _cmd_watchlist(self, args: list[str], chat_id: str) -> str:
+        if args:
+            sym = normalize_symbol(args[0])
+            added, syms = self.alerts_store.toggle_watchlist(sym, chat_id=chat_id)
+            verb = "⭐ Takip listene eklendi" if added else "✖️ Takip listenden çıkarıldı"
+            return f"{verb}: <b>{sym}</b>\nGüncel liste ({len(syms)}): {', '.join(syms) or 'Boş'}"
+        syms = self.alerts_store.get_watchlist(chat_id=chat_id)
+        if not syms:
+            return "⭐ Takip listen henüz boş.\nEklemek için: <code>/favori THYAO</code>"
+        return f"⭐ <b>Takip Listen ({len(syms)} Hisse):</b>\n{', '.join(syms)}\n\n<i>Listendeki bir hisse AL sinyaline geçince otomatik bildirim alırsın.</i>"
+
+    def _cmd_create_alert(self, args: list[str], chat_id: str) -> str:
+        if len(args) < 2:
+            return (
+                "⚠️ Kullanım:\n"
+                "• <code>/alarm THYAO 325</code> (Fiyat alarmı)\n"
+                "• <code>/alarm THYAO al</code> (AL sinyali gelince)\n"
+                "• <code>/alarm THYAO tepki</code> (⚡ Tepki AL gelince)"
+            )
+        sym = normalize_symbol(args[0])
+        spec = args[1].strip().lower().replace(",", ".")
+        note = " ".join(args[2:]) if len(args) > 2 else ""
+
+        if spec in ("al", "buy", "sinyal"):
+            al = self.alerts_store.create_alert(sym, "SIGNAL_BUY", None, note=note, chat_id=chat_id)
+            return f"🔔 <b>Alarm #{al['id']} Kuruldu</b> — <b>{sym}</b>\nKoşul: AL / GÜÇLÜ AL sinyali gelince bildirim."
+        if spec in ("tepki", "mr", "dip"):
+            al = self.alerts_store.create_alert(sym, "SIGNAL_MR", None, note=note, chat_id=chat_id)
+            return f"🔔 <b>Alarm #{al['id']} Kuruldu</b> — <b>{sym}</b>\nKoşul: ⚡ Aşırı satım Tepki AL tetiklenince."
+
+        try:
+            target = float(spec)
+        except ValueError:
+            return "⚠️ Geçersiz hedef değer. Örnek: <code>/alarm THYAO 325</code> veya <code>/alarm THYAO al</code>"
+
+        is_demo = self.provider.__class__.__name__ == "DemoMarketDataProvider"
+        cur_px = None
+        if not is_demo:
+            bar = self.screener.get_live_bar(sym, force_refresh=False)
+            if bar and bar.get("close"):
+                cur_px = float(bar["close"])
+        if cur_px is None:
+            res = self.provider.get_ohlcv(sym, timeframe="1d")
+            if not res.df.empty:
+                cur_px = float(res.df["Close"].iloc[-1])
+
+        cond = "PRICE_ABOVE" if (cur_px is None or target >= cur_px) else "PRICE_BELOW"
+        al = self.alerts_store.create_alert(sym, cond, target, note=note, chat_id=chat_id)
+        dir_txt = f"₺{target:.2f} üzerine çıkınca" if cond == "PRICE_ABOVE" else f"₺{target:.2f} altına inince"
+        cur_txt = f" (Şu an: ₺{cur_px:.2f})" if cur_px else ""
+        return f"🔔 <b>Alarm #{al['id']} Kuruldu</b> — <b>{sym}</b>{cur_txt}\nKoşul: Fiyat <b>{dir_txt}</b> Telegram'dan bildirim."
+
+    def _cmd_list_alerts(self, chat_id: str) -> str:
+        alerts = self.alerts_store.list_alerts(chat_id=chat_id, active_only=False)
+        if not alerts:
+            return "🔔 Kayıtlı alarmın yok.\nKurmak için: <code>/alarm THYAO 325</code> veya <code>/alarm THYAO al</code>"
+        lines = ["🔔 <b>Alarmların:</b>"]
+        for a in alerts[:12]:
+            st = "🟢 Aktif" if a["active"] else "✅ Tetiklendi"
+            tgt = f" ₺{a['target_value']:.2f}" if a.get("target_value") else ""
+            lines.append(f"• <b>#{a['id']} {a['symbol']}</b> — {a['condition_tr']}{tgt} [{st}]")
+        lines.append("\n<i>Silmek için: /alarmsil ID</i>")
+        return "\n".join(lines)
 
     def _cmd_screener_all(self) -> str:
         rt = self.settings_store.load()
@@ -420,14 +503,14 @@ class InteractiveTelegramBot:
 
         cmds = [
             {"command": "tum", "description": "Tüm 649 BIST canlı tarama özeti (AL & Tepki AL)"},
+            {"command": "analiz", "description": "Tek hisse canlı analiz (ör: /analiz THYAO)"},
+            {"command": "favori", "description": "Takip listesi ekle/gör (ör: /favori THYAO)"},
+            {"command": "alarm", "description": "Fiyat veya AL alarmı kur (ör: /alarm THYAO 325)"},
+            {"command": "alarmlar", "description": "Kayıtlı alarmları listele (/alarmsil ID)"},
             {"command": "rejim", "description": "XU100 piyasa rejimi ve piyasa genişliği"},
             {"command": "tara", "description": "BIST 30 / BIST 100 teknik tarama"},
-            {"command": "analiz", "description": "Tek hisse analiz (ör: /analiz THYAO)"},
             {"command": "backtest", "description": "2 yıllık backtest özeti (ör: /backtest TUPRS)"},
             {"command": "portfoy", "description": "Sanal portföy varlık ve açık pozisyonlar"},
-            {"command": "al", "description": "Sanal portföye alım (ör: /al THYAO 50)"},
-            {"command": "sat", "description": "Sanal portföyden satış (ör: /sat THYAO)"},
-            {"command": "guncelle", "description": "Fiyatları yenile ve SL/TP kontrol et"},
             {"command": "yardim", "description": "Tüm komutların listesi"},
         ]
         httpx.post(f"{api_base}/setMyCommands", json={"commands": cmds}, timeout=10.0)

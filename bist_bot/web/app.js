@@ -1,11 +1,12 @@
-/* BIST Quant Terminal v3.9 — Real-Time Live Streaming + 60fps Mobile & Desktop WebApp */
+/* BIST Quant Terminal v4.0 — TradingView Pro Charts, Watchlist, Heatmap, Real-Time 12s Live Stream & Telegram Alerts */
 (() => {
   "use strict";
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v39";
+  const CACHE_KEY = "bistq_mkt_v40";
+  const FAV_STORAGE_KEY = "bistq_favs_v40";
   const CACHE_TTL_OPEN_MS = 12 * 1000;
   const CACHE_TTL_CLOSED_MS = 120 * 1000;
   const BATCH_SIZE = 30;
@@ -17,10 +18,20 @@
 
   const mqDesktop = window.matchMedia("(min-width: 768px)");
 
+  function loadLocalFavs() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(FAV_STORAGE_KEY) || "[]");
+      return new Set(Array.isArray(arr) ? arr.map((s) => String(s).toUpperCase()) : []);
+    } catch {
+      return new Set();
+    }
+  }
+
   const state = {
     view: "market",
     ccy: localStorage.getItem("bistq_ccy") === "USD" ? "USD" : "TRY",
     theme: "dark",
+    chatId: "default",
     liveEnabled: localStorage.getItem("bistq_live") !== "0",
     marketOpen: true,
     refreshIntervalMs: 12000,
@@ -29,6 +40,9 @@
     marketData: null,
     items: [],
     itemMap: new Map(),
+    favorites: loadLocalFavs(),
+    alerts: [],
+    hlTab: "BUY",
     filtered: [],
     renderedCount: 0,
     isDesktop: mqDesktop.matches,
@@ -44,7 +58,7 @@
     activeReport: null,
     activeRegime: null,
     activeCandles: [],
-    selectedCap: Number(localStorage.getItem("bistq_cap")) || 100000,
+    selectedCap: Number(localStorage.getItem("bistq_cap")) || 250000,
     portfolio: null,
     activeTool: "sectors",
     activeBtMode: "single",
@@ -54,7 +68,19 @@
     btLastMc: null,
     chartGeom: null,
     scrubIdx: -1,
-    scrubRaf: 0
+    scrubRaf: 0,
+    tvOverlays: { ema: true, st: true, plan: true, vol: true },
+    tv: {
+      chart: null,
+      candles: null,
+      volume: null,
+      ema21: null,
+      ema50: null,
+      supertrend: null,
+      priceLines: [],
+      ro: null,
+      lastBarTime: null
+    }
   };
 
   /* -------------------- Utilities -------------------- */
@@ -70,7 +96,6 @@
   }
 
   function safeTelegramHtml(rawHtml) {
-    // Allow only safe inline formatting tags from bot HTML replies
     const escaped = esc(rawHtml || "");
     return escaped
       .replace(/&lt;(\/?)(b|strong|i|code)&gt;/gi, "<$1$2>")
@@ -240,6 +265,157 @@
     return data;
   }
 
+  /* -------------------- Watchlist & Alerts Sync -------------------- */
+
+  function saveLocalFavs() {
+    try {
+      localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify(Array.from(state.favorites)));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function syncWatchlistFromServer() {
+    try {
+      const res = await api(`/api/watchlist?chat_id=${encodeURIComponent(state.chatId)}`);
+      if (Array.isArray(res.symbols)) {
+        res.symbols.forEach((s) => state.favorites.add(String(s).toUpperCase()));
+        saveLocalFavs();
+        updateQuickCounts();
+        updateAnalyzeFavButton();
+        if (state.hlTab === "FAV") renderHighlights();
+        if (state.qf === "FAV") applyFiltersAndRender(false);
+      }
+    } catch {
+      /* keep localStorage favorites */
+    }
+  }
+
+  async function toggleFavorite(sym) {
+    const clean = String(sym || "").trim().toUpperCase();
+    if (!clean) return;
+    const wasFav = state.favorites.has(clean);
+    if (wasFav) {
+      state.favorites.delete(clean);
+    } else {
+      state.favorites.add(clean);
+    }
+    saveLocalFavs();
+    updateQuickCounts();
+    updateAnalyzeFavButton();
+
+    // Update visible star icons in DOM without re-rendering list
+    const safeSym = CSS.escape ? CSS.escape(clean) : clean;
+    $$(`[data-fav-sym="${safeSym}"]`).forEach((b) => {
+      b.classList.toggle("active", !wasFav);
+      b.textContent = !wasFav ? "★" : "☆";
+    });
+    if (state.hlTab === "FAV") renderHighlights();
+    if (state.qf === "FAV") applyFiltersAndRender(false);
+
+    toast(
+      wasFav ? `${clean} favorilerden çıkarıldı` : `⭐ ${clean} takip listene eklendi`,
+      wasFav ? "info" : "success"
+    );
+
+    try {
+      if (wasFav) {
+        await api(`/api/watchlist/${encodeURIComponent(clean)}?chat_id=${encodeURIComponent(state.chatId)}`, {
+          method: "DELETE"
+        });
+      } else {
+        await api("/api/watchlist", {
+          method: "POST",
+          body: JSON.stringify({ symbol: clean, chat_id: state.chatId })
+        });
+      }
+    } catch {
+      /* localStorage remains synced */
+    }
+  }
+
+  function updateAnalyzeFavButton() {
+    const btn = $("#btn-an-fav");
+    if (!btn) return;
+    const isFav = state.favorites.has(state.activeSymbol);
+    btn.classList.toggle("is-fav", isFav);
+    btn.textContent = isFav ? "★" : "☆";
+    btn.title = isFav ? "Favorilerden çıkar" : "Favorilere ekle";
+  }
+
+  async function loadAlerts() {
+    try {
+      const res = await api(`/api/alerts?chat_id=${encodeURIComponent(state.chatId)}`);
+      state.alerts = Array.isArray(res.alerts) ? res.alerts : [];
+      renderAlerts();
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function renderAlerts() {
+    const activeCount = state.alerts.filter((a) => a.active).length;
+    if ($("#al-badge")) $("#al-badge").textContent = String(activeCount);
+
+    const listEl = $("#alerts-list");
+    if (!listEl) return;
+    if (!state.alerts.length) {
+      listEl.innerHTML = `<div class="empty-msg">Henüz alarm eklenmedi. Yukarıdan veya hisse detay ekranındaki 🔔 butonundan alarm kurabilirsin.</div>`;
+      return;
+    }
+    listEl.innerHTML = state.alerts
+      .map((a) => {
+        const tgt = a.target_value ? ` · Hedef <strong>₺${fmtNum(a.target_value, 2)}</strong>` : "";
+        const hitTxt = !a.active && a.triggered_price ? ` · Tetiklendi: ₺${fmtNum(a.triggered_price, 2)} (${esc(a.triggered_at_str || "")})` : "";
+        const noteTxt = a.note ? ` · ${esc(a.note)}` : "";
+        return `
+          <div class="al-card">
+            <div style="min-width:0">
+              <div class="al-top">
+                <button type="button" class="link-sym" data-open-sym="${esc(a.symbol)}">${esc(a.symbol)}</button>
+                <span class="al-status ${a.active ? "on" : "hit"}">${a.active ? "Aktif" : "Tetiklendi"}</span>
+                <span style="font-size:12.5px;font-weight:600">${esc(a.condition_tr || a.condition)}</span>
+              </div>
+              <div class="al-meta">${tgt}${hitTxt}${noteTxt}</div>
+            </div>
+            <button type="button" class="btn-mini" data-del-alert="${a.id}">Sil</button>
+          </div>`;
+      })
+      .join("");
+  }
+
+  async function createAlertFromParams(symbol, condition, targetValue, note = "") {
+    const clean = String(symbol || "").trim().toUpperCase();
+    if (!clean) {
+      toast("Geçerli bir hisse sembolü girin", "error");
+      return false;
+    }
+    const needsPrice = condition === "PRICE_ABOVE" || condition === "PRICE_BELOW";
+    const px = needsPrice ? Number(targetValue) : null;
+    if (needsPrice && (!Number.isFinite(px) || px <= 0)) {
+      toast("Fiyat alarmı için geçerli bir hedef fiyat girin", "error");
+      return false;
+    }
+    try {
+      await api("/api/alerts", {
+        method: "POST",
+        body: JSON.stringify({
+          symbol: clean,
+          condition,
+          target_value: px,
+          note: note || "",
+          chat_id: state.chatId
+        })
+      });
+      toast(`🔔 ${clean} alarmı kaydedildi (Telegram bildirim aktif)`, "success");
+      await loadAlerts();
+      return true;
+    } catch (err) {
+      toast(`Alarm eklenemedi: ${err.message}`, "error");
+      return false;
+    }
+  }
+
   /* -------------------- Live Status & Polling Loop -------------------- */
 
   function extractClock(asOfStr) {
@@ -301,7 +477,7 @@
         await loadPortfolio(true);
       }
     } catch {
-      /* keep silent on transient background network glitches */
+      /* keep silent on transient network glitches */
     } finally {
       state.pollBusy = false;
     }
@@ -423,7 +599,7 @@
     const chgEl = $("#an-chg");
     if (chgEl) {
       chgEl.textContent = fmtPct(r.change_pct);
-      chgEl.className = `an-chg ${chgClass(r.change_pct)}`;
+      chgEl.className = `mono ${chgClass(r.change_pct)}`;
     }
     const subEl = $("#an-sub");
     if (subEl) {
@@ -445,8 +621,9 @@
       last.close = q.price;
       if (num(q.high) > num(last.high, 0)) last.high = q.high;
       if (num(q.low) > 0 && num(q.low) < num(last.low, Infinity)) last.low = q.low;
+      if (num(q.volume) > 0) last.volume = q.volume;
       if (num(q.rsi) !== null) last.rsi = q.rsi;
-      requestAnimationFrame(() => drawAnalyzeCharts());
+      updateLiveLastCandle(last);
     }
   }
 
@@ -458,6 +635,8 @@
     try {
       tg.ready();
       tg.expand();
+      const uid = tg.initDataUnsafe?.user?.id;
+      if (uid) state.chatId = String(uid);
       if (tg.setHeaderColor && state.theme === "dark") {
         tg.setHeaderColor("#090d16");
       }
@@ -477,7 +656,7 @@
       btn.title = state.theme === "dark" ? "Açık Tema" : "Koyu Tema";
     }
     if (state.view === "analyze" && state.activeCandles.length) {
-      requestAnimationFrame(() => drawAnalyzeCharts());
+      requestAnimationFrame(() => renderAnalyzeCharts());
     }
     if (state.view === "tools" && state.btLastEquity) {
       requestAnimationFrame(() => redrawBacktestCharts());
@@ -519,16 +698,18 @@
     });
 
     if (valid === "analyze") {
+      updateAnalyzeFavButton();
       if (!state.activeReport || state.activeReport.symbol !== state.activeSymbol) {
         loadAnalysis(state.activeSymbol, state.activeTf, true);
       } else {
-        requestAnimationFrame(() => drawAnalyzeCharts());
+        requestAnimationFrame(() => renderAnalyzeCharts());
         pollActiveAnalyzeQuote().catch(() => {});
       }
     } else if (valid === "portfolio") {
       loadPortfolio(true);
     } else if (valid === "tools") {
       renderSectors();
+      loadAlerts();
       if (!state.settings) loadSettings();
       if (state.btLastEquity) requestAnimationFrame(() => redrawBacktestCharts());
     } else if (valid === "market" && state.liveEnabled) {
@@ -558,7 +739,7 @@
   function verdictText(r, regime) {
     const sig = String(r.signal || "HOLD").toUpperCase();
     const score = num(r.composite_score, 0);
-    const minBuy = num(regime?.min_buy_score, 68);
+    const minBuy = num(regime?.min_buy_score, 45);
     const tp = r.trade_plan || {};
     const mr = r.mean_reversion || {};
     const mtf = r.mtf_confirmation || {};
@@ -665,17 +846,13 @@
     const xuChg = num(reg.xu100_change_pct);
     const fx = num(data?.usdtry_rate);
 
-    const elXu = $("#m-xu");
-    if (elXu) elXu.textContent = xu !== null ? fmtNum(xu, 2) : "—";
-
+    if ($("#m-xu")) $("#m-xu").textContent = xu !== null ? fmtNum(xu, 2) : "—";
     const elXuChg = $("#m-xu-chg");
     if (elXuChg) {
       elXuChg.textContent = xuChg !== null ? fmtPct(xuChg) : "—";
       elXuChg.className = `pulse-chg mono ${chgClass(xuChg)}`;
     }
-
-    const elFx = $("#m-fx");
-    if (elFx) elFx.textContent = fx !== null ? `· ₺${fmtNum(fx, 2)}` : "· ₺—";
+    if ($("#m-fx")) $("#m-fx").textContent = fx !== null ? `· ₺${fmtNum(fx, 2)}` : "· ₺—";
 
     const elReg = $("#m-regime");
     if (elReg) {
@@ -683,9 +860,7 @@
       elReg.className = `regime-pill ${regState}`;
       elReg.textContent = reg.label_tr || regState;
     }
-
-    const elGuide = $("#m-guide");
-    if (elGuide) elGuide.textContent = regimeGuideText(reg);
+    if ($("#m-guide")) $("#m-guide").textContent = regimeGuideText(reg);
 
     const br = data?.full_breadth || {};
     const adv = num(br.advancing, 0);
@@ -713,8 +888,7 @@
     const buyTot = num(cnt.STRONG_BUY, 0) + num(cnt.BUY, 0);
     const mrTot = num(cnt.MEAN_REVERSION, 0);
     const avgRsi = br.avg_rsi !== undefined ? ` · Ort. RSI ${fmtNum(br.avg_rsi, 0)}` : "";
-    const sigsEl = $("#m-sigs");
-    if (sigsEl) sigsEl.textContent = `${buyTot} AL · ${mrTot} Fırsat${avgRsi}`;
+    if ($("#m-sigs")) $("#m-sigs").textContent = `${buyTot} AL · ${mrTot} Fırsat${avgRsi}`;
   }
 
   function populateFilterDropdowns(data) {
@@ -724,9 +898,7 @@
       const seen = new Map();
       for (const it of state.items) {
         const key = it.submarket || it.submarket_tr;
-        if (key && !seen.has(key)) {
-          seen.set(key, it.submarket_tr || key);
-        }
+        if (key && !seen.has(key)) seen.set(key, it.submarket_tr || key);
       }
       const opts = [`<option value="ALL">Tüm Pazarlar (${state.items.length || 649})</option>`];
       Array.from(seen.entries())
@@ -760,26 +932,35 @@
     }
   }
 
+  function isVolumeSurge(it) {
+    return num(it.rvol, 0) >= 1.8 && num(it.change_pct, 0) > 0.3 && num(it.turnover_try, 0) >= 2_500_000;
+  }
+
   function updateQuickCounts() {
     let buy = 0;
     let mr = 0;
+    let vol = 0;
     for (const it of state.items) {
       const s = String(it.signal || "").toUpperCase();
       if (s === "BUY" || s === "STRONG_BUY") buy++;
       if (it.mean_reversion?.triggered) mr++;
+      if (isVolumeSurge(it)) vol++;
     }
-    const cAll = $("#qc-all");
-    const cBuy = $("#qc-buy");
-    const cMr = $("#qc-mr");
-    if (cAll) cAll.textContent = String(state.items.length);
-    if (cBuy) cBuy.textContent = String(buy);
-    if (cMr) cMr.textContent = String(mr);
+    if ($("#qc-all")) $("#qc-all").textContent = String(state.items.length);
+    if ($("#qc-fav")) $("#qc-fav").textContent = String(state.favorites.size);
+    if ($("#qc-buy")) $("#qc-buy").textContent = String(buy);
+    if ($("#qc-vol")) $("#qc-vol").textContent = String(vol);
+    if ($("#qc-mr")) $("#qc-mr").textContent = String(mr);
   }
 
   function matchesFilters(it) {
-    if (state.qf === "BUY") {
+    if (state.qf === "FAV") {
+      if (!state.favorites.has(String(it.symbol || "").toUpperCase())) return false;
+    } else if (state.qf === "BUY") {
       const s = String(it.signal || "").toUpperCase();
       if (s !== "BUY" && s !== "STRONG_BUY") return false;
+    } else if (state.qf === "VOL") {
+      if (!isVolumeSurge(it)) return false;
     } else if (state.qf === "MR") {
       if (!it.mean_reversion?.triggered) return false;
     } else if (state.qf === "BIST30") {
@@ -813,6 +994,7 @@
   function sortItems(arr) {
     const mode = state.fSort;
     arr.sort((a, b) => {
+      if (mode === "rvol_desc") return (num(b.rvol, 0) - num(a.rvol, 0));
       if (mode === "chg_desc") return (num(b.change_pct, -999) - num(a.change_pct, -999));
       if (mode === "chg_asc") return (num(a.change_pct, 999) - num(b.change_pct, 999));
       if (mode === "mr_desc") return (num(b.mean_reversion?.score, -1) - num(a.mean_reversion?.score, -1));
@@ -827,13 +1009,8 @@
     sortItems(out);
     state.filtered = out;
 
-    const cntLbl = $("#list-count-lbl");
-    if (cntLbl) cntLbl.textContent = `${out.length} enstrüman listeleniyor`;
-
-    const asOfEl = $("#list-asof");
-    if (asOfEl) {
-      asOfEl.textContent = state.marketData?.as_of ? `Güncel: ${state.marketData.as_of}` : "";
-    }
+    if ($("#list-count-lbl")) $("#list-count-lbl").textContent = `${out.length} enstrüman listeleniyor`;
+    if ($("#list-asof")) $("#list-asof").textContent = state.marketData?.as_of ? `Güncel: ${state.marketData.as_of}` : "";
 
     if (includeHighlights) renderHighlights();
     renderStockList(true);
@@ -844,30 +1021,54 @@
     const strip = $("#hl-strip");
     if (!wrap || !strip) return;
 
-    const cleanState =
-      !state.search && state.qf === "ALL" && state.fMarket === "ALL" && state.fSector === "ALL";
+    const cleanState = !state.search && state.fMarket === "ALL" && state.fSector === "ALL";
     if (!cleanState || state.items.length === 0) {
       setVisible(wrap, false);
       return;
     }
 
-    const buys = state.items.filter((x) => {
-      const s = String(x.signal || "").toUpperCase();
-      return s === "STRONG_BUY" || s === "BUY" || x.mean_reversion?.triggered;
-    });
-    buys.sort((a, b) => num(b.composite_score, 0) - num(a.composite_score, 0));
-    const picks = buys.slice(0, 8);
-
-    if (!picks.length) {
-      setVisible(wrap, false);
-      return;
+    let picks = [];
+    if (state.hlTab === "VOL") {
+      picks = state.items.filter(isVolumeSurge).sort((a, b) => num(b.rvol, 0) - num(a.rvol, 0)).slice(0, 10);
+    } else if (state.hlTab === "MR") {
+      picks = state.items
+        .filter((x) => x.mean_reversion?.triggered)
+        .sort((a, b) => num(b.mean_reversion?.score, 0) - num(a.mean_reversion?.score, 0))
+        .slice(0, 10);
+    } else if (state.hlTab === "FAV") {
+      picks = state.items
+        .filter((x) => state.favorites.has(String(x.symbol || "").toUpperCase()))
+        .sort((a, b) => num(b.composite_score, 0) - num(a.composite_score, 0))
+        .slice(0, 12);
+    } else {
+      picks = state.items
+        .filter((x) => ["STRONG_BUY", "BUY"].includes(String(x.signal || "").toUpperCase()))
+        .sort((a, b) => num(b.composite_score, 0) - num(a.composite_score, 0))
+        .slice(0, 10);
     }
 
     setVisible(wrap, true);
+    if (!picks.length) {
+      const msg =
+        state.hlTab === "FAV"
+          ? "Favori listen boş. Hisselerin yanındaki ☆ yıldızına dokunarak takip listeni oluştur."
+          : state.hlTab === "VOL"
+            ? "Şu an yüksek hacim patlaması (RVOL ≥ 1.8x) tespit edilmedi."
+            : "Bu kategoride şu an öne çıkan hisse bulunmuyor.";
+      strip.innerHTML = `<div class="muted" style="font-size:12px;padding:6px 2px">${esc(msg)}</div>`;
+      return;
+    }
+
     strip.innerHTML = picks
       .map((it) => {
         const sc = sigClass(it.signal);
         const cc = chgClass(it.change_pct);
+        const badgeExtra =
+          state.hlTab === "VOL"
+            ? `RVOL ${fmtNum(it.rvol, 1)}x`
+            : state.hlTab === "MR"
+              ? `Tepki ${fmtInt(it.mean_reversion?.score)}`
+              : `${fmtInt(it.composite_score)}p`;
         return `
           <button type="button" class="hl-card" data-sym="${esc(it.symbol)}">
             <div class="hl-top">
@@ -878,7 +1079,7 @@
             <div class="hl-bot">
               <span class="hl-px">${esc(fmtPx(it.price, it.price_usd))}</span>
               <span class="hl-chg ${cc}">${esc(fmtPct(it.change_pct))}</span>
-              <span class="hl-score">${fmtInt(it.composite_score)}p</span>
+              <span class="hl-score">${esc(badgeExtra)}</span>
             </div>
           </button>`;
       })
@@ -886,21 +1087,25 @@
   }
 
   function buildMobileRow(it) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "m-row";
-    btn.dataset.sym = it.symbol;
+    const wrap = document.createElement("div");
+    wrap.className = "m-row";
+    wrap.dataset.sym = it.symbol;
+    wrap.setAttribute("role", "button");
+    wrap.tabIndex = 0;
 
     const sc = sigClass(it.signal);
     const cc = chgClass(it.change_pct);
     const bg = symAvatarColor(it.symbol);
+    const isFav = state.favorites.has(String(it.symbol || "").toUpperCase());
     const tags = [
       it.is_bist30 ? "B30" : it.is_bist100 ? "B100" : "",
-      it.mean_reversion?.triggered ? "Fırsat" : "",
+      isVolumeSurge(it) ? `🔥${fmtNum(it.rvol, 1)}x` : "",
+      it.mean_reversion?.triggered ? "⚡Tepki" : "",
       it.sector || ""
     ].filter(Boolean).slice(0, 2).join(" · ");
 
-    btn.innerHTML = `
+    wrap.innerHTML = `
+      <button type="button" class="fav-star ${isFav ? "active" : ""}" data-fav-sym="${esc(it.symbol)}" aria-label="Favori">${isFav ? "★" : "☆"}</button>
       <div class="sym-avatar" style="background:${bg}">${esc(symInitials(it.symbol))}</div>
       <div class="m-main">
         <div class="m-top">
@@ -916,7 +1121,7 @@
           <span class="m-sc">${fmtInt(it.composite_score)}p</span>
         </div>
       </div>`;
-    return btn;
+    return wrap;
   }
 
   function buildDesktopRow(it) {
@@ -925,6 +1130,7 @@
     const sc = sigClass(it.signal);
     const cc = chgClass(it.change_pct);
     const bg = symAvatarColor(it.symbol);
+    const isFav = state.favorites.has(String(it.symbol || "").toUpperCase());
     const tp = it.trade_plan || {};
     const tpStr = tp.tp1_gain_pct ? `+${fmtNum(tp.tp1_gain_pct, 1)}%` : "—";
     const rsiStr = it.rsi !== undefined && it.rsi !== null ? fmtNum(it.rsi, 0) : "—";
@@ -932,6 +1138,7 @@
     tr.innerHTML = `
       <td>
         <div class="tbl-sym-cell">
+          <button type="button" class="fav-star ${isFav ? "active" : ""}" data-fav-sym="${esc(it.symbol)}" aria-label="Favori">${isFav ? "★" : "☆"}</button>
           <span class="sym-avatar" style="background:${bg}">${esc(symInitials(it.symbol))}</span>
           <div>
             <div class="tbl-sym">${esc(it.symbol)}${it.is_bist30 ? ' <span class="tag-mini">B30</span>' : ""}</div>
@@ -961,9 +1168,12 @@
     }
 
     if (state.filtered.length === 0) {
+      const msg = state.qf === "FAV"
+        ? "Takip listeniz henüz boş. Hisselerin yanındaki ☆ yıldızına dokunarak favori ekleyebilirsiniz."
+        : "Eşleşen hisse bulunamadı.";
       box.innerHTML = `
         <div class="empty-card">
-          <div>Eşleşen hisse bulunamadı.</div>
+          <div>${esc(msg)}</div>
           <button type="button" class="btn btn-secondary" id="btn-empty-clear">Filtreleri Sıfırla</button>
         </div>`;
       const bClear = $("#btn-empty-clear", box);
@@ -1095,6 +1305,7 @@
 
     $$(".an-tf").forEach((b) => b.classList.toggle("active", b.dataset.tf === state.activeTf));
     setVisible($("#q-suggest"), false);
+    updateAnalyzeFavButton();
 
     if (state.view !== "analyze") {
       switchView("analyze");
@@ -1111,6 +1322,7 @@
     const inp = $("#an-sym-input");
     if (inp) inp.value = clean;
     $$(".an-tf").forEach((b) => b.classList.toggle("active", b.dataset.tf === tf));
+    updateAnalyzeFavButton();
 
     const key = `${clean}|${tf}`;
     const ttlMs = state.marketOpen ? CACHE_TTL_OPEN_MS : CACHE_TTL_CLOSED_MS;
@@ -1150,7 +1362,7 @@
     const tp = report?.trade_plan || {};
     const entry = num(tp.entry_price, num(report?.price, 0));
     const stop = num(tp.stop_loss, entry > 0 ? entry * 0.96 : 0);
-    const cap = num(state.selectedCap, 100000);
+    const cap = num(state.selectedCap, 250000);
     const riskPct = num(state.settings?.risk_per_trade_pct, 1.5) / 100;
     const maxPosPct = num(state.settings?.max_position_pct, 20) / 100;
     const mult = num(regime?.risk_multiplier, 1.0);
@@ -1182,9 +1394,8 @@
 
   function renderPlanAndSizing(report, regime) {
     const sz = computePositionSizing(report, regime);
-    const lotMeta = $("#an-lot-meta");
-    if (lotMeta) {
-      lotMeta.textContent = `${fmtMoney(sz.cap)} sermaye: ${fmtInt(sz.shares)} Lot (${fmtMoney(sz.posVal)} · Risk: ${fmtMoney(sz.totalRisk)})`;
+    if ($("#an-lot-meta")) {
+      $("#an-lot-meta").textContent = `${fmtMoney(sz.cap)} sermaye: ${fmtInt(sz.shares)} Lot (${fmtMoney(sz.posVal)} · Risk: ${fmtMoney(sz.totalRisk)})`;
     }
 
     $$("#cap-pills .cap-pill").forEach((b) => {
@@ -1225,9 +1436,7 @@
     state.activeRegime = regime;
     state.activeCandles = candles || [];
 
-    if ($("#an-title")) {
-      $("#an-title").textContent = r.name ? `${r.symbol} — ${r.name}` : r.symbol;
-    }
+    if ($("#an-title")) $("#an-title").textContent = r.name ? `${r.symbol} — ${r.name}` : r.symbol;
     const sigEl = $("#an-sig");
     if (sigEl) {
       sigEl.className = `sig-badge sig-pill ${sigClass(r.signal)}`;
@@ -1256,6 +1465,9 @@
     if (chgEl) {
       chgEl.textContent = fmtPct(r.change_pct);
       chgEl.className = `mono ${chgClass(r.change_pct)}`;
+    }
+    if ($("#an-al-price") && r.price) {
+      $("#an-al-price").placeholder = `Örn: ${(r.price * 1.03).toFixed(2)}`;
     }
 
     const verdict = verdictText(r, regime);
@@ -1333,8 +1545,9 @@
 
     renderIntelCards(r);
     renderKapList(r);
+    updateAnalyzeFavButton();
 
-    requestAnimationFrame(() => drawAnalyzeCharts());
+    requestAnimationFrame(() => renderAnalyzeCharts());
   }
 
   function renderIntelCards(r) {
@@ -1411,7 +1624,233 @@
       .join("");
   }
 
-  /* -------------------- Canvas Charts & rAF Touch Scrubbing -------------------- */
+  /* -------------------- TradingView Lightweight Charts (v4.0) + Canvas Fallback -------------------- */
+
+  function candleTimeKey(dateStr, isIntraday) {
+    const raw = String(dateStr || "").trim();
+    if (!raw) return null;
+    if (!isIntraday) {
+      return raw.slice(0, 10);
+    }
+    const iso = raw.includes("T") ? raw : raw.replace(" ", "T");
+    const ms = Date.parse(iso + "Z");
+    if (!Number.isFinite(ms)) return null;
+    return Math.floor(ms / 1000);
+  }
+
+  function tvThemeOptions() {
+    const isDark = state.theme === "dark";
+    return {
+      layout: {
+        background: { type: "solid", color: isDark ? "#111827" : "#ffffff" },
+        textColor: isDark ? "#94a3b8" : "#475569",
+        fontFamily: "Inter, system-ui, sans-serif",
+        fontSize: 11
+      },
+      grid: {
+        vertLines: { color: isDark ? "rgba(148,163,184,0.08)" : "rgba(15,23,42,0.06)" },
+        horzLines: { color: isDark ? "rgba(148,163,184,0.08)" : "rgba(15,23,42,0.06)" }
+      },
+      rightPriceScale: {
+        borderColor: isDark ? "#1e293b" : "#e2e8f0",
+        scaleMargins: { top: 0.08, bottom: 0.24 }
+      },
+      timeScale: {
+        borderColor: isDark ? "#1e293b" : "#e2e8f0",
+        timeVisible: state.activeTf === "4h",
+        secondsVisible: false
+      },
+      crosshair: { mode: 0 }
+    };
+  }
+
+  function ensureTvChart() {
+    const box = $("#tv-chart-box");
+    const lwc = window.LightweightCharts;
+    if (!box || !lwc || typeof lwc.createChart !== "function") return false;
+
+    if (!state.tv.chart) {
+      const h = box.clientHeight || (state.isDesktop ? 360 : 300);
+      const chart = lwc.createChart(box, {
+        width: box.clientWidth || 320,
+        height: h,
+        handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+        handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
+        ...tvThemeOptions()
+      });
+
+      const candles = chart.addCandlestickSeries({
+        upColor: "#10b981",
+        downColor: "#f43f5e",
+        borderUpColor: "#10b981",
+        borderDownColor: "#f43f5e",
+        wickUpColor: "#10b981",
+        wickDownColor: "#f43f5e"
+      });
+      const volume = chart.addHistogramSeries({
+        priceFormat: { type: "volume" },
+        priceScaleId: ""
+      });
+      volume.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+
+      const ema21 = chart.addLineSeries({ color: "#38bdf8", lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false });
+      const ema50 = chart.addLineSeries({ color: "#f59e0b", lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false });
+      const supertrend = chart.addLineSeries({ color: "#a855f7", lineWidth: 1.5, lineStyle: 2, priceLineVisible: false, lastValueVisible: false });
+
+      chart.subscribeCrosshairMove((param) => {
+        const barEl = $("#tv-ohlc-bar");
+        if (!barEl) return;
+        const d = param?.seriesData?.get(candles);
+        if (!d || d.close === undefined) {
+          barEl.textContent = "Yakınlaştır · Sürükle · Dokun";
+          return;
+        }
+        const v = param?.seriesData?.get(volume);
+        const volStr = v && v.value ? ` · Hacim ${fmtInt(v.value)}` : "";
+        barEl.textContent = `Aç ${fmtNum(d.open)} · Yük ${fmtNum(d.high)} · Düş ${fmtNum(d.low)} · Kap ${fmtNum(d.close)}${volStr}`;
+      });
+
+      if (typeof ResizeObserver !== "undefined") {
+        const ro = new ResizeObserver((entries) => {
+          for (const ent of entries) {
+            const w = Math.floor(ent.contentRect.width);
+            const ch = Math.floor(ent.contentRect.height) || (state.isDesktop ? 360 : 300);
+            if (w > 40) chart.applyOptions({ width: w, height: ch });
+          }
+        });
+        ro.observe(box);
+        state.tv.ro = ro;
+      }
+
+      state.tv.chart = chart;
+      state.tv.candles = candles;
+      state.tv.volume = volume;
+      state.tv.ema21 = ema21;
+      state.tv.ema50 = ema50;
+      state.tv.supertrend = supertrend;
+    } else {
+      state.tv.chart.applyOptions(tvThemeOptions());
+    }
+    return true;
+  }
+
+  function applyTvPriceLines() {
+    if (!state.tv.candles) return;
+    for (const pl of state.tv.priceLines) {
+      try {
+        state.tv.candles.removePriceLine(pl);
+      } catch {
+        /* ignore */
+      }
+    }
+    state.tv.priceLines = [];
+
+    if (!state.tvOverlays.plan) return;
+    const tp = state.activeReport?.trade_plan || {};
+    const addLine = (price, color, title) => {
+      const p = num(price);
+      if (!p || p <= 0) return;
+      const line = state.tv.candles.createPriceLine({
+        price: p,
+        color,
+        lineWidth: 1,
+        lineStyle: 2,
+        axisLabelVisible: true,
+        title
+      });
+      state.tv.priceLines.push(line);
+    };
+    addLine(tp.stop_loss, "#f43f5e", "STOP");
+    addLine(tp.take_profit_1, "#10b981", "H1");
+    addLine(tp.take_profit_2, "#14b8a6", "H2");
+  }
+
+  function renderAnalyzeCharts() {
+    const candles = state.activeCandles;
+    if (!candles || !candles.length) return;
+
+    const hasTv = ensureTvChart();
+    setVisible($("#tv-chart-box"), hasTv);
+    setVisible($("#canvas-fallback-wrap"), !hasTv);
+
+    if (hasTv) {
+      const isIntraday = state.activeTf === "4h";
+      const byTime = new Map();
+      for (const c of candles) {
+        const t = candleTimeKey(c.date, isIntraday);
+        const cl = num(c.close);
+        if (t === null || cl === null) continue;
+        byTime.set(t, {
+          time: t,
+          open: num(c.open, cl),
+          high: num(c.high, cl),
+          low: num(c.low, cl),
+          close: cl,
+          volume: num(c.volume, 0),
+          ema21: num(c.ema21),
+          ema50: num(c.ema50),
+          supertrend: num(c.supertrend)
+        });
+      }
+      const sorted = Array.from(byTime.values()).sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+
+      state.tv.candles.setData(sorted.map((x) => ({ time: x.time, open: x.open, high: x.high, low: x.low, close: x.close })));
+      state.tv.volume.setData(
+        state.tvOverlays.vol
+          ? sorted.map((x) => ({
+              time: x.time,
+              value: x.volume,
+              color: x.close >= x.open ? "rgba(16,185,129,0.34)" : "rgba(244,63,94,0.34)"
+            }))
+          : []
+      );
+      state.tv.ema21.setData(
+        state.tvOverlays.ema ? sorted.filter((x) => x.ema21 > 0).map((x) => ({ time: x.time, value: x.ema21 })) : []
+      );
+      state.tv.ema50.setData(
+        state.tvOverlays.ema ? sorted.filter((x) => x.ema50 > 0).map((x) => ({ time: x.time, value: x.ema50 })) : []
+      );
+      state.tv.supertrend.setData(
+        state.tvOverlays.st ? sorted.filter((x) => x.supertrend > 0).map((x) => ({ time: x.time, value: x.supertrend })) : []
+      );
+      state.tv.lastBarTime = sorted.length ? sorted[sorted.length - 1].time : null;
+      applyTvPriceLines();
+      state.tv.chart.timeScale().fitContent();
+    } else {
+      drawFallbackCanvasPrice();
+    }
+
+    drawRsiMiniChart();
+  }
+
+  function updateLiveLastCandle(last) {
+    if (state.tv.candles && state.tv.lastBarTime !== null) {
+      const cl = num(last.close);
+      if (cl !== null) {
+        try {
+          state.tv.candles.update({
+            time: state.tv.lastBarTime,
+            open: num(last.open, cl),
+            high: num(last.high, cl),
+            low: num(last.low, cl),
+            close: cl
+          });
+          if (state.tvOverlays.vol && state.tv.volume && num(last.volume) > 0) {
+            state.tv.volume.update({
+              time: state.tv.lastBarTime,
+              value: num(last.volume),
+              color: cl >= num(last.open, cl) ? "rgba(16,185,129,0.34)" : "rgba(244,63,94,0.34)"
+            });
+          }
+        } catch {
+          renderAnalyzeCharts();
+        }
+      }
+      drawRsiMiniChart();
+    } else {
+      requestAnimationFrame(() => renderAnalyzeCharts());
+    }
+  }
 
   function prepCanvas(canvas, cssHeight) {
     if (!canvas) return null;
@@ -1426,10 +1865,61 @@
     return { ctx, w: parentW, h: cssHeight };
   }
 
-  function drawAnalyzeCharts() {
+  function drawRsiMiniChart() {
+    const rCanvas = $("#rsi-chart");
+    const candles = state.activeCandles;
+    if (!rCanvas || !candles || !candles.length) return;
+    const data = candles.slice(-90);
+    const rGeom = prepCanvas(rCanvas, 70);
+    if (!rGeom) return;
+
+    const { ctx: rCtx, w: rw, h: rh } = rGeom;
+    const isDark = state.theme === "dark";
+    const gridCol = isDark ? "rgba(148,163,184,0.16)" : "rgba(15,23,42,0.1)";
+    const txtCol = isDark ? "#94a3b8" : "#64748b";
+    rCtx.clearRect(0, 0, rw, rh);
+
+    const rPad = { l: 8, r: 44, t: 8, b: 8 };
+    const rph = rh - rPad.t - rPad.b;
+    const step = (rw - rPad.l - rPad.r) / Math.max(1, data.length);
+    const ry = (v) => rPad.t + ((100 - v) / 100) * rph;
+
+    rCtx.strokeStyle = gridCol;
+    rCtx.font = "10px JetBrains Mono, monospace";
+    rCtx.fillStyle = txtCol;
+    rCtx.setLineDash([3, 3]);
+    [30, 70].forEach((lvl) => {
+      const y = ry(lvl);
+      rCtx.beginPath();
+      rCtx.moveTo(rPad.l, y);
+      rCtx.lineTo(rw - rPad.r, y);
+      rCtx.stroke();
+      rCtx.fillText(`RSI ${lvl}`, rw - rPad.r + 4, y + 3);
+    });
+    rCtx.setLineDash([]);
+
+    rCtx.strokeStyle = "#a78bfa";
+    rCtx.lineWidth = 1.6;
+    rCtx.beginPath();
+    let started = false;
+    data.forEach((c, i) => {
+      const v = num(c.rsi);
+      if (v === null) return;
+      const x = rPad.l + i * step + step * 0.5;
+      const y = ry(Math.max(0, Math.min(100, v)));
+      if (!started) {
+        rCtx.moveTo(x, y);
+        started = true;
+      } else {
+        rCtx.lineTo(x, y);
+      }
+    });
+    if (started) rCtx.stroke();
+  }
+
+  function drawFallbackCanvasPrice() {
     const candles = state.activeCandles;
     const pCanvas = $("#price-chart");
-    const rCanvas = $("#rsi-chart");
     if (!pCanvas || !candles || !candles.length) return;
 
     const data = candles.slice(-90);
@@ -1440,9 +1930,6 @@
     const isDark = state.theme === "dark";
     const gridCol = isDark ? "rgba(148,163,184,0.12)" : "rgba(15,23,42,0.08)";
     const txtCol = isDark ? "#94a3b8" : "#64748b";
-    const upCol = "#10b981";
-    const dnCol = "#ef4444";
-
     const pad = { l: 8, r: 54, t: 12, b: 18 };
     const pw = Math.max(40, w - pad.l - pad.r);
     const ph = Math.max(40, h - pad.t - pad.b);
@@ -1455,14 +1942,6 @@
       if (l !== null && l < lo) lo = l;
       if (hh !== null && hh > hi) hi = hh;
     }
-    const tp = state.activeReport?.trade_plan || {};
-    [tp.stop_loss, tp.take_profit_1].forEach((lvl) => {
-      const v = num(lvl);
-      if (v && v > 0 && lo !== Infinity && v > lo * 0.7 && v < hi * 1.35) {
-        if (v < lo) lo = v;
-        if (v > hi) hi = v;
-      }
-    });
     if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) {
       lo = 0;
       hi = 100;
@@ -1475,9 +1954,7 @@
     const xOf = (i) => pad.l + i * step + step * 0.5;
 
     ctx.clearRect(0, 0, w, h);
-
     ctx.strokeStyle = gridCol;
-    ctx.lineWidth = 1;
     ctx.font = "11px system-ui, sans-serif";
     ctx.fillStyle = txtCol;
     for (let i = 0; i <= 4; i++) {
@@ -1490,49 +1967,6 @@
       ctx.fillText(fmtNum(val, val >= 1000 ? 0 : 2), w - pad.r + 4, y + 4);
     }
 
-    const drawGuide = (val, color, label) => {
-      const v = num(val);
-      if (!v || v < lo || v > hi) return;
-      const y = yOf(v);
-      ctx.save();
-      ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = color;
-      ctx.beginPath();
-      ctx.moveTo(pad.l, y);
-      ctx.lineTo(w - pad.r, y);
-      ctx.stroke();
-      ctx.fillStyle = color;
-      ctx.fillText(label, pad.l + 4, y - 3);
-      ctx.restore();
-    };
-    drawGuide(tp.stop_loss, "#ef4444", "Stop");
-    drawGuide(tp.take_profit_1, "#10b981", "TP1");
-
-    const drawLine = (field, color) => {
-      ctx.save();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.3;
-      ctx.beginPath();
-      let started = false;
-      data.forEach((c, i) => {
-        const v = num(c[field]);
-        if (v === null || v <= 0) return;
-        const x = xOf(i);
-        const y = yOf(v);
-        if (!started) {
-          ctx.moveTo(x, y);
-          started = true;
-        } else {
-          ctx.lineTo(x, y);
-        }
-      });
-      if (started) ctx.stroke();
-      ctx.restore();
-    };
-
-    drawLine("ema50", "#f59e0b");
-    drawLine("ema21", "#38bdf8");
-
     const bodyW = Math.max(2, Math.min(8, step * 0.62));
     for (let i = 0; i < data.length; i++) {
       const c = data[i];
@@ -1543,80 +1977,15 @@
       if (cl === null) continue;
       const x = xOf(i);
       const bull = cl >= o;
-      ctx.strokeStyle = bull ? upCol : dnCol;
-      ctx.fillStyle = bull ? upCol : dnCol;
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = bull ? "#10b981" : "#f43f5e";
+      ctx.fillStyle = bull ? "#10b981" : "#f43f5e";
       ctx.beginPath();
       ctx.moveTo(x, yOf(hVal));
       ctx.lineTo(x, yOf(lVal));
       ctx.stroke();
-
-      const yTop = yOf(Math.max(o, cl));
-      const yBot = yOf(Math.min(o, cl));
-      ctx.fillRect(x - bodyW / 2, yTop, bodyW, Math.max(1.5, yBot - yTop));
+      ctx.fillRect(x - bodyW / 2, yOf(Math.max(o, cl)), bodyW, Math.max(1.5, yOf(Math.min(o, cl)) - yOf(Math.max(o, cl))));
     }
-
-    if (state.scrubIdx >= 0 && state.scrubIdx < data.length) {
-      const x = xOf(state.scrubIdx);
-      const cl = num(data[state.scrubIdx].close);
-      ctx.save();
-      ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = isDark ? "rgba(255,255,255,0.45)" : "rgba(15,23,42,0.45)";
-      ctx.beginPath();
-      ctx.moveTo(x, pad.t);
-      ctx.lineTo(x, h - pad.b);
-      ctx.stroke();
-      if (cl !== null) {
-        const y = yOf(cl);
-        ctx.setLineDash([]);
-        ctx.fillStyle = "#38bdf8";
-        ctx.beginPath();
-        ctx.arc(x, y, 4, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-
     state.chartGeom = { data, pad, step, w };
-
-    if (rCanvas) {
-      const rGeom = prepCanvas(rCanvas, 74);
-      if (rGeom) {
-        const { ctx: rCtx, w: rw, h: rh } = rGeom;
-        rCtx.clearRect(0, 0, rw, rh);
-        const rPad = { l: 8, r: 54, t: 8, b: 8 };
-        const rph = rh - rPad.t - rPad.b;
-        const ry = (v) => rPad.t + ((100 - v) / 100) * rph;
-
-        rCtx.strokeStyle = gridCol;
-        rCtx.setLineDash([3, 3]);
-        [30, 70].forEach((lvl) => {
-          rCtx.beginPath();
-          rCtx.moveTo(rPad.l, ry(lvl));
-          rCtx.lineTo(rw - rPad.r, ry(lvl));
-          rCtx.stroke();
-        });
-        rCtx.setLineDash([]);
-
-        rCtx.strokeStyle = "#a78bfa";
-        rCtx.lineWidth = 1.5;
-        rCtx.beginPath();
-        let started = false;
-        data.forEach((c, i) => {
-          const v = num(c.rsi);
-          if (v === null) return;
-          const x = rPad.l + i * step + step * 0.5;
-          const y = ry(Math.max(0, Math.min(100, v)));
-          if (!started) {
-            rCtx.moveTo(x, y);
-            started = true;
-          } else {
-            rCtx.lineTo(x, y);
-          }
-        });
-        if (started) rCtx.stroke();
-      }
-    }
   }
 
   function updateChartScrub(clientX) {
@@ -1624,25 +1993,20 @@
     const canvas = $("#price-chart");
     const tip = $("#chart-tip");
     if (!geom || !canvas) return;
-
     const rect = canvas.getBoundingClientRect();
     const x = clientX - rect.left;
     const idx = Math.max(0, Math.min(geom.data.length - 1, Math.floor((x - geom.pad.l) / geom.step)));
     if (idx === state.scrubIdx) return;
     state.scrubIdx = idx;
-
     const c = geom.data[idx];
     if (tip && c) {
       setVisible(tip, true);
-      const dt = c.date ? String(c.date).slice(0, 10) : "";
-      const rsiStr = c.rsi !== undefined && c.rsi !== null ? ` · RSI ${fmtNum(c.rsi, 0)}` : "";
-      tip.textContent = `${dt} · Aç ${fmtNum(c.open)} · Yük ${fmtNum(c.high)} · Düş ${fmtNum(c.low)} · Kap ${fmtNum(c.close)}${rsiStr}`;
+      tip.textContent = `${String(c.date || "").slice(0, 10)} · Aç ${fmtNum(c.open)} · Yük ${fmtNum(c.high)} · Düş ${fmtNum(c.low)} · Kap ${fmtNum(c.close)}`;
     }
-
     if (!state.scrubRaf) {
       state.scrubRaf = requestAnimationFrame(() => {
         state.scrubRaf = 0;
-        drawAnalyzeCharts();
+        drawFallbackCanvasPrice();
       });
     }
   }
@@ -1740,12 +2104,12 @@
     }
   }
 
-  /* -------------------- Tools View (Sectors, Backtest, Corr, Settings) -------------------- */
+  /* -------------------- Tools View (Heatmap, Sectors, Alerts, Backtest, Corr, Settings) -------------------- */
 
   function switchTool(tool) {
     state.activeTool = tool;
     $$(".tool-tab").forEach((b) => b.classList.toggle("active", b.dataset.tool === tool));
-    ["sectors", "backtest", "corr", "settings"].forEach((t) => {
+    ["sectors", "alerts", "backtest", "corr", "settings"].forEach((t) => {
       const el = $(`#tool-${t}`);
       if (!el) return;
       el.classList.toggle("active", t === tool);
@@ -1753,6 +2117,7 @@
       el.style.display = t === tool ? "" : "none";
     });
     if (tool === "sectors") renderSectors();
+    if (tool === "alerts") loadAlerts();
     if (tool === "settings" && !state.settings) loadSettings();
     if (tool === "backtest" && state.btLastEquity) requestAnimationFrame(() => redrawBacktestCharts());
   }
@@ -1769,10 +2134,46 @@
     });
   }
 
+  function heatColor(pct) {
+    const v = num(pct, 0);
+    if (v >= 2.5) return "#047857";
+    if (v >= 1.2) return "#059669";
+    if (v >= 0.3) return "#15803d";
+    if (v <= -2.5) return "#be123c";
+    if (v <= -1.2) return "#e11d48";
+    if (v <= -0.3) return "#b91c1c";
+    return "#334155";
+  }
+
+  function renderSectorHeatmap(secs) {
+    const hm = $("#sector-heatmap");
+    if (!hm) return;
+    if (!Array.isArray(secs) || !secs.length) {
+      hm.innerHTML = `<div class="muted">Isı haritası hazırlanıyor…</div>`;
+      return;
+    }
+    const byCap = [...secs].sort((a, b) => num(b.total_mcap_try, b.count) - num(a.total_mcap_try, a.count)).slice(0, 14);
+    hm.innerHTML = byCap
+      .map((s, idx) => {
+        const szCls = idx < 3 ? "hm-lg" : idx < 8 ? "hm-md" : "hm-sm";
+        const bg = heatColor(s.avg_change_pct);
+        return `
+          <button type="button" class="hm-tile ${szCls}" style="background:${bg}" data-sec="${esc(s.sector)}">
+            <div class="hm-name">${esc(s.sector)}</div>
+            <div>
+              <div class="hm-chg mono">${esc(fmtPct(s.avg_change_pct))}</div>
+              <div class="hm-sub">${fmtInt(s.count)} Hisse${s.top_symbol ? ` · ${esc(s.top_symbol)}` : ""}</div>
+            </div>
+          </button>`;
+      })
+      .join("");
+  }
+
   function renderSectors() {
     const grid = $("#sector-grid");
-    if (!grid) return;
     const secs = state.marketData?.sectors;
+    renderSectorHeatmap(secs);
+    if (!grid) return;
     if (!Array.isArray(secs) || !secs.length) {
       grid.innerHTML = `<div class="muted">Sektör verileri yükleniyor...</div>`;
       return;
@@ -1829,8 +2230,7 @@
     state.btLastMc = mc || null;
 
     if ($("#bt-chart-lbl")) $("#bt-chart-lbl").textContent = label || "Sermaye Eğrisi";
-    const wrap = $("#bt-charts-wrap");
-    setVisible(wrap, Boolean(state.btLastEquity || state.btLastMc));
+    setVisible($("#bt-charts-wrap"), Boolean(state.btLastEquity || state.btLastMc));
     requestAnimationFrame(() => redrawBacktestCharts());
   }
 
@@ -1887,7 +2287,6 @@
         const yAt = (v) => pad + ((hi - v) / span) * (h - pad * 2);
 
         ctx.clearRect(0, 0, w, h);
-        // P5-P95 shaded confidence fan
         ctx.fillStyle = "rgba(16, 185, 129, 0.16)";
         ctx.beginPath();
         p95.forEach((v, i) => (i === 0 ? ctx.moveTo(xAt(i), yAt(v)) : ctx.lineTo(xAt(i), yAt(v))));
@@ -1895,7 +2294,6 @@
         ctx.closePath();
         ctx.fill();
 
-        // Median line
         ctx.strokeStyle = "#10b981";
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -2038,7 +2436,7 @@
     });
 
     const debouncedResize = debounce(() => {
-      if (state.view === "analyze" && state.activeCandles.length) drawAnalyzeCharts();
+      if (state.view === "analyze" && state.activeCandles.length) drawRsiMiniChart();
       if (state.view === "tools" && state.btLastEquity) redrawBacktestCharts();
     }, 120);
     window.addEventListener("resize", debouncedResize);
@@ -2121,6 +2519,7 @@
       setVisible($("#filter-drawer"), state.filtersOpen);
     });
     $("#btn-refresh")?.addEventListener("click", () => loadMarketData(true, false));
+
     $$("[data-qf]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.qf = btn.dataset.qf || "ALL";
@@ -2128,6 +2527,15 @@
         applyFiltersAndRender(true);
       });
     });
+
+    $("#hl-tabs")?.addEventListener("click", (e) => {
+      const tab = e.target.closest("[data-hl]");
+      if (!tab) return;
+      state.hlTab = tab.dataset.hl || "BUY";
+      $$("#hl-tabs .hl-tab").forEach((b) => b.classList.toggle("active", b === tab));
+      renderHighlights();
+    });
+
     $("#f-market")?.addEventListener("change", (e) => {
       state.fMarket = e.target.value;
       applyFiltersAndRender(true);
@@ -2156,26 +2564,82 @@
       if (card) openAnalyze(card.dataset.sym);
     });
     $("#stock-list-container")?.addEventListener("click", (e) => {
+      const favBtn = e.target.closest("[data-fav-sym]");
+      if (favBtn) {
+        e.stopPropagation();
+        toggleFavorite(favBtn.dataset.favSym);
+        return;
+      }
       const row = e.target.closest("[data-sym]");
       if (row) openAnalyze(row.dataset.sym);
     });
     $("#btn-load-more")?.addEventListener("click", () => renderStockList(false));
 
+    // Analyze view events
     $("#btn-an-go")?.addEventListener("click", () => {
       loadAnalysis($("#an-sym-input")?.value || state.activeSymbol, state.activeTf, true);
     });
     $("#an-sym-input")?.addEventListener("keydown", (e) => {
       if (e.key === "Enter") loadAnalysis($("#an-sym-input").value, state.activeTf, true);
     });
+    $("#btn-an-fav")?.addEventListener("click", () => toggleFavorite(state.activeSymbol));
+    $("#btn-an-alarm-toggle")?.addEventListener("click", () => {
+      const box = $("#an-alarm-box");
+      if (!box) return;
+      const show = box.hidden || box.classList.contains("hidden");
+      setVisible(box, show);
+      if (show && state.activeReport?.price && $("#an-al-price")) {
+        $("#an-al-price").value = (state.activeReport.price * 1.03).toFixed(2);
+      }
+    });
+    $("#an-al-cond")?.addEventListener("change", (e) => {
+      const needPx = e.target.value === "PRICE_ABOVE" || e.target.value === "PRICE_BELOW";
+      setVisible($("#an-al-price-wrap"), needPx);
+    });
+    $$("[data-al-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const px = num(state.activeReport?.price, 0);
+        const mode = btn.dataset.alPreset;
+        if (mode === "up3" && px > 0) {
+          $("#an-al-cond").value = "PRICE_ABOVE";
+          setVisible($("#an-al-price-wrap"), true);
+          $("#an-al-price").value = (px * 1.03).toFixed(2);
+        } else if (mode === "dn3" && px > 0) {
+          $("#an-al-cond").value = "PRICE_BELOW";
+          setVisible($("#an-al-price-wrap"), true);
+          $("#an-al-price").value = (px * 0.97).toFixed(2);
+        } else if (mode === "buy") {
+          $("#an-al-cond").value = "SIGNAL_BUY";
+          setVisible($("#an-al-price-wrap"), false);
+        }
+      });
+    });
+    $("#btn-an-al-save")?.addEventListener("click", async () => {
+      const cond = $("#an-al-cond")?.value || "PRICE_ABOVE";
+      const val = $("#an-al-price")?.value;
+      const ok = await createAlertFromParams(state.activeSymbol, cond, val, "Analiz Ekranı");
+      if (ok) setVisible($("#an-alarm-box"), false);
+    });
+
     $$(".an-tf").forEach((btn) => {
       btn.addEventListener("click", () => {
         loadAnalysis(state.activeSymbol, btn.dataset.tf || "1d", true);
       });
     });
+    $$(".tv-ov").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.ov;
+        if (!key) return;
+        state.tvOverlays[key] = !state.tvOverlays[key];
+        btn.classList.toggle("active", state.tvOverlays[key]);
+        renderAnalyzeCharts();
+      });
+    });
+
     $("#cap-pills")?.addEventListener("click", (e) => {
       const pill = e.target.closest(".cap-pill[data-cap]");
       if (!pill) return;
-      state.selectedCap = Number(pill.dataset.cap) || 100000;
+      state.selectedCap = Number(pill.dataset.cap) || 250000;
       localStorage.setItem("bistq_cap", String(state.selectedCap));
       if (state.activeReport) renderPlanAndSizing(state.activeReport, state.activeRegime);
     });
@@ -2221,9 +2685,10 @@
     pChart?.addEventListener("pointerleave", () => {
       state.scrubIdx = -1;
       setVisible($("#chart-tip"), false);
-      drawAnalyzeCharts();
+      drawFallbackCanvasPrice();
     });
 
+    // Portfolio events
     $("#btn-pf-refresh")?.addEventListener("click", async () => {
       try {
         const res = await api("/api/portfolio/refresh?auto_execute=true", { method: "POST" });
@@ -2281,9 +2746,11 @@
       }
     });
 
+    // Tools events
     $$(".tool-tab").forEach((b) => b.addEventListener("click", () => switchTool(b.dataset.tool)));
     $$(".bt-mode").forEach((b) => b.addEventListener("click", () => switchBtMode(b.dataset.bt)));
-    $("#sector-grid")?.addEventListener("click", (e) => {
+
+    const onSectorPick = (e) => {
       const card = e.target.closest("[data-sec]");
       if (!card) return;
       state.fSector = card.dataset.sec;
@@ -2292,6 +2759,59 @@
       setVisible($("#filter-drawer"), true);
       switchView("market");
       applyFiltersAndRender(true);
+    };
+    $("#sector-grid")?.addEventListener("click", onSectorPick);
+    $("#sector-heatmap")?.addEventListener("click", onSectorPick);
+
+    // Alerts tab events
+    $("#al-cond")?.addEventListener("change", (e) => {
+      const needPx = e.target.value === "PRICE_ABOVE" || e.target.value === "PRICE_BELOW";
+      setVisible($("#al-price-wrap"), needPx);
+    });
+    $("#btn-al-create")?.addEventListener("click", async () => {
+      const ok = await createAlertFromParams(
+        $("#al-sym")?.value,
+        $("#al-cond")?.value || "PRICE_ABOVE",
+        $("#al-price")?.value,
+        $("#al-note")?.value || ""
+      );
+      if (ok && $("#al-note")) $("#al-note").value = "";
+    });
+    $("#btn-al-check")?.addEventListener("click", async () => {
+      const btn = $("#btn-al-check");
+      if (btn) btn.disabled = true;
+      try {
+        const res = await api("/api/alerts/check?send_telegram=true", { method: "POST" });
+        await loadAlerts();
+        if (res.triggered_count > 0) {
+          toast(`🔔 ${res.triggered_count} alarm tetiklendi ve Telegram'a iletildi!`, "success");
+        } else {
+          toast(`${res.checked_count} hisse kontrol edildi; henüz tetiklenen alarm yok`, "info");
+        }
+      } catch (err) {
+        toast(`Kontrol hatası: ${err.message}`, "error");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+    $("#alerts-list")?.addEventListener("click", async (e) => {
+      const openBtn = e.target.closest("[data-open-sym]");
+      if (openBtn) {
+        openAnalyze(openBtn.dataset.openSym);
+        return;
+      }
+      const delBtn = e.target.closest("[data-del-alert]");
+      if (delBtn) {
+        try {
+          await api(`/api/alerts/${delBtn.dataset.delAlert}?chat_id=${encodeURIComponent(state.chatId)}`, {
+            method: "DELETE"
+          });
+          toast("Alarm silindi", "info");
+          await loadAlerts();
+        } catch (err) {
+          toast(`Silme hatası: ${err.message}`, "error");
+        }
+      }
     });
 
     $("#btn-run-bt")?.addEventListener("click", () => runSingleBacktest());
@@ -2337,13 +2857,15 @@
     setVisible($("#filter-drawer"), false);
     setVisible($("#q-clear"), false);
     setVisible($("#q-suggest"), false);
+    setVisible($("#an-alarm-box"), false);
     switchBtMode("single");
     bindEvents();
+    syncWatchlistFromServer();
+    loadAlerts();
 
     const cached = readMarketCache();
     if (cached) {
       hydrateMarketData(cached.data);
-      // Immediately fetch fresh live snapshot on launch so cached prices never linger
       loadMarketData(true, true);
     } else {
       loadMarketData(false, true);
