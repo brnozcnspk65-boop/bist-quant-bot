@@ -141,7 +141,8 @@ def generate_ai_stock_brief(report: dict[str, Any], regime: dict[str, Any] | Non
     if not api_key:
         return fallback
 
-    model = os.getenv("GEMINI_MODEL", "gemini-2.0-flash").strip() or "gemini-2.0-flash"
+    pref_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+    models_to_try = list(dict.fromkeys([pref_model, "gemini-2.5-flash", "gemini-2.5-flash-lite"]))
     prompt = (
         "Sen deneyimli bir Borsa İstanbul (BIST) kantitatif hisse analistisin. "
         "Aşağıdaki gerçek verilere dayanarak yatırımcının 15 saniyede anlayacağı sade, objektif ve net Türkçe bir özet yaz.\n"
@@ -160,16 +161,20 @@ def generate_ai_stock_brief(report: dict[str, Any], regime: dict[str, Any] | Non
     )
 
     try:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-        resp = httpx.post(
-            url,
-            json={
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"temperature": 0.35, "maxOutputTokens": 420},
-            },
-            timeout=10.0,
-        )
-        if resp.status_code == 200:
+        resp = None
+        for model in models_to_try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            resp = httpx.post(
+                url,
+                json={
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"temperature": 0.35, "maxOutputTokens": 420},
+                },
+                timeout=10.0,
+            )
+            if resp.status_code == 200:
+                break
+        if resp is not None and resp.status_code == 200:
             cands = resp.json().get("candidates") or []
             parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
             text = str(parts[0].get("text") or "").strip() if parts else ""

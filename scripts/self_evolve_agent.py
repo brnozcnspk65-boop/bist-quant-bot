@@ -631,64 +631,141 @@ def _parse_json_response(raw_txt: str) -> dict[str, Any]:
         raise
 
 
+_DISCOVERED_MODELS_CACHE: list[str] | None = None
+
+
+def _discover_gemini_models(api_key: str, prefer_pro: bool = False) -> list[str]:
+    """Query Gemini /v1beta/models dynamically so deprecated model names never stall autonomous runs."""
+    global _DISCOVERED_MODELS_CACHE
+    if _DISCOVERED_MODELS_CACHE is None:
+        found: list[str] = []
+        try:
+            r = httpx.get(f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}", timeout=20.0)
+            if r.status_code == 200:
+                skip_tokens = (
+                    "embedding", "imagen", "veo", "tts", "audio", "image",
+                    "robotics", "computer-use", "aqa", "vision", "gemma", "learnlm",
+                )
+                for item in (r.json().get("models") or []):
+                    methods = item.get("supportedGenerationMethods") or []
+                    if "generateContent" not in methods:
+                        continue
+                    mid = str(item.get("name") or "").removeprefix("models/").strip()
+                    low = mid.lower()
+                    if not low.startswith("gemini-"):
+                        continue
+                    if any(tok in low for tok in skip_tokens):
+                        continue
+                    found.append(mid)
+        except Exception as exc:
+            print(f"[SELF-EVOLVE] Model discovery warning: {exc}")
+        _DISCOVERED_MODELS_CACHE = found
+
+    def _rank(mid: str) -> tuple[int, float, int, int]:
+        low = mid.lower()
+        m_ver = re.search(r"gemini-(\d+(?:\.\d+)?)", low)
+        ver = float(m_ver.group(1)) if m_ver else 0.0
+        is_pro = "pro" in low
+        is_flash = "flash" in low
+        is_lite = "lite" in low
+        is_preview = ("preview" in low) or ("exp" in low)
+        role_score = (2 if is_pro else (1 if is_flash else 0)) if prefer_pro else (2 if (is_flash and not is_lite) else (1 if is_pro else 0))
+        stable_score = 0 if is_preview else 1
+        return (role_score, ver, stable_score, 0 if is_lite else 1)
+
+    return sorted(list(dict.fromkeys(_DISCOVERED_MODELS_CACHE)), key=_rank, reverse=True)
+
+
 def _call_gemini(
     prompt: str,
     models: list[str] | None = None,
     max_tokens: int = 16384,
     temperature: float = 0.2,
     timeout: float = 95.0,
+    prefer_pro: bool = False,
 ) -> tuple[str, str]:
-    """Call Gemini REST API with ordered model fallback. Returns (response_text, used_model)."""
+    """Call Gemini REST API with ordered model fallback + automatic live model discovery."""
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY GitHub Secrets içinde tanımlı değil.")
     preferred_flash = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-    models_to_try = list(dict.fromkeys([m for m in (models or [preferred_flash, "gemini-2.5-flash", "gemini-2.0-flash"]) if m]))
+    initial_models = list(dict.fromkeys([m for m in (models or [preferred_flash, "gemini-2.5-flash", "gemini-2.5-flash-lite"]) if m]))
 
-    last_err: Exception | None = None
-    for model in models_to_try:
-        try:
-            resp = httpx.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}",
-                json={
-                    "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {
-                        "temperature": temperature,
-                        "maxOutputTokens": max_tokens,
-                        "responseMimeType": "application/json",
+    errors: list[str] = []
+    tried: set[str] = set()
+
+    def _try_list(candidates: list[str]) -> tuple[str, str] | None:
+        for model in candidates:
+            if model in tried:
+                continue
+            tried.add(model)
+            try:
+                resp = httpx.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}",
+                    json={
+                        "contents": [{"parts": [{"text": prompt}]}],
+                        "generationConfig": {
+                            "temperature": temperature,
+                            "maxOutputTokens": max_tokens,
+                            "responseMimeType": "application/json",
+                        },
                     },
-                },
-                timeout=timeout,
-            )
-            if resp.status_code == 200:
-                cands = resp.json().get("candidates") or []
-                parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
-                raw_txt = str(parts[0].get("text") or "").strip() if parts else ""
-                if raw_txt:
-                    return raw_txt, model
-            last_err = RuntimeError(f"Gemini {model} HTTP {resp.status_code}: {resp.text[:180]}")
-        except Exception as exc:
-            last_err = exc
-    raise RuntimeError(f"Gemini yanıt vermedi: {last_err}")
+                    timeout=timeout,
+                )
+                if resp.status_code == 200:
+                    cands = resp.json().get("candidates") or []
+                    parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
+                    raw_txt = str(parts[0].get("text") or "").strip() if parts else ""
+                    if raw_txt:
+                        return raw_txt, model
+                    err_s = f"{model}: HTTP 200 empty content"
+                else:
+                    try:
+                        err_msg = str((resp.json().get("error") or {}).get("message") or resp.text)[:140]
+                    except Exception:
+                        err_msg = resp.text[:140]
+                    err_s = f"{model}: HTTP {resp.status_code} ({err_msg})"
+                    if resp.status_code in (429, 503):
+                        time.sleep(2.0)
+                print(f"[SELF-EVOLVE] Gemini attempt failed -> {err_s}")
+                errors.append(err_s)
+            except Exception as exc:
+                err_s = f"{model}: {str(exc)[:140]}"
+                print(f"[SELF-EVOLVE] Gemini attempt error -> {err_s}")
+                errors.append(err_s)
+        return None
+
+    res = _try_list(initial_models)
+    if res is not None:
+        return res
+
+    discovered = _discover_gemini_models(api_key, prefer_pro=prefer_pro)
+    if discovered:
+        print(f"[SELF-EVOLVE] Auto-discovered live Gemini models: {discovered[:8]}")
+        res2 = _try_list(discovered[:6])
+        if res2 is not None:
+            return res2
+
+    raise RuntimeError("Gemini yanıt vermedi -> " + " | ".join(errors[:5]))
 
 
 def _architect_models() -> list[str]:
     arch = os.getenv("GEMINI_ARCHITECT_MODEL", "gemini-2.5-pro").strip() or "gemini-2.5-pro"
     flash = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-    return list(dict.fromkeys([arch, flash, "gemini-2.5-flash", "gemini-2.0-flash"]))
+    return list(dict.fromkeys([arch, flash, "gemini-2.5-flash", "gemini-2.5-flash-lite"]))
 
 
 def _coder_models(decision_tier: str) -> list[str]:
     arch = os.getenv("GEMINI_ARCHITECT_MODEL", "gemini-2.5-pro").strip() or "gemini-2.5-pro"
     flash = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
     if str(decision_tier).upper() == "MAJOR":
-        return list(dict.fromkeys([arch, flash, "gemini-2.5-flash", "gemini-2.0-flash"]))
-    return list(dict.fromkeys([flash, arch, "gemini-2.5-flash", "gemini-2.0-flash"]))
+        return list(dict.fromkeys([arch, flash, "gemini-2.5-flash", "gemini-2.5-flash-lite"]))
+    return list(dict.fromkeys([flash, arch, "gemini-2.5-flash", "gemini-2.5-flash-lite"]))
 
 
 def _reviewer_models() -> list[str]:
     rev = os.getenv("GEMINI_REVIEWER_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-    return list(dict.fromkeys([rev, "gemini-2.5-flash", "gemini-2.0-flash"]))
+    return list(dict.fromkeys([rev, "gemini-2.5-flash", "gemini-2.5-flash-lite"]))
 
 
 def _ask_architect_plan(
@@ -736,7 +813,14 @@ def _ask_architect_plan(
         "}\n"
     )
     try:
-        raw_txt, used_model = _call_gemini(prompt, models=_architect_models(), max_tokens=4096, temperature=0.25, timeout=75.0)
+        raw_txt, used_model = _call_gemini(
+            prompt,
+            models=_architect_models(),
+            max_tokens=4096,
+            temperature=0.25,
+            timeout=75.0,
+            prefer_pro=True,
+        )
         plan = _parse_json_response(raw_txt)
         files = [
             _normalize_rel_path(f)
@@ -845,6 +929,7 @@ def _ask_coder_for_patch(
         max_tokens=16384,
         temperature=0.2,
         timeout=110.0,
+        prefer_pro=(str(arch_plan.get("decision_tier", "")).upper() == "MAJOR"),
     )
     plan = _parse_json_response(raw_txt)
     plan["_coder_model"] = used_model
