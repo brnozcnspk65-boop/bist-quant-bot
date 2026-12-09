@@ -675,7 +675,7 @@ def _discover_gemini_models(api_key: str, prefer_pro: bool = False) -> list[str]
         is_lite = "lite" in low
         is_preview = ("preview" in low) or ("exp" in low)
         if ver >= 4.0:
-            role_score = 4 if is_neon else (3 if is_carbon else (2 if is_hydrogen else 1))
+            role_score = 4 if is_hydrogen else (3 if is_neon else (2 if is_carbon else 1))
         else:
             role_score = (2 if is_pro else (1 if is_flash else 0)) if prefer_pro else (2 if (is_flash and not is_lite) else (1 if is_pro else 0))
         stable_score = 0 if is_preview else 1
@@ -696,15 +696,18 @@ def _call_gemini(
     timeout: float = 120.0,
     prefer_pro: bool = False,
 ) -> tuple[str, str]:
-    """Call Gemini REST API with Gemini 4 Neon primary, Gemini 4 API compliance, live discovery, and dead-model cache."""
+    """Call Gemini REST API with Gemini 4 Hydrogen (thinkingLevel=HIGH) primary, live discovery, and dead-model cache."""
     global _LAST_WORKING_MODEL
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY GitHub Secrets içinde tanımlı değil.")
-    preferred_model = os.getenv("GEMINI_MODEL", "gemini-4-neon").strip() or "gemini-4-neon"
+    preferred_model = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen"
+    thinking_level = os.getenv("GEMINI_THINKING_LEVEL", "HIGH").strip().upper() or "HIGH"
+    if thinking_level not in ("LOW", "MEDIUM", "HIGH", "XHIGH"):
+        thinking_level = "HIGH"
     raw_initial = list(
         models
-        or [preferred_model, "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
+        or [preferred_model, "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
     )
     if _LAST_WORKING_MODEL and _LAST_WORKING_MODEL not in raw_initial:
         raw_initial = [_LAST_WORKING_MODEL, *raw_initial]
@@ -722,12 +725,14 @@ def _call_gemini(
                 continue
             tried.add(model)
             is_g4 = _is_gemini4_model(model)
-            # Gemini 4 (Neon/Hydrogen/Carbon): omit temperature, reserve 64K shared thinking+output budget, allow deeper reasoning time
+            # Gemini 4 (Hydrogen/Neon/Carbon): omit temperature, set thinkingConfig.thinkingLevel=HIGH, reserve 64K shared budget
             gen_cfg: dict[str, Any] = {
                 "maxOutputTokens": max(int(max_tokens), 65536) if is_g4 else int(max_tokens),
                 "responseMimeType": "application/json",
             }
-            if not is_g4:
+            if is_g4:
+                gen_cfg["thinkingConfig"] = {"thinkingLevel": thinking_level}
+            else:
                 gen_cfg["temperature"] = temperature
             eff_timeout = max(float(timeout), 240.0) if is_g4 else float(timeout)
             try:
@@ -782,22 +787,22 @@ def _call_gemini(
 
 
 def _architect_models() -> list[str]:
-    arch = os.getenv("GEMINI_ARCHITECT_MODEL", "gemini-4-neon").strip() or "gemini-4-neon"
-    main_m = os.getenv("GEMINI_MODEL", "gemini-4-neon").strip() or "gemini-4-neon"
-    return list(dict.fromkeys([arch, main_m, "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
+    arch = os.getenv("GEMINI_ARCHITECT_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen"
+    main_m = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen"
+    return list(dict.fromkeys([arch, main_m, "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
 
 
 def _coder_models(decision_tier: str) -> list[str]:
-    arch = os.getenv("GEMINI_ARCHITECT_MODEL", "gemini-4-neon").strip() or "gemini-4-neon"
-    main_m = os.getenv("GEMINI_MODEL", "gemini-4-neon").strip() or "gemini-4-neon"
+    arch = os.getenv("GEMINI_ARCHITECT_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen"
+    main_m = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen"
     if str(decision_tier).upper() == "MAJOR":
-        return list(dict.fromkeys([arch, main_m, "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
-    return list(dict.fromkeys([main_m, arch, "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
+        return list(dict.fromkeys([arch, main_m, "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
+    return list(dict.fromkeys([main_m, arch, "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
 
 
 def _reviewer_models() -> list[str]:
-    rev = os.getenv("GEMINI_REVIEWER_MODEL", "gemini-4-neon").strip() or "gemini-4-neon"
-    return list(dict.fromkeys([rev, "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
+    rev = os.getenv("GEMINI_REVIEWER_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen"
+    return list(dict.fromkeys([rev, "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
 
 
 def _ask_architect_plan(

@@ -18,8 +18,8 @@ def is_gemini_configured() -> bool:
 def get_ai_engine_label() -> str:
     if not is_gemini_configured():
         return "Quant AI Analist Motoru"
-    m = os.getenv("GEMINI_MODEL", "gemini-4-neon").strip() or "gemini-4-neon"
-    return "Gemini 4 Neon + Quant Engine" if m == "gemini-4-neon" else f"Gemini ({m}) + Quant Engine"
+    m = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen"
+    return "Gemini 4 Hydrogen (High) + Quant Engine" if m == "gemini-4-hydrogen" else f"Gemini ({m}) + Quant Engine"
 
 
 def _build_quant_narrative(report: dict[str, Any], regime: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -148,9 +148,12 @@ def generate_ai_stock_brief(report: dict[str, Any], regime: dict[str, Any] | Non
     if not api_key:
         return fallback
 
-    pref_model = os.getenv("GEMINI_MODEL", "gemini-4-neon").strip() or "gemini-4-neon"
+    pref_model = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen"
+    thinking_level = os.getenv("GEMINI_THINKING_LEVEL", "HIGH").strip().upper() or "HIGH"
+    if thinking_level not in ("LOW", "MEDIUM", "HIGH", "XHIGH"):
+        thinking_level = "HIGH"
     models_to_try = list(
-        dict.fromkeys([pref_model, "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"])
+        dict.fromkeys([pref_model, "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"])
     )
     prompt = (
         "Sen deneyimli bir Borsa İstanbul (BIST) kantitatif hisse analistisin. "
@@ -174,7 +177,11 @@ def generate_ai_stock_brief(report: dict[str, Any], regime: dict[str, Any] | Non
         used_model = pref_model
         for model in models_to_try:
             is_g4 = model.lower().startswith("gemini-4")
-            gen_cfg: dict[str, Any] = {"maxOutputTokens": 4096} if is_g4 else {"temperature": 0.35, "maxOutputTokens": 420}
+            gen_cfg: dict[str, Any] = (
+                {"maxOutputTokens": 8192, "thinkingConfig": {"thinkingLevel": thinking_level}}
+                if is_g4
+                else {"temperature": 0.35, "maxOutputTokens": 420}
+            )
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
             resp = httpx.post(
                 url,
@@ -182,7 +189,7 @@ def generate_ai_stock_brief(report: dict[str, Any], regime: dict[str, Any] | Non
                     "contents": [{"parts": [{"text": prompt}]}],
                     "generationConfig": gen_cfg,
                 },
-                timeout=25.0 if is_g4 else 12.0,
+                timeout=35.0 if is_g4 else 12.0,
             )
             if resp.status_code == 200:
                 used_model = model
