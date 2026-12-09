@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>BIST Quant — 649 Borsa İstanbul Hissesi &amp; Akıllı Sinyal Uygulaması</title>
-  <meta name="description" content="Borsa İstanbul'daki tüm 649 hisse için sade, hızlı, mobil uyumlu teknik analiz, tepki sinyali, ATR risk planı, portföy ve backtest uygulaması." />
+  <meta name="description" content="Borsa İstanbul'daki tüm 649 hisse için sade, hızlı, akıcı teknik analiz, tepki sinyalleri, ATR risk planı, portföy ve backtest uygulaması." />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -12,7 +12,6 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <!-- ==================== COMPACT HEADER ==================== -->
   <header class="app-header">
     <div class="header-inner">
       <div class="brand" onclick="switchView('market')">
@@ -30,8 +29,8 @@
 
       <div class="header-actions">
         <div class="ccy-switch" role="group" aria-label="Para birimi">
-          <button class="ccy-btn active" data-ccy="TRY">₺</button>
-          <button class="ccy-btn" data-ccy="USD">$</button>
+          <button class="ccy-btn active" data-ccy="TRY">₺ TL</button>
+          <button class="ccy-btn" data-ccy="USD">$ USD</button>
         </div>
         <button id="theme-toggle" class="icon-btn" title="Tema değiştir" aria-label="Tema değiştir">☀️</button>
       </div>
@@ -40,12 +39,11 @@
 
   <main class="app-main">
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
-    <datalist id="bist-symbol-list"></datalist>
 
-    <!-- ==================== VIEW 1: PİYASA (649 HİSSE) ==================== -->
+    <!-- ==================== VIEW 1: PİYASA (ALL 649 BIST) ==================== -->
     <section id="view-market" class="view-panel active">
-      <!-- Compact Market Pulse -->
-      <div class="card pulse-card">
+      <!-- Clean Market Mood Card -->
+      <div class="card">
         <div class="pulse-top">
           <div class="pulse-index">
             <span class="pulse-label">XU100</span>
@@ -55,39 +53,44 @@
           </div>
           <span class="regime-pill" id="m-regime">Yükleniyor…</span>
         </div>
+        <p class="pulse-guide" id="m-guide">Borsa İstanbul verileri hazırlanıyor…</p>
         <div class="breadth-track" id="m-breadth-bar">
           <div class="b-up" style="width:40%"></div>
           <div class="b-flat" style="width:20%"></div>
           <div class="b-down" style="width:40%"></div>
         </div>
-        <div class="pulse-meta mono">
-          <span id="m-breadth-txt">649 hisse yükleniyor…</span>
-          <span id="m-rsi">Ort. RSI —</span>
+        <div class="pulse-stats mono">
+          <span id="m-breadth-txt">649 hisse</span>
+          <span id="m-sigs">—</span>
         </div>
       </div>
 
-      <!-- Search Row -->
-      <div class="search-row">
-        <div class="search-box">
-          <span class="search-icon" aria-hidden="true">🔍</span>
-          <input id="q-search" type="search" placeholder="649 hissede ara (THYAO, KONTR, ALTIN…)" autocomplete="off" />
+      <!-- Instant Search Bar (Zero Datalist Bloat) -->
+      <div class="search-wrap">
+        <div class="search-row">
+          <div class="search-box">
+            <span class="search-icon" aria-hidden="true">🔍</span>
+            <input id="q-search" type="search" placeholder="649 hissede ara (THYAO, RNPOL, ALTIN…)" autocomplete="off" />
+            <button id="q-clear" class="search-clear hidden" aria-label="Aramayı temizle">✕</button>
+          </div>
+          <button id="btn-toggle-filters" class="btn btn-secondary">Filtre</button>
+          <button id="btn-refresh" class="icon-btn" title="Canlı yenile" aria-label="Yenile">↻</button>
         </div>
-        <button id="btn-toggle-filters" class="btn btn-secondary" title="Gelişmiş filtreler">Filtre ▾</button>
-        <button id="btn-refresh" class="icon-btn" title="Verileri yenile" aria-label="Yenile">↻</button>
+        <div id="q-suggest" class="suggest-box hidden"></div>
       </div>
 
-      <!-- Simple Single-Row Filter Chips -->
-      <div class="chip-scroll" id="quick-chips">
-        <button class="chip active" data-qf="ALL">Tümü <span class="chip-num mono" id="qc-all">649</span></button>
-        <button class="chip" data-qf="BUY">🟢 AL <span class="chip-num mono" id="qc-buy">0</span></button>
-        <button class="chip" data-qf="MR">⚡ Tepki AL <span class="chip-num mono" id="qc-mr">0</span></button>
+      <!-- Quick Single-Line Filter Chips -->
+      <div class="chip-scroll">
+        <button class="chip active" data-qf="ALL">Tümü <span class="mono" id="qc-all">649</span></button>
+        <button class="chip" data-qf="BUY">🟢 AL Fırsatı <span class="mono" id="qc-buy">0</span></button>
+        <button class="chip" data-qf="MR">⚡ Tepki AL <span class="mono" id="qc-mr">0</span></button>
         <button class="chip" data-qf="BIST30">BIST 30</button>
         <button class="chip" data-qf="BIST100">BIST 100</button>
         <button class="chip" data-qf="BYF">BYF &amp; Altın</button>
         <button class="chip" data-qf="SAFE">Güvenli Pazar</button>
       </div>
 
-      <!-- Collapsible Extra Filters Drawer -->
+      <!-- Optional Advanced Drawer -->
       <div id="filter-drawer" class="filter-drawer hidden">
         <label class="field">
           <span>Pazar</span>
@@ -109,78 +112,52 @@
           <select id="f-sort">
             <option value="score_desc" selected>En Yüksek Skor</option>
             <option value="mr_desc">En Güçlü Tepki AL</option>
-            <option value="chg_desc">En Çok Yükselen</option>
-            <option value="chg_asc">En Çok Düşen</option>
-            <option value="rsi_asc">En Düşük RSI (Aşırı Satım)</option>
+            <option value="chg_desc">Günün En Çok Yükselenleri</option>
+            <option value="chg_asc">Günün En Çok Düşenleri</option>
+            <option value="rsi_asc">Aşırı Satım (Düşük RSI)</option>
             <option value="sym_asc">Alfabetik (A → Z)</option>
           </select>
         </label>
-        <label class="field">
-          <span>Sayfa Boyutu</span>
-          <select id="f-pagesize">
-            <option value="40" selected>40 Hisse</option>
-            <option value="100">100 Hisse</option>
-            <option value="1000">Tümü (649)</option>
-          </select>
-        </label>
         <div class="drawer-actions">
-          <a class="btn btn-secondary btn-sm" href="/api/export/signals.csv?universe=bist_tum" download>📥 Excel CSV İndir (649)</a>
-          <button id="btn-sync-cat" class="btn btn-secondary btn-sm">🔄 Yeni Halka Arzları Çek</button>
-          <button id="btn-clear-filters" class="btn btn-secondary btn-sm">Filtreleri Temizle</button>
+          <a class="btn btn-secondary btn-sm" href="/api/export/signals.csv?universe=bist_tum" download>📥 Excel CSV (649)</a>
+          <button id="btn-sync-cat" class="btn btn-secondary btn-sm">🔄 Halka Arzları Güncelle</button>
+          <button id="btn-clear-filters" class="btn btn-secondary btn-sm">Sıfırla</button>
         </div>
       </div>
 
-      <!-- Today's Highlights (Clean horizontal mini cards) -->
-      <div id="highlights-wrap" class="highlights-wrap">
+      <!-- Today's Highlights Carousel -->
+      <div id="highlights-wrap">
         <div class="section-label">
-          <span>Öne Çıkan Fırsatlar (AL &amp; ⚡ Tepki)</span>
-          <span class="mono" style="font-weight:500">Detay için dokun</span>
+          <span>Günün Öne Çıkanları</span>
+          <span style="font-weight:500">İncelemek için dokun</span>
         </div>
         <div id="hl-strip" class="hl-scroll"></div>
       </div>
 
-      <!-- Clean Dual-Layout Stock List -->
-      <div class="card stock-list-card">
-        <div id="mobile-stock-list" class="stock-mobile-list">
-          <div class="empty-msg">649 Borsa İstanbul hissesi yükleniyor…</div>
+      <!-- Single-Renderer Stock List (No Duplicate DOM!) -->
+      <div class="card list-card">
+        <div class="list-head-bar">
+          <span class="mono" id="list-count-lbl">Yükleniyor…</span>
+          <span class="mono" id="list-asof">—</span>
         </div>
-
-        <div class="stock-desktop-wrap">
-          <table class="clean-table">
-            <thead>
-              <tr>
-                <th>Hisse</th>
-                <th>Sinyal</th>
-                <th class="num">Skor</th>
-                <th class="num" id="th-px">Fiyat (₺)</th>
-                <th class="num">Gün %</th>
-                <th class="num">Tepki / RSI</th>
-                <th class="num">Stop · H1 / H2</th>
-              </tr>
-            </thead>
-            <tbody id="desktop-stock-body">
-              <tr><td colspan="7" class="empty-msg">649 hisse yükleniyor…</td></tr>
-            </tbody>
-          </table>
+        <div id="stock-list-container">
+          <div class="skeleton"></div>
+          <div class="skeleton"></div>
+          <div class="skeleton"></div>
+          <div class="skeleton"></div>
         </div>
-
-        <div class="pager-bar">
-          <span class="mono" id="pager-info">—</span>
-          <div style="display:flex;gap:6px;align-items:center">
-            <button id="pg-prev" class="btn btn-secondary btn-sm">← Önceki</button>
-            <span class="mono" id="pg-num">1 / 1</span>
-            <button id="pg-next" class="btn btn-secondary btn-sm">Sonraki →</button>
-          </div>
+        <div id="load-more-bar" class="load-more-bar hidden">
+          <button id="btn-load-more" class="btn btn-secondary btn-full">Daha Fazla Göster (+30)</button>
         </div>
       </div>
     </section>
 
-    <!-- ==================== VIEW 2: ANALİZ (TEK HİSSE) ==================== -->
+    <!-- ==================== VIEW 2: ANALİZ ==================== -->
     <section id="view-analyze" class="view-panel">
       <div class="an-topbar">
         <button class="btn btn-secondary btn-sm" onclick="switchView('market')">← Piyasa</button>
-        <input id="an-sym-input" type="text" value="THYAO" list="bist-symbol-list" style="width:115px;text-transform:uppercase;font-weight:700" aria-label="Hisse sembolü" />
-        <button id="btn-an-go" class="btn btn-primary btn-sm">Analiz Et</button>
+        <input id="an-sym-input" type="text" value="THYAO" style="width:108px;text-transform:uppercase;font-weight:700" aria-label="Hisse sembolü" />
+        <button id="btn-an-go" class="btn btn-primary btn-sm">Aç</button>
         <div style="margin-left:auto;display:flex;gap:4px">
           <button class="chip an-tf active" data-tf="1d" style="padding:5px 10px">1G</button>
           <button class="chip an-tf" data-tf="4h" style="padding:5px 10px">4S</button>
@@ -190,15 +167,15 @@
 
       <div class="an-desktop-grid">
         <div style="display:flex;flex-direction:column;gap:12px">
-          <!-- Hero & Chart Card -->
+          <!-- Hero & Candlestick Chart Card -->
           <div class="card">
             <div class="an-hero">
-              <div>
+              <div style="min-width:0">
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                   <h2 class="an-sym-title" id="an-title">THYAO</h2>
                   <span class="sig-badge" id="an-sig">—</span>
                 </div>
-                <div class="muted" id="an-sub" style="font-size:12.5px;margin-top:2px">Yükleniyor…</div>
+                <div class="muted" id="an-sub" style="font-size:12px;margin-top:2px">Yükleniyor…</div>
               </div>
               <div>
                 <div class="an-price-big mono" id="an-px">—</div>
@@ -206,128 +183,133 @@
               </div>
             </div>
 
-            <div class="canvas-box" style="margin-top:12px">
-              <canvas id="price-chart" height="270"></canvas>
+            <div class="verdict-box" id="an-verdict">Teknik, temel ve rejim sinyalleri yükleniyor…</div>
+
+            <div class="chart-legend mono">
+              <span><i class="dot" style="background:#38bdf8"></i>EMA21</span>
+              <span><i class="dot" style="background:#f59e0b"></i>EMA50</span>
+              <span><i class="dot" style="background:#f43f5e"></i>Stop</span>
+              <span><i class="dot" style="background:#10b981"></i>H1</span>
+              <span><i class="dot" style="background:#14b8a6"></i>H2</span>
+            </div>
+
+            <div class="canvas-box">
+              <canvas id="price-chart" height="250"></canvas>
               <div id="chart-tip" class="chart-tip hidden mono"></div>
             </div>
-            <div class="canvas-box" style="margin-top:6px;border-top:1px solid var(--border);padding-top:4px">
-              <canvas id="rsi-chart" height="86"></canvas>
+            <div class="canvas-box" style="margin-top:4px;border-top:1px solid var(--border);padding-top:4px">
+              <canvas id="rsi-chart" height="74"></canvas>
             </div>
           </div>
 
-          <!-- 3-Box Risk & Trade Plan -->
+          <!-- Trade & Risk Plan with Instant Budget Switcher -->
           <div class="card">
             <div class="card-header">
-              <h3 class="card-title">İşlem &amp; Risk Planı</h3>
+              <h3 class="card-title">Örnek İşlem &amp; Risk Planı</h3>
               <span class="muted mono" id="an-lot-meta" style="font-size:11.5px">—</span>
             </div>
-            <div class="plan-trio" id="an-plan-trio"></div>
+            <div class="cap-pills" id="cap-pills">
+              <button class="cap-pill" data-cap="50000">₺50B</button>
+              <button class="cap-pill" data-cap="100000">₺100B</button>
+              <button class="cap-pill active" data-cap="250000">₺250B</button>
+              <button class="cap-pill" data-cap="500000">₺500B</button>
+            </div>
+            <div class="plan-grid" id="an-plan-grid"></div>
+            <div id="an-sr-strip" class="sr-strip mono hidden"></div>
             <div class="an-cta-row">
               <button id="btn-an-buy" class="btn btn-buy">Sanal Portföye Al</button>
-              <button id="btn-an-bt" class="btn btn-secondary">2Y Backtest Yap</button>
+              <button id="btn-an-bt" class="btn btn-secondary">2Y Test Et</button>
             </div>
           </div>
         </div>
 
         <div style="display:flex;flex-direction:column;gap:12px">
-          <!-- 5-Pillar Visual Breakdown -->
+          <!-- Clear Why & Scores -->
           <div class="card">
             <div class="card-header">
-              <h3 class="card-title">Teknik Skor Dağılımı</h3>
-              <strong class="mono" id="an-score-big" style="font-size:17px">—</strong>
+              <h3 class="card-title">Karar Özeti &amp; Teknik Güç</h3>
+              <strong class="mono" id="an-score-big" style="font-size:16px">—</strong>
             </div>
             <div id="an-pillars" class="pillar-list"></div>
+            <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">
+              <ul id="an-reasons" class="bullet-list"></ul>
+              <ul id="an-warnings" class="bullet-list warn" style="margin-top:7px"></ul>
+            </div>
           </div>
 
-          <!-- Collapsible Details: USD, ML & Fundamentals -->
-          <details class="clean-accordion" open>
-            <summary>USD Analiz, Yapay Zekâ (ML) &amp; Temel Oranlar</summary>
-            <div class="acc-body">
-              <div class="kv-grid" id="an-intel-grid"></div>
+          <!-- Clean Fundamentals, USD, ML & KAP -->
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">Temel, Dolar &amp; Yapay Zekâ Özeti</h3>
             </div>
-          </details>
-
-          <!-- Collapsible Details: Reasons, Warnings & KAP News -->
-          <details class="clean-accordion">
-            <summary>Gerekçeler, Uyarılar &amp; KAP Haberleri</summary>
-            <div class="acc-body">
-              <ul id="an-reasons" class="bullet-list"></ul>
-              <ul id="an-warnings" class="bullet-list warn" style="margin-top:8px"></ul>
-              <div id="an-kap" style="margin-top:10px;font-size:12px"></div>
-            </div>
-          </details>
+            <div class="kv-grid" id="an-intel-grid"></div>
+            <div id="an-kap" style="margin-top:10px;font-size:12px"></div>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- ==================== VIEW 3: SANAL PORTFÖY ==================== -->
+    <!-- ==================== VIEW 3: PORTFÖY ==================== -->
     <section id="view-portfolio" class="view-panel">
-      <div class="card wallet-hero">
-        <div class="card-header" style="margin-bottom:0">
-          <span class="muted" style="font-size:12.5px;font-weight:600">Sanal Portföy Toplam Varlık</span>
-          <span class="mono muted" id="pf-limit" style="font-size:12px">0 / 8 pozisyon</span>
+      <div class="card">
+        <div class="card-header" style="margin-bottom:4px">
+          <span class="muted" style="font-size:12.5px;font-weight:600">Sanal Portföy Varlığınız</span>
+          <span class="mono muted" id="pf-limit" style="font-size:12px">0 / 8</span>
         </div>
         <div class="wallet-bal mono" id="pf-equity">₺250.000,00</div>
-        <div class="mono" id="pf-pnl" style="font-size:13px;font-weight:600">—</div>
+        <div class="mono" id="pf-pnl" style="font-size:13px;font-weight:600;margin-bottom:10px">—</div>
         <div class="kv-grid" id="pf-sub-grid"></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
           <button id="btn-pf-refresh" class="btn btn-primary btn-sm">Fiyatları Güncelle</button>
           <button id="btn-pf-reset" class="btn btn-secondary btn-sm">Sıfırla</button>
         </div>
       </div>
 
-      <div class="card" style="padding:0;overflow:hidden">
-        <div style="padding:13px 16px;border-bottom:1px solid var(--border)">
-          <h3 class="card-title">Açık Pozisyonlar</h3>
-        </div>
+      <div class="card list-card">
+        <div class="list-head-bar"><strong style="color:var(--text)">Açık Pozisyonlar</strong></div>
         <div id="pf-pos-list"><div class="empty-msg">Henüz açık pozisyon yok.</div></div>
       </div>
 
-      <details class="clean-accordion">
-        <summary>İşlem Geçmişi</summary>
-        <div class="acc-body" id="pf-hist-list"><div class="empty-msg">İşlem geçmişi boş.</div></div>
-      </details>
+      <div class="card list-card">
+        <div class="list-head-bar"><strong style="color:var(--text)">Son İşlemler</strong></div>
+        <div id="pf-hist-list" style="padding:0 14px"><div class="empty-msg">İşlem geçmişi boş.</div></div>
+      </div>
     </section>
 
-    <!-- ==================== VIEW 4: ARAÇLAR (SEKTÖR, BACKTEST, KORELASYON, AYARLAR) ==================== -->
+    <!-- ==================== VIEW 4: ARAÇLAR ==================== -->
     <section id="view-tools" class="view-panel">
       <div class="chip-scroll">
-        <button class="chip tool-tab active" data-tool="sectors">Sektör Haritası</button>
-        <button class="chip tool-tab" data-tool="backtest">Backtest &amp; Monte Carlo</button>
+        <button class="chip tool-tab active" data-tool="sectors">Sektörler</button>
+        <button class="chip tool-tab" data-tool="backtest">Geçmiş Testi</button>
         <button class="chip tool-tab" data-tool="corr">Korelasyon</button>
         <button class="chip tool-tab" data-tool="settings">Ayarlar &amp; Bot</button>
       </div>
 
-      <!-- Tool 1: Sectors -->
       <div id="tool-sectors" class="tool-pane">
         <div id="sector-grid" class="sector-grid"></div>
       </div>
 
-      <!-- Tool 2: Backtest & Monte Carlo -->
       <div id="tool-backtest" class="tool-pane hidden" style="display:flex;flex-direction:column;gap:12px">
         <div class="card">
           <div class="chip-scroll" style="margin-bottom:12px">
             <button class="chip bt-mode active" data-bt="single">Tek Hisse</button>
-            <button class="chip bt-mode" data-bt="portfolio">PPF Portföy (BIST 30)</button>
+            <button class="chip bt-mode" data-bt="portfolio">BIST 30 + %42 PPF</button>
             <button class="chip bt-mode" data-bt="walkforward">Walk-Forward</button>
           </div>
-
           <div id="bt-form-single" class="form-grid">
-            <label class="field"><span>Hisse</span><input id="bt-sym" type="text" value="TUPRS" list="bist-symbol-list" /></label>
+            <label class="field"><span>Hisse</span><input id="bt-sym" type="text" value="TUPRS" /></label>
             <label class="field"><span>Süre</span><select id="bt-per"><option value="1y">1 Yıl</option><option value="2y" selected>2 Yıl</option><option value="3y">3 Yıl</option></select></label>
             <label class="field"><span>Sermaye (₺)</span><input id="bt-cap" type="number" value="250000" step="25000" /></label>
             <button id="btn-run-bt" class="btn btn-primary">Test Et</button>
           </div>
-
           <div id="bt-form-portfolio" class="form-grid hidden">
             <label class="field"><span>Evren</span><select id="pbt-u"><option value="bist30" selected>BIST 30</option><option value="quick">İlk 10</option></select></label>
             <label class="field"><span>Süre</span><select id="pbt-p"><option value="1y">1 Yıl</option><option value="2y" selected>2 Yıl</option></select></label>
-            <label class="field"><span>PPF Faizi (%)</span><input id="pbt-ppf" type="number" value="42" /></label>
+            <label class="field"><span>PPF Faizi %</span><input id="pbt-ppf" type="number" value="42" /></label>
             <button id="btn-run-pbt" class="btn btn-primary">Portföy Testi</button>
           </div>
-
           <div id="bt-form-walkforward" class="form-grid hidden">
-            <label class="field"><span>Hisse</span><input id="wf-sym" type="text" value="ASELS" list="bist-symbol-list" /></label>
+            <label class="field"><span>Hisse</span><input id="wf-sym" type="text" value="ASELS" /></label>
             <label class="field"><span>Süre</span><select id="wf-p"><option value="2y">2 Yıl</option><option value="3y" selected>3 Yıl</option></select></label>
             <button id="btn-run-wf" class="btn btn-primary">Walk-Forward</button>
           </div>
@@ -337,16 +319,15 @@
 
         <div id="bt-charts-wrap" class="card hidden">
           <div class="card-header"><h3 class="card-title" id="bt-chart-lbl">Sermaye Eğrisi</h3></div>
-          <div class="canvas-box"><canvas id="equity-chart" height="220"></canvas></div>
-          <div class="card-header" style="margin-top:14px"><h3 class="card-title">Monte Carlo (1.000 Senaryo)</h3><span class="mono muted" id="mc-lbl" style="font-size:11.5px">—</span></div>
-          <div class="canvas-box"><canvas id="mc-chart" height="200"></canvas></div>
+          <div class="canvas-box"><canvas id="equity-chart" height="210"></canvas></div>
+          <div class="card-header" style="margin-top:12px"><h3 class="card-title">Monte Carlo Stres Testi (1.000 Senaryo)</h3><span class="mono muted" id="mc-lbl" style="font-size:11.5px">—</span></div>
+          <div class="canvas-box"><canvas id="mc-chart" height="190"></canvas></div>
         </div>
       </div>
 
-      <!-- Tool 3: Correlation -->
       <div id="tool-corr" class="tool-pane hidden">
         <div class="card" style="display:flex;flex-direction:column;gap:12px">
-          <h3 class="card-title" style="margin:0">60 Günlük Korelasyon Matrisi</h3>
+          <h3 class="card-title" style="margin:0">60 Günlük Benzerlik (Korelasyon) Matrisi</h3>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <input id="corr-syms" type="text" value="THYAO,ASELS,TUPRS,GARAN,BIMAS,TOASO" style="flex:1;min-width:190px" />
             <button id="btn-corr" class="btn btn-primary btn-sm">Hesapla</button>
@@ -355,7 +336,6 @@
         </div>
       </div>
 
-      <!-- Tool 4: Settings & Bot Console -->
       <div id="tool-settings" class="tool-pane hidden" style="display:flex;flex-direction:column;gap:12px">
         <div class="card">
           <div class="card-header">
@@ -363,16 +343,15 @@
             <button id="btn-save-set" class="btn btn-primary btn-sm">Kaydet</button>
           </div>
           <div class="form-grid">
-            <label class="field"><span>İşlem Riski (%)</span><input id="s-risk" type="number" step="0.1" min="0.25" max="5" /></label>
-            <label class="field"><span>Maks. Pozisyon (%)</span><input id="s-maxp" type="number" step="1" min="5" max="40" /></label>
-            <label class="field"><span>Maks. Açık Hisse</span><input id="s-maxo" type="number" min="1" max="20" /></label>
+            <label class="field"><span>İşlem Riski %</span><input id="s-risk" type="number" step="0.1" min="0.25" max="5" /></label>
+            <label class="field"><span>Maks. Hisse %</span><input id="s-maxp" type="number" step="1" min="5" max="40" /></label>
+            <label class="field"><span>Maks. Pozisyon</span><input id="s-maxo" type="number" min="1" max="20" /></label>
             <label class="field"><span>ATR Stop Çarpanı</span><input id="s-atr" type="number" step="0.1" min="1" max="4" /></label>
           </div>
         </div>
-
         <div class="card" style="display:flex;flex-direction:column;gap:10px">
           <div class="card-header" style="margin-bottom:0">
-            <h3 class="card-title">Telegram Komut Testi &amp; 18:15 Raporu</h3>
+            <h3 class="card-title">Bot Komut Testi</h3>
             <button id="btn-eod-now" class="btn btn-secondary btn-sm">Gün Sonu Özeti</button>
           </div>
           <div style="display:flex;gap:8px">
@@ -385,7 +364,6 @@
     </section>
   </main>
 
-  <!-- ==================== MOBILE BOTTOM NAVIGATION ==================== -->
   <nav class="bottom-nav" aria-label="Mobil alt menü">
     <button class="bnav-btn active" data-view="market"><span class="bnav-ico">📈</span><span>Piyasa</span></button>
     <button class="bnav-btn" data-view="analyze"><span class="bnav-ico">🔍</span><span>Analiz</span></button>

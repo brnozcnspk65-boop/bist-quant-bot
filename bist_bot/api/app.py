@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import os
+import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -195,12 +198,14 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         lifespan=_lifespan,
     )
 
+    app.add_middleware(GZipMiddleware, minimum_size=512)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    _analyze_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
     def _get_provider(demo: bool = False):
         return demo_provider if demo else yahoo_provider
@@ -458,11 +463,34 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         demo: bool = Query(False),
     ) -> dict[str, Any]:
         clean = normalize_symbol(symbol)
+        cache_key = f"{clean}:{timeframe}:{bars}:{include_ml}:{include_kap}:{demo}"
+        now_ts = time.time()
+        if not refresh and cache_key in _analyze_cache:
+            cached_at, cached_payload = _analyze_cache[cache_key]
+            if now_ts - cached_at < 90:
+                return cached_payload
+
         prov = _get_provider(demo)
         rt = settings_store.load()
-        res = prov.get_ohlcv(clean, timeframe=timeframe, force_refresh=refresh)
-        if res.df.empty or len(res.df) < 25:
-            raise HTTPException(status_code=404, detail=f"{clean} için yeterli veri bulunamadı.")
+        equity = portfolio.get_summary()["total_equity"]
+
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            f_ohlcv = pool.submit(prov.get_ohlcv, clean, timeframe=timeframe, force_refresh=refresh)
+            f_bench = pool.submit(prov.get_benchmark, timeframe="1d", force_refresh=refresh)
+            f_4h = pool.submit(prov.get_ohlcv, clean, timeframe="4h", force_refresh=refresh) if timeframe == "1d" else None
+            f_fund = pool.submit(fund_provider.get_fundamentals, clean, force_refresh=refresh) if not demo else None
+            f_kap = pool.submit(kap_monitor.fetch_catalysts, clean, force_refresh=refresh) if (include_kap and not demo) else None
+            f_usd = pool.submit(fetch_usdtry, prov, period="2y") if (timeframe == "1d" and not demo) else None
+
+            res = f_ohlcv.result()
+            if res.df.empty or len(res.df) < 25:
+                raise HTTPException(status_code=404, detail=f"{clean} için yeterli veri bulunamadı.")
+
+            bench_daily = f_bench.result()
+            res_4h = f_4h.result() if f_4h else None
+            fund_prof = f_fund.result() if f_fund else None
+            kap_res = f_kap.result() if f_kap else None
+            usd_df = f_usd.result() if f_usd else None
 
         analysis_df, analysis_source = (
             (res.df, res.source)
@@ -472,18 +500,10 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             )
         )
 
-        bench_daily = prov.get_benchmark(timeframe="1d", force_refresh=refresh)
         regime = evaluate_market_regime(bench_daily.df)
         bench_rs = bench_daily.df if timeframe == "1d" else None
+        df_4h = res_4h.df if (res_4h is not None and not res_4h.df.empty) else None
 
-        df_4h = None
-        if timeframe == "1d":
-            res_4h = prov.get_ohlcv(clean, timeframe="4h", force_refresh=refresh)
-            if not res_4h.df.empty:
-                df_4h = res_4h.df
-
-        fund_prof = None if demo else fund_provider.get_fundamentals(clean, force_refresh=refresh)
-        equity = portfolio.get_summary()["total_equity"]
         report = score_symbol(
             symbol=clean,
             df=analysis_df,
@@ -498,16 +518,15 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             fundamental_profile=fund_prof,
         )
 
-        # v3.0 Enrichments: USD Analysis, ML Meta-Labeling, KAP News Catalysts
-        if timeframe == "1d" and not demo:
-            usd_res = compute_usd_analysis(analysis_df, fetch_usdtry(prov, period="2y"))
+        if timeframe == "1d" and usd_df is not None:
+            usd_res = compute_usd_analysis(analysis_df, usd_df)
             if usd_res:
                 report.usd_analysis = usd_res.to_dict()
         if include_ml and timeframe == "1d":
             ml_res = evaluate_meta_probability(clean, analysis_df, benchmark_df=bench_rs)
             report.ml_meta = ml_res.to_dict()
-        if include_kap and not demo:
-            report.kap_catalysts = kap_monitor.fetch_catalysts(clean, force_refresh=refresh).to_dict()
+        if kap_res is not None:
+            report.kap_catalysts = kap_res.to_dict()
 
         ind = compute_indicators(analysis_df, benchmark_df=bench_rs).tail(bars)
         candles = [
@@ -530,7 +549,9 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             }
             for ts, row in ind.iterrows()
         ]
-        return {"report": report.to_dict(), "regime": regime.to_dict(), "candles": candles}
+        payload = {"report": report.to_dict(), "regime": regime.to_dict(), "candles": candles}
+        _analyze_cache[cache_key] = (now_ts, payload)
+        return payload
 
     @app.post("/api/backtest")
     def api_backtest(req: BacktestRequest) -> dict[str, Any]:
