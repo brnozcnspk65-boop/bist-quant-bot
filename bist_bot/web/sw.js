@@ -1,5 +1,5 @@
-/* BIST Quant v7.2 — Network-First PWA Service Worker (Never Traps Stale Versions) */
-const CACHE_NAME = "bistq-shell-v720";
+/* BIST Quant v7.3 — Network-First PWA Service Worker (Never Traps Stale Versions) */
+const CACHE_NAME = "bistq-shell-v730";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();

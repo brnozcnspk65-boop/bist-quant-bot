@@ -5,7 +5,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v72";
+  const CACHE_KEY = "bistq_mkt_v73";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
   const FAV_META_KEY = "bistq_favmeta_v61";
   const CACHE_TTL_OPEN_MS = 18 * 1000;
@@ -248,6 +248,58 @@
   function symInitials(sym) {
     const clean = String(sym || "").replace(/\.IS$/i, "").trim();
     return clean.slice(0, 3) || "BST";
+  }
+
+  function buildSparkSeries(it) {
+    if (Array.isArray(it?.spark) && it.spark.length >= 4) {
+      const clean = it.spark.map((v) => num(v)).filter((v) => v !== null && v > 0);
+      if (clean.length >= 4) return clean;
+    }
+    const px = num(it?.price, 100);
+    const chg = num(it?.change_pct, 0);
+    const p1w = num(it?.perf_1w_pct, chg * 1.6);
+    const p1m = num(it?.perf_1m_pct, p1w * 1.4);
+    const prev = px / Math.max(0.2, 1 + chg / 100);
+    const w1 = px / Math.max(0.2, 1 + p1w / 100);
+    const m1 = px / Math.max(0.2, 1 + p1m / 100);
+    const e20 = num(it?.ema20, (w1 + px) / 2);
+    const sym = String(it?.symbol || "B");
+    let h = 0;
+    for (let i = 0; i < sym.length; i++) h = ((h << 5) - h + sym.charCodeAt(i)) | 0;
+    const jitter = (idx) => {
+      const s = Math.sin((h + idx * 17) * 1.37);
+      return 1 + s * 0.012;
+    };
+    const mid1 = (m1 * 0.65 + e20 * 0.35) * jitter(1);
+    const mid2 = (m1 * 0.3 + e20 * 0.7) * jitter(2);
+    const mid3 = (e20 * 0.55 + w1 * 0.45) * jitter(3);
+    const mid4 = (w1 * 0.6 + prev * 0.4) * jitter(4);
+    const mid5 = (w1 * 0.25 + prev * 0.75) * jitter(5);
+    return [m1, mid1, mid2, mid3, w1, mid4, mid5, prev, px];
+  }
+
+  function buildSparkSvg(it, w = 60, h = 28, prefix = "m", extraCls = "") {
+    const pts = buildSparkSeries(it);
+    const lo = Math.min(...pts);
+    const hi = Math.max(...pts);
+    const span = Math.max(hi - lo, Math.abs(pts[pts.length - 1]) * 0.004, 1e-6);
+    const padY = 3;
+    const drawH = h - padY * 2;
+    const stepX = w / Math.max(1, pts.length - 1);
+    const coords = pts.map((v, i) => {
+      const x = +(i * stepX).toFixed(1);
+      const y = +(padY + ((hi - v) / span) * drawH).toFixed(1);
+      return [x, y];
+    });
+    const lineD = coords.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x} ${y}`).join(" ");
+    const areaD = `${lineD} L${w} ${h} L0 ${h} Z`;
+
+    const chg = num(it?.change_pct, pts[pts.length - 1] - pts[0]);
+    const isUp = chg > 0.0001;
+    const isDown = chg < -0.0001;
+    const stroke = isUp ? "#10b981" : isDown ? "#ff4558" : "#788498";
+    const gid = `sg-${prefix}-${String(it?.symbol || "x").replace(/[^a-zA-Z0-9]/g, "")}`;
+    return `<svg class="spark-svg ${extraCls}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${stroke}" stop-opacity="0.28"/><stop offset="100%" stop-color="${stroke}" stop-opacity="0"/></linearGradient></defs><path d="${areaD}" fill="url(#${gid})"/><path d="${lineD}" fill="none" stroke="${stroke}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   }
 
   function flashTick(el, delta) {
@@ -742,7 +794,7 @@
       const mChg = $(".m-chg", row) || $(".hl-chg", row) || $(".tbl-chg", row);
       if (mChg) {
         mChg.textContent = chgStr;
-        mChg.className = `${mChg.classList.contains("hl-chg") ? "hl-chg" : mChg.classList.contains("tbl-chg") ? "num tbl-chg" : "m-chg"} ${cc}`;
+        mChg.className = `${mChg.classList.contains("hl-chg") ? "hl-chg" : mChg.classList.contains("tbl-chg") ? "tbl-chg tbl-chg-pill" : "m-chg"} ${cc}`;
       }
       const mSig = $(".sig-pill", row);
       if (mSig) {
@@ -788,7 +840,7 @@
     const chgEl = $("#an-chg");
     if (chgEl) {
       chgEl.textContent = fmtPct(r.change_pct);
-      chgEl.className = `mono ${chgClass(r.change_pct)}`;
+      chgEl.className = `mono an-chg-pill ${chgClass(r.change_pct)}`;
     }
     const subEl = $("#an-sub");
     if (subEl) {
@@ -830,7 +882,7 @@
       const uid = tg.initDataUnsafe?.user?.id;
       if (uid) state.chatId = String(uid);
       if (tg.setHeaderColor) {
-        tg.setHeaderColor(state.theme === "dark" ? "#080a0e" : "#ffffff");
+        tg.setHeaderColor(state.theme === "dark" ? "#050608" : "#f6f7f9");
       }
     } catch {
       /* ignore */
@@ -843,9 +895,9 @@
     document.documentElement.dataset.theme = state.theme;
     localStorage.setItem("bistq_theme", state.theme);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute("content", state.theme === "dark" ? "#080a0e" : "#ffffff");
+    if (metaTheme) metaTheme.setAttribute("content", state.theme === "dark" ? "#050608" : "#f6f7f9");
     try {
-      window.Telegram?.WebApp?.setHeaderColor?.(state.theme === "dark" ? "#080a0e" : "#ffffff");
+      window.Telegram?.WebApp?.setHeaderColor?.(state.theme === "dark" ? "#050608" : "#f6f7f9");
     } catch {
       /* ignore */
     }
@@ -1080,18 +1132,19 @@
     const xu = num(reg.xu100_close);
     const xuChg = num(reg.xu100_change_pct);
     const fx = num(data?.usdtry_rate);
+    const regState = String(reg.state || "CAUTION").toUpperCase();
+    document.documentElement.dataset.regime = regState;
 
     if ($("#m-xu")) $("#m-xu").textContent = xu !== null ? fmtNum(xu, 2) : "—";
     const elXuChg = $("#m-xu-chg");
     if (elXuChg) {
       elXuChg.textContent = xuChg !== null ? fmtPct(xuChg) : "—";
-      elXuChg.className = `pulse-chg mono ${chgClass(xuChg)}`;
+      elXuChg.className = `hero-chg-pill mono ${chgClass(xuChg)}`;
     }
     if ($("#m-fx")) $("#m-fx").textContent = fx !== null ? `₺${fmtNum(fx, 2)}` : "₺—";
 
     const elReg = $("#m-regime");
     if (elReg) {
-      const regState = String(reg.state || "CAUTION").toUpperCase();
       elReg.className = `regime-pill ${regState}`;
       elReg.textContent = reg.label_tr || regState;
     }
@@ -1102,6 +1155,18 @@
     const flat = num(br.unchanged, 0);
     const dec = num(br.declining, 0);
     const tot = Math.max(1, num(br.total, adv + flat + dec));
+    const advPct = Math.max(0, Math.min(100, Math.round((adv / tot) * 100)));
+
+    const gaugeArc = $("#m-gauge-arc");
+    const gaugeVal = $("#m-gauge-val");
+    if (gaugeArc) {
+      const circ = 251.3;
+      gaugeArc.style.strokeDashoffset = String(+(circ * (1 - advPct / 100)).toFixed(1));
+      gaugeArc.style.stroke = advPct >= 52 ? "var(--buy-vivid)" : advPct >= 38 ? "var(--hold)" : "var(--sell)";
+    }
+    if (gaugeVal) {
+      gaugeVal.textContent = `${advPct}%`;
+    }
 
     const bar = $("#m-breadth-bar");
     if (bar) {
@@ -1310,6 +1375,7 @@
               ? `Tepki ${fmtInt(it.mean_reversion?.score)}`
               : `${fmtInt(it.composite_score)}p`;
         const favBadge = state.hlTab === "FAV" ? favEntryBadgeHtml(it.symbol, it.price) : "";
+        const spark = buildSparkSvg(it, 152, 40, "hl", "hl-spark");
         return `
           <button type="button" class="hl-card" data-sym="${esc(it.symbol)}">
             <div class="hl-top">
@@ -1317,6 +1383,7 @@
               <span class="sig-pill ${sc}">${esc(sigLabel(it))}</span>
             </div>
             <div class="hl-name">${esc(it.name || it.sector || "")}</div>
+            ${spark}
             ${favBadge}
             <div class="hl-bot">
               <span class="hl-px">${esc(fmtPx(it.price, it.price_usd))}</span>
@@ -1340,14 +1407,8 @@
     const avStyle = symAvatarStyle(it.symbol);
     const isFav = state.favorites.has(String(it.symbol || "").toUpperCase());
     const favBadge = isFav ? favEntryBadgeHtml(it.symbol, it.price) : "";
-    const tags = [
-      it.is_bist30 ? "B30" : it.is_bist100 ? "B100" : "",
-      num(it.dividend_yield_pct, 0) >= 3.0 ? `Temettü %${fmtNum(it.dividend_yield_pct, 1)}` : "",
-      it.earnings_soon && it.days_to_earnings !== null ? `Bilanço ${it.days_to_earnings}g` : "",
-      isVolumeSurge(it) ? `RVOL ${fmtNum(it.rvol, 1)}x` : "",
-      it.mean_reversion?.triggered ? "Tepki" : "",
-      it.sector || ""
-    ].filter(Boolean).slice(0, 3).join(" · ");
+    const subTxt = it.name || it.sector || "";
+    const spark = buildSparkSvg(it, 60, 28, "m");
 
     wrap.innerHTML = `
       <button type="button" class="fav-star ${isFav ? "active" : ""}" data-fav-sym="${esc(it.symbol)}" aria-label="Favori">${isFav ? "★" : "☆"}</button>
@@ -1357,9 +1418,10 @@
           <span class="m-sym">${esc(it.symbol)}</span>
           <span class="sig-pill ${sc}">${esc(sigLabel(it))}</span>
         </div>
-        <div class="m-sub">${esc(it.name || "")}${tags ? ` · ${esc(tags)}` : ""}</div>
+        <div class="m-sub">${esc(subTxt)}</div>
         ${favBadge}
       </div>
+      <div class="m-spark-wrap">${spark}</div>
       <div class="m-right">
         <div class="m-px">${esc(fmtPx(it.price, it.price_usd))}</div>
         <div class="m-meta">
@@ -1381,6 +1443,10 @@
     const tp = it.trade_plan || {};
     const tpStr = tp.tp1_gain_pct ? `+${fmtNum(tp.tp1_gain_pct, 1)}%` : "—";
     const rsiStr = it.rsi !== undefined && it.rsi !== null ? fmtNum(it.rsi, 0) : "—";
+    const spark = buildSparkSvg(it, 84, 28, "d");
+    const scoreVal = num(it.composite_score, 0);
+    const scorePct = Math.max(4, Math.min(100, Math.round(scoreVal)));
+    const scoreCol = scoreVal >= 50 ? "var(--buy-vivid)" : scoreVal >= 25 ? "var(--primary)" : scoreVal >= 0 ? "var(--hold)" : "var(--sell)";
 
     tr.innerHTML = `
       <td>
@@ -1394,10 +1460,16 @@
           </div>
         </div>
       </td>
+      <td><div class="tbl-spark-cell">${spark}</div></td>
       <td class="num tbl-px">${esc(fmtPx(it.price, it.price_usd))}</td>
-      <td class="num tbl-chg ${cc}">${esc(fmtPct(it.change_pct))}</td>
+      <td class="num"><span class="tbl-chg tbl-chg-pill ${cc}">${esc(fmtPct(it.change_pct))}</span></td>
       <td><span class="sig-pill ${sc}">${esc(sigLabel(it))}</span></td>
-      <td class="num"><strong class="tbl-sc">${fmtInt(it.composite_score)}</strong></td>
+      <td class="num">
+        <div class="tbl-score-wrap">
+          <div class="tbl-score-bar"><span style="width:${scorePct}%;background:${scoreCol}"></span></div>
+          <strong class="tbl-sc">${fmtInt(it.composite_score)}</strong>
+        </div>
+      </td>
       <td class="num tbl-rsi">${esc(rsiStr)}</td>
       <td class="num">${esc(tpStr)}</td>
       <td class="muted">${esc(it.sector || it.submarket_tr || "—")}</td>`;
@@ -1441,10 +1513,11 @@
                 <thead>
                   <tr>
                     <th>Hisse</th>
+                    <th>Trend</th>
                     <th class="num">Fiyat</th>
                     <th class="num">Değişim</th>
                     <th>Sinyal</th>
-                    <th class="num">Puan</th>
+                    <th class="num">Skor</th>
                     <th class="num">RSI</th>
                     <th class="num">TP1</th>
                     <th>Sektör</th>
@@ -1564,6 +1637,21 @@
     }
   }
 
+  function updateAnalyzeScoreRing(rawScore) {
+    const score = num(rawScore, 0);
+    const clamped = Math.max(0, Math.min(100, Math.round(score)));
+    const arc = $("#an-sring-arc");
+    const valEl = $("#an-score-big");
+    if (arc) {
+      const circ = 182.2;
+      arc.style.strokeDashoffset = String(+(circ * (1 - clamped / 100)).toFixed(1));
+      arc.style.stroke = score >= 50 ? "var(--buy-vivid)" : score >= 25 ? "var(--primary)" : score >= 0 ? "var(--hold)" : "var(--sell)";
+    }
+    if (valEl) {
+      valEl.textContent = fmtInt(score);
+    }
+  }
+
   function renderInstantStockPreview(previewItem) {
     if (!previewItem) return;
     const clean = String(previewItem.symbol || state.activeSymbol || "").toUpperCase();
@@ -1587,8 +1675,9 @@
     const chgEl = $("#an-chg");
     if (chgEl) {
       chgEl.textContent = fmtPct(previewItem.change_pct);
-      chgEl.className = `mono ${chgClass(previewItem.change_pct)}`;
+      chgEl.className = `mono an-chg-pill ${chgClass(previewItem.change_pct)}`;
     }
+    updateAnalyzeScoreRing(previewItem.composite_score);
     const verdict = verdictText(previewItem, state.marketData?.regime);
     const vBox = $("#an-verdict");
     if (vBox) {
@@ -1720,10 +1809,38 @@
       b.classList.toggle("active", Number(b.dataset.cap) === state.selectedCap);
     });
 
+    const usdRate = num(state.marketData?.usdtry_rate, 0);
+    const pxStr = (v) => (v > 0 ? fmtPx(v, usdRate > 0 ? v / usdRate : null) : "—");
+
+    const rail = $("#an-plan-rail");
+    if (rail && sz.entry > 0 && sz.stop > 0 && sz.tp2 > sz.stop) {
+      const span = Math.max(0.0001, sz.tp2 - sz.stop);
+      const riskW = Math.max(8, Math.min(55, ((sz.entry - sz.stop) / span) * 100));
+      const rewardW = 100 - riskW;
+      const rr = sz.stopPct > 0.01 ? (sz.tp1Pct / Math.abs(sz.stopPct)) : 0;
+      setVisible(rail, true);
+      rail.innerHTML = `
+        <div class="rail-labels">
+          <div class="rail-pt"><small>STOP</small><strong class="neg">${esc(pxStr(sz.stop))}</strong></div>
+          <div class="rail-pt"><small>GİRİŞ</small><strong>${esc(pxStr(sz.entry))}</strong></div>
+          <div class="rail-pt"><small>TP2</small><strong class="pos">${esc(pxStr(sz.tp2))}</strong></div>
+        </div>
+        <div class="rail-track">
+          <div class="rail-risk" style="width:${riskW.toFixed(1)}%"></div>
+          <div class="rail-reward" style="width:${rewardW.toFixed(1)}%"></div>
+          <div class="rail-marker" style="left:${riskW.toFixed(1)}%"></div>
+        </div>
+        <div class="rail-foot mono">
+          <span>Risk -${fmtNum(Math.abs(sz.stopPct), 1)}%</span>
+          <span>${rr > 0 ? `R:R ${fmtNum(rr, 2)}x` : ""}</span>
+          <span>Potansiyel +${fmtNum(sz.tp2Pct, 1)}%</span>
+        </div>`;
+    } else if (rail) {
+      setVisible(rail, false);
+    }
+
     const grid = $("#an-plan-grid");
     if (grid) {
-      const usdRate = num(state.marketData?.usdtry_rate, 0);
-      const pxStr = (v) => (v > 0 ? fmtPx(v, usdRate > 0 ? v / usdRate : null) : "—");
       grid.innerHTML = `
         <div class="plan-box">
           <div class="plan-lbl">Giriş Bölgesi</div>
@@ -1797,7 +1914,7 @@
     const chgEl = $("#an-chg");
     if (chgEl) {
       chgEl.textContent = fmtPct(r.change_pct);
-      chgEl.className = `mono ${chgClass(r.change_pct)}`;
+      chgEl.className = `mono an-chg-pill ${chgClass(r.change_pct)}`;
     }
     const listItem = state.itemMap.get(String(r.symbol || "").toUpperCase());
     if (listItem && !String(r.source || "").includes("demo") && num(r.price) > 0) {
@@ -1845,7 +1962,7 @@
         <span><strong>Dirençler:</strong> ${esc(resTxt)}</span>`;
     }
 
-    if ($("#an-score-big")) $("#an-score-big").textContent = `${fmtInt(r.composite_score)}/100`;
+    updateAnalyzeScoreRing(r.composite_score);
 
     const pilBox = $("#an-pillars");
     if (pilBox) {
@@ -2006,8 +2123,8 @@
     const isDark = state.theme === "dark";
     return {
       layout: {
-        background: { type: "solid", color: isDark ? "#0f1218" : "#ffffff" },
-        textColor: isDark ? "#7b879a" : "#647187",
+        background: { type: "solid", color: isDark ? "#0e1117" : "#ffffff" },
+        textColor: isDark ? "#788498" : "#6c788e",
         fontFamily: "Plus Jakarta Sans, system-ui, sans-serif",
         fontSize: 11
       },
@@ -4078,7 +4195,7 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v7.2";
+    if (hdrVer) hdrVer.textContent = "v7.3";
     const tgScheme = tg?.initData ? tg?.colorScheme : null;
     const savedTheme = localStorage.getItem("bistq_theme") || tgScheme || "dark";
     applyTheme(savedTheme);

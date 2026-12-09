@@ -284,6 +284,7 @@ def _compute_spark_indicators(
         "perf_1y_pct": perf_1y,
         "high_52w": max(cls),
         "low_52w": min(cls),
+        "spark": [round(float(x), 2) for x in cls[-14:]],
     }
 
 
@@ -616,6 +617,7 @@ def _score_row(
         "perf_1y_pct": round(perf_1y, 1) if perf_1y is not None else None,
         "perf_1y_usd_pct": perf_1y_usd_pct,
         "inflation_illusion": inflation_illusion,
+        "spark": row.get("spark") if isinstance(row.get("spark"), list) else None,
         "signal": signal,
         "signal_tr": _SIGNAL_TR[signal],
         "composite_score": composite,
@@ -935,6 +937,7 @@ class AllBistScreener:
                     "perf_1y_pct": ind["perf_1y_pct"],
                     "high_52w": ind["high_52w"],
                     "low_52w": ind["low_52w"],
+                    "spark": ind.get("spark"),
                     "dividend_yield_pct": None,
                     "next_earnings_ts": None,
                     "revenue_growth_pct": None,

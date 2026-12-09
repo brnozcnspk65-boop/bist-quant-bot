@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="tr" data-theme="dark">
+<html lang="tr" data-theme="dark" data-regime="CAUTION">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>BIST Quant — Borsa İstanbul Kurumsal Analiz &amp; Sinyal Terminali</title>
-  <meta name="description" content="Borsa İstanbul'daki tüm 649 hisse için AI analist, doğal dil tarayıcı, şeffaf sinyal karnesi, TradingView grafik, kişisel portföy ve canlı akış." />
-  <meta name="theme-color" content="#080a0e" />
+  <title>BIST Quant — Borsa İstanbul Akıllı Yatırım &amp; Sinyal Uygulaması</title>
+  <meta name="description" content="Borsa İstanbul'daki tüm 649 hisse için canlı mini grafikler, AI analist, TradingView grafik, kişisel portföy ve akıllı alarmlar." />
+  <meta name="theme-color" content="#050608" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="/manifest.json" />
@@ -14,24 +14,24 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=720" />
+  <link rel="stylesheet" href="/static/styles.css?v=730" />
   <script defer src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
+  <div class="ambient-aura" aria-hidden="true"></div>
+
   <header class="app-header">
     <div class="header-inner">
       <div class="brand" onclick="switchView('market')" role="button" tabindex="0">
         <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M4 16.5L9.5 11L13.5 14L20 7.5" />
             <path d="M15.5 7.5H20V12" />
           </svg>
         </span>
-        <div class="brand-text">
-          <div class="brand-row">
-            <h1 class="brand-title">BIST Quant</h1>
-            <span class="brand-ver mono" id="hdr-ver">v7.2</span>
-          </div>
+        <div class="brand-row">
+          <h1 class="brand-title">BIST Quant</h1>
+          <span class="brand-ver mono" id="hdr-ver">v7.3</span>
         </div>
         <span class="brand-count mono" id="hdr-count" title="Aktif BIST enstrümanı">649</span>
       </div>
@@ -51,14 +51,14 @@
         </button>
         <button class="nav-pill" data-view="tools" type="button">
           <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
-          <span>Araçlar</span>
+          <span>Keşfet</span>
         </button>
       </nav>
 
       <div class="header-actions">
         <div class="ccy-switch" role="group" aria-label="Para birimi">
-          <button class="ccy-btn active" data-ccy="TRY" type="button">₺ TL</button>
-          <button class="ccy-btn" data-ccy="USD" type="button">$ USD</button>
+          <button class="ccy-btn active" data-ccy="TRY" type="button">₺</button>
+          <button class="ccy-btn" data-ccy="USD" type="button">$</button>
         </div>
         <button id="theme-toggle" class="icon-btn" type="button" title="Tema değiştir" aria-label="Tema değiştir">
           <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
@@ -70,35 +70,40 @@
   <main class="app-main">
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-    <!-- ==================== VIEW 1: PİYASA (ALL 649 BIST) ==================== -->
+    <!-- ==================== VIEW 1: PİYASA (MIDAS × APPLE STOCKS) ==================== -->
     <section id="view-market" class="view-panel active">
-      <!-- Institutional Market Pulse Header -->
-      <div class="card pulse-card">
-        <div class="pulse-top">
-          <div class="pulse-index">
-            <div class="pulse-kpi">
+      <!-- Frameless Open Hero + Live Radial Mood Gauge -->
+      <div class="market-hero">
+        <div class="hero-top-row">
+          <div class="hero-left">
+            <div class="hero-kicker-row">
               <span class="pulse-label">BIST 100 · XU100</span>
-              <div class="pulse-val-row">
-                <span class="pulse-val mono" id="m-xu">—</span>
-                <span class="pulse-chg mono" id="m-xu-chg">—</span>
-              </div>
+              <button id="btn-live-toggle" class="live-pill is-live" type="button" title="Canlı akışı aç/kapat">
+                <span class="live-dot" aria-hidden="true"></span>
+                <span id="live-lbl">CANLI</span>
+              </button>
             </div>
-            <div class="pulse-divider" aria-hidden="true"></div>
-            <div class="pulse-fx-wrap">
-              <span class="pulse-label">USD / TRY</span>
-              <span class="pulse-fx mono" id="m-fx">₺—</span>
+            <div class="hero-price-row">
+              <span class="hero-xu-val mono" id="m-xu">—</span>
+              <span class="hero-chg-pill mono" id="m-xu-chg">—</span>
+            </div>
+            <div class="hero-sub-pills">
+              <span class="regime-pill" id="m-regime">Yükleniyor…</span>
+              <span class="fx-chip mono"><span class="fx-lbl">USD</span> <strong id="m-fx">₺—</strong></span>
             </div>
           </div>
-          <div class="pulse-controls">
-            <button id="btn-live-toggle" class="live-pill is-live" type="button" title="Canlı akışı aç/kapat">
-              <span class="live-dot" aria-hidden="true"></span>
-              <span id="live-lbl">CANLI</span>
-            </button>
-            <span class="regime-pill" id="m-regime">Yükleniyor…</span>
+
+          <div class="hero-gauge-wrap" id="m-gauge" aria-label="Piyasa yükselen oranı göstergesi">
+            <svg class="mood-gauge-svg" viewBox="0 0 100 100">
+              <circle class="gauge-bg" cx="50" cy="50" r="40" />
+              <circle class="gauge-arc" id="m-gauge-arc" cx="50" cy="50" r="40" stroke-dasharray="251.3" stroke-dashoffset="125" />
+            </svg>
+            <div class="gauge-center">
+              <span class="gauge-val mono" id="m-gauge-val">—%</span>
+              <span class="gauge-lbl">Yükselen</span>
+            </div>
           </div>
         </div>
-
-        <p class="pulse-guide" id="m-guide">Borsa İstanbul verileri hazırlanıyor…</p>
 
         <div class="breadth-section">
           <div class="breadth-track" id="m-breadth-bar">
@@ -111,96 +116,29 @@
             <span id="m-sigs">—</span>
           </div>
         </div>
+        <p class="pulse-guide" id="m-guide">Borsa İstanbul verileri hazırlanıyor…</p>
       </div>
 
-      <!-- AI Altın Fırsatlar (Collapsible Institutional Signal Desk) -->
-      <div class="card alpha-card is-compact" id="alpha-card">
-        <div class="card-header">
-          <div class="alpha-title-row">
-            <span class="alpha-emblem" aria-hidden="true">
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12l4 6-10 13L2 9Z"/><path d="M11 3 8 9l4 13 4-13-3-6"/><path d="M2 9h20"/></svg>
-            </span>
-            <div class="alpha-title-stack">
-              <div class="alpha-title-line">
-                <h3 class="card-title">AI Altın Fırsatlar</h3>
-                <span class="mini-tag mono">3'lü ML + EV%</span>
-              </div>
-              <span class="alpha-subtitle">VCP sıkışma, trend pullback ve lider sektör süzgeci</span>
-            </div>
-          </div>
-          <div class="alpha-actions">
-            <button id="btn-alpha-load" class="btn btn-primary btn-sm" type="button">En İyi 5'i Tara</button>
-            <button id="btn-alpha-close" class="icon-btn icon-btn-sm hidden" type="button" title="Kapat" aria-label="AI Fırsatları kapat">
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            </button>
-          </div>
-        </div>
-        <div id="alpha-body" class="alpha-body hidden">
-          <p class="muted alpha-desc" id="alpha-note">
-            649 hisseden Sıkışma (VCP), Trend Pullback, Lider Sektör ve Dip Dönüşü kurulumlarını 3'lü ML + Beklenen Getiri (EV%) ile süzüp en güçlü 5 adayı çıkarır.
-          </p>
-          <div id="alpha-list" class="alpha-grid"></div>
-        </div>
-      </div>
-
-      <!-- Spotlight Search + Action Controls -->
+      <!-- Midas-Style Spotlight Search -->
       <div class="search-wrap">
         <div class="search-row">
           <div class="search-box">
             <span class="search-icon" aria-hidden="true">
               <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
             </span>
-            <input id="q-search" type="search" placeholder="Hisse ara (THYAO…)" autocomplete="off" />
+            <input id="q-search" type="search" placeholder="Hisse veya sektör ara…" autocomplete="off" />
             <button id="q-clear" class="search-clear hidden" type="button" aria-label="Aramayı temizle">
               <svg class="ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
           </div>
-          <button id="btn-toggle-filters" class="btn btn-secondary btn-toolbar" type="button">
+          <button id="btn-toggle-filters" class="icon-btn btn-circle" type="button" title="Gelişmiş filtreler" aria-label="Filtreler">
             <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
-            <span>Filtre</span>
           </button>
-          <button id="btn-refresh" class="icon-btn btn-refresh" type="button" title="Canlı yenile" aria-label="Yenile">
+          <button id="btn-refresh" class="icon-btn btn-circle" type="button" title="Canlı yenile" aria-label="Yenile">
             <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
           </button>
         </div>
         <div id="q-suggest" class="suggest-box hidden"></div>
-      </div>
-
-      <!-- Quick Single-Line Filter Chips -->
-      <div class="chip-scroll">
-        <button class="chip active" data-qf="ALL" type="button">
-          <span>Tümü</span>
-          <span class="chip-cnt mono" id="qc-all">649</span>
-        </button>
-        <button class="chip" data-qf="FAV" type="button">
-          <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-          <span>Favorilerim</span>
-          <span class="chip-cnt mono" id="qc-fav">0</span>
-        </button>
-        <button class="chip" data-qf="BUY" type="button">
-          <span class="status-dot dot-buy" aria-hidden="true"></span>
-          <span>AL Fırsatı</span>
-          <span class="chip-cnt mono" id="qc-buy">0</span>
-        </button>
-        <button class="chip" data-qf="VOL" type="button">
-          <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
-          <span>Hacim</span>
-          <span class="chip-cnt mono" id="qc-vol">0</span>
-        </button>
-        <button class="chip" data-qf="MR" type="button">
-          <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-          <span>Tepki AL</span>
-          <span class="chip-cnt mono" id="qc-mr">0</span>
-        </button>
-        <button class="chip" data-qf="DIV" type="button">
-          <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-          <span>Temettü</span>
-          <span class="chip-cnt mono" id="qc-div">0</span>
-        </button>
-        <button class="chip" data-qf="BIST30" type="button">BIST 30</button>
-        <button class="chip" data-qf="BIST100" type="button">BIST 100</button>
-        <button class="chip" data-qf="BYF" type="button">BYF &amp; Altın</button>
-        <button class="chip" data-qf="SAFE" type="button">Güvenli Pazar</button>
       </div>
 
       <!-- Optional Advanced Drawer -->
@@ -245,10 +183,10 @@
         </div>
       </div>
 
-      <!-- Smart Opportunity Radar Carousel -->
+      <!-- Featured Visual Opportunity Sparkline Carousel (Midas Öne Çıkanlar) -->
       <div id="highlights-wrap" class="highlights-section">
         <div class="section-label">
-          <span>Akıllı Fırsat Akışı</span>
+          <span class="sec-heading">Öne Çıkanlar</span>
           <div class="hl-tabs" id="hl-tabs">
             <button type="button" class="hl-tab active" data-hl="BUY">AL</button>
             <button type="button" class="hl-tab" data-hl="VOL">Hacim</button>
@@ -259,47 +197,112 @@
         <div id="hl-strip" class="hl-scroll"></div>
       </div>
 
-      <!-- Single-Renderer Stock List (No Duplicate DOM!) -->
-      <div class="card list-card">
+      <!-- AI Altın Fırsatlar Sleek Spotlight Banner -->
+      <div class="alpha-card is-compact" id="alpha-card">
+        <div class="alpha-banner-row">
+          <div class="alpha-title-row">
+            <span class="alpha-emblem" aria-hidden="true">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"/></svg>
+            </span>
+            <div class="alpha-title-stack">
+              <div class="alpha-title-line">
+                <h3 class="card-title">AI Altın Fırsatlar</h3>
+                <span class="mini-tag mono">3'lü ML + EV%</span>
+              </div>
+              <span class="alpha-subtitle">649 hisseden en yüksek beklenen getirili 5 kurulum</span>
+            </div>
+          </div>
+          <div class="alpha-actions">
+            <button id="btn-alpha-load" class="btn btn-pill-accent btn-sm" type="button">En İyi 5'i Tara</button>
+            <button id="btn-alpha-close" class="icon-btn icon-btn-sm hidden" type="button" title="Kapat" aria-label="AI Fırsatları kapat">
+              <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+        </div>
+        <div id="alpha-body" class="alpha-body hidden">
+          <p class="muted alpha-desc" id="alpha-note">
+            649 hisseden Sıkışma (VCP), Trend Pullback, Lider Sektör ve Dip Dönüşü kurulumlarını 3'lü ML + Beklenen Getiri (EV%) ile süzüp en güçlü 5 adayı çıkarır.
+          </p>
+          <div id="alpha-list" class="alpha-grid"></div>
+        </div>
+      </div>
+
+      <!-- Quick Filter Pills -->
+      <div class="chip-scroll">
+        <button class="chip active" data-qf="ALL" type="button">
+          <span>Tümü</span>
+          <span class="chip-cnt mono" id="qc-all">649</span>
+        </button>
+        <button class="chip" data-qf="FAV" type="button">
+          <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          <span>Favorilerim</span>
+          <span class="chip-cnt mono" id="qc-fav">0</span>
+        </button>
+        <button class="chip" data-qf="BUY" type="button">
+          <span class="status-dot dot-buy" aria-hidden="true"></span>
+          <span>AL Fırsatı</span>
+          <span class="chip-cnt mono" id="qc-buy">0</span>
+        </button>
+        <button class="chip" data-qf="VOL" type="button">
+          <span>Hacim</span>
+          <span class="chip-cnt mono" id="qc-vol">0</span>
+        </button>
+        <button class="chip" data-qf="MR" type="button">
+          <span>Tepki AL</span>
+          <span class="chip-cnt mono" id="qc-mr">0</span>
+        </button>
+        <button class="chip" data-qf="DIV" type="button">
+          <span>Temettü</span>
+          <span class="chip-cnt mono" id="qc-div">0</span>
+        </button>
+        <button class="chip" data-qf="BIST30" type="button">BIST 30</button>
+        <button class="chip" data-qf="BIST100" type="button">BIST 100</button>
+        <button class="chip" data-qf="BYF" type="button">BYF &amp; Altın</button>
+        <button class="chip" data-qf="SAFE" type="button">Güvenli Pazar</button>
+      </div>
+
+      <!-- Frameless Apple Stocks / Midas Stock List with Inline Sparklines -->
+      <div class="stock-feed-section">
         <div class="list-head-bar">
           <span class="mono list-meta-strong" id="list-count-lbl">Yükleniyor…</span>
-          <span class="mono" id="list-asof">—</span>
+          <span class="mono list-asof" id="list-asof">—</span>
         </div>
-        <div id="stock-list-container">
+        <div id="stock-list-container" class="stock-feed-body">
           <div class="skeleton"></div>
           <div class="skeleton"></div>
           <div class="skeleton"></div>
           <div class="skeleton"></div>
         </div>
         <div id="load-more-bar" class="load-more-bar hidden">
-          <button id="btn-load-more" class="btn btn-secondary btn-full" type="button">Daha Fazla Göster (+30)</button>
+          <button id="btn-load-more" class="btn btn-secondary btn-pill btn-full" type="button">Daha Fazla Göster (+30)</button>
         </div>
       </div>
     </section>
 
-    <!-- ==================== VIEW 2: ANALİZ ==================== -->
+    <!-- ==================== VIEW 2: ANALİZ (MIDAS PRO × TRADINGVIEW) ==================== -->
     <section id="view-analyze" class="view-panel">
+      <!-- Clean Native App Topbar -->
       <div class="an-topbar">
-        <button class="btn btn-secondary btn-sm" type="button" onclick="switchView('market')">
-          <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
-          <span>Piyasa</span>
+        <button class="icon-btn btn-circle" type="button" onclick="switchView('market')" title="Piyasaya dön" aria-label="Piyasaya dön">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
         </button>
-        <div class="an-sym-form">
+
+        <div class="an-sym-pill">
           <input id="an-sym-input" type="text" value="THYAO" class="an-sym-input mono" aria-label="Hisse sembolü" />
-          <button id="btn-an-go" class="btn btn-primary btn-sm" type="button">Aç</button>
+          <button id="btn-an-go" class="an-go-btn" type="button" title="Hisseyi aç">
+            <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          </button>
         </div>
-        <button id="btn-an-fav" class="btn btn-secondary btn-sm btn-sym-ico" type="button" title="Favorilere ekle/çıkar" aria-label="Favorilere ekle">☆</button>
-        <button id="btn-an-alarm-toggle" class="btn btn-secondary btn-sm btn-sym-ico" type="button" title="Alarm kur" aria-label="Alarm kur">
-          <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-        </button>
-        <div class="an-tf-group">
-          <button class="an-tf active" data-tf="1d" type="button">1G</button>
-          <button class="an-tf" data-tf="4h" type="button">4S</button>
-          <button class="an-tf" data-tf="1wk" type="button">1H</button>
+
+        <div class="an-top-actions">
+          <button id="btn-an-fav" class="icon-btn btn-circle btn-sym-ico" type="button" title="Favorilere ekle/çıkar" aria-label="Favorilere ekle">☆</button>
+          <button id="btn-an-alarm-toggle" class="icon-btn btn-circle btn-sym-ico" type="button" title="Alarm kur" aria-label="Alarm kur">
+            <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          </button>
         </div>
       </div>
 
-      <!-- Inline Quick Alarm Creator -->
+      <!-- Inline Quick Alarm Drawer -->
       <div id="an-alarm-box" class="card alarm-drawer hidden">
         <div class="card-header">
           <h3 class="card-title title-with-ico">
@@ -332,27 +335,43 @@
 
       <div class="an-desktop-grid">
         <div class="an-col">
-          <!-- Hero & TradingView Pro Interactive Chart Card -->
-          <div class="card">
-            <div class="an-hero">
-              <div class="an-hero-left">
-                <div class="an-hero-title-row">
-                  <h2 class="an-sym-title" id="an-title">THYAO</h2>
-                  <span class="sig-badge" id="an-sig">—</span>
-                </div>
-                <div class="muted an-sub" id="an-sub">Yükleniyor…</div>
-                <div id="an-fav-meta" class="fav-entry-pill mono hidden"></div>
+          <!-- Open Frameless Stock Hero + Full-Bleed Chart Stage -->
+          <div class="an-stage">
+            <div class="an-hero-open">
+              <div class="an-hero-title-row">
+                <h2 class="an-sym-title" id="an-title">THYAO</h2>
+                <span class="sig-badge" id="an-sig">—</span>
               </div>
-              <div class="an-hero-right">
-                <div class="an-price-big mono" id="an-px">—</div>
-                <div class="mono an-chg" id="an-chg">—</div>
+              <div class="muted an-sub" id="an-sub">Yükleniyor…</div>
+              <div class="an-price-line">
+                <span class="an-price-big mono" id="an-px">—</span>
+                <span class="mono an-chg-pill" id="an-chg">—</span>
               </div>
+              <div id="an-fav-meta" class="fav-entry-pill mono hidden"></div>
             </div>
 
-            <div class="verdict-box" id="an-verdict">Teknik, temel ve rejim sinyalleri yükleniyor…</div>
+            <!-- Interactive Chart Controls & Canvas -->
+            <div class="chart-stage-card">
+              <div class="chart-top-strip">
+                <div class="an-tf-group">
+                  <button class="an-tf active" data-tf="1d" type="button">1G</button>
+                  <button class="an-tf" data-tf="4h" type="button">4S</button>
+                  <button class="an-tf" data-tf="1wk" type="button">1H</button>
+                </div>
+                <div class="chart-legend mono" id="tv-ohlc-bar">Yakınlaştır · Sürükle · Dokun</div>
+              </div>
 
-            <div class="chart-toolbar">
-              <div class="chart-legend mono" id="tv-ohlc-bar">Yakınlaştır · Sürükle · Dokun</div>
+              <div id="an-pattern-strip" class="pattern-strip hidden"></div>
+
+              <div id="tv-chart-box" class="tv-chart-box"></div>
+              <div id="canvas-fallback-wrap" class="canvas-box hidden">
+                <canvas id="price-chart" height="250"></canvas>
+                <div id="chart-tip" class="chart-tip hidden mono"></div>
+              </div>
+              <div class="canvas-box rsi-subpane">
+                <canvas id="rsi-chart" height="68"></canvas>
+              </div>
+
               <div class="tv-toggles">
                 <button type="button" class="tv-ov active" data-ov="ema">EMA</button>
                 <button type="button" class="tv-ov active" data-ov="st">SuperTrend</button>
@@ -362,19 +381,21 @@
                 <button type="button" class="tv-ov active" data-ov="vol">Hacim</button>
               </div>
             </div>
-            <div id="an-pattern-strip" class="pattern-strip hidden"></div>
 
-            <div id="tv-chart-box" class="tv-chart-box"></div>
-            <div id="canvas-fallback-wrap" class="canvas-box hidden">
-              <canvas id="price-chart" height="250"></canvas>
-              <div id="chart-tip" class="chart-tip hidden mono"></div>
-            </div>
-            <div class="canvas-box rsi-subpane">
-              <canvas id="rsi-chart" height="70"></canvas>
+            <!-- Radial Decision Summary Card -->
+            <div class="decision-card">
+              <div class="decision-ring" id="an-score-ring">
+                <svg class="score-ring-svg" viewBox="0 0 72 72">
+                  <circle class="sring-bg" cx="36" cy="36" r="29" />
+                  <circle class="sring-arc" id="an-sring-arc" cx="36" cy="36" r="29" stroke-dasharray="182.2" stroke-dashoffset="91" />
+                </svg>
+                <span class="sring-val mono" id="an-score-big">—</span>
+              </div>
+              <div class="verdict-box" id="an-verdict">Teknik, temel ve rejim sinyalleri yükleniyor…</div>
             </div>
           </div>
 
-          <!-- Trade & Risk Plan with Instant Budget Switcher -->
+          <!-- Trade & Risk Plan with Visual Stop -> TP Price Rail -->
           <div class="card">
             <div class="card-header">
               <h3 class="card-title">İşlem &amp; Risk Planı</h3>
@@ -386,11 +407,12 @@
               <button class="cap-pill active" data-cap="250000" type="button">₺250B</button>
               <button class="cap-pill" data-cap="500000" type="button">₺500B</button>
             </div>
+            <div id="an-plan-rail" class="plan-rail hidden"></div>
             <div class="plan-grid" id="an-plan-grid"></div>
             <div id="an-sr-strip" class="sr-strip mono hidden"></div>
             <div class="an-cta-row">
-              <button id="btn-an-buy" class="btn btn-buy" type="button">Sanal Portföye Al</button>
-              <button id="btn-an-bt" class="btn btn-secondary" type="button">2Y Test Et</button>
+              <button id="btn-an-buy" class="btn btn-buy btn-pill" type="button">Sanal Portföye Al</button>
+              <button id="btn-an-bt" class="btn btn-secondary btn-pill" type="button">2Y Test Et</button>
             </div>
           </div>
         </div>
@@ -406,18 +428,17 @@
                 </h3>
                 <span class="mini-tag" id="an-ai-mode">Quant AI</span>
               </div>
-              <button id="btn-an-ai" class="btn btn-primary btn-sm" type="button">AI Yorumla</button>
+              <button id="btn-an-ai" class="btn btn-pill-accent btn-sm" type="button">AI Yorumla</button>
             </div>
             <div id="an-ai-out" class="muted ai-placeholder">
               Tek dokunuşla teknik, temel, dolar bazlı görünüm ve güncel KAP akışının sade Türkçe yapay zekâ özetini oluştur.
             </div>
           </div>
 
-          <!-- Clear Why & Scores -->
+          <!-- Technical Pillars & Clear Reasons -->
           <div class="card">
             <div class="card-header">
-              <h3 class="card-title">Karar Özeti &amp; Teknik Güç</h3>
-              <strong class="mono score-big" id="an-score-big">—</strong>
+              <h3 class="card-title">Teknik Güç &amp; Sinyal Kırılımı</h3>
             </div>
             <div id="an-pillars" class="pillar-list"></div>
             <div class="reasons-wrap">
@@ -426,10 +447,10 @@
             </div>
           </div>
 
-          <!-- Clean Fundamentals, USD, ML & KAP -->
+          <!-- Fundamentals, USD, ML & KAP -->
           <div class="card">
             <div class="card-header">
-              <h3 class="card-title">Temel, Dolar &amp; Yapay Zekâ Özeti</h3>
+              <h3 class="card-title">Temel, Dolar &amp; KAP Akışı</h3>
             </div>
             <div class="kv-grid" id="an-intel-grid"></div>
             <div id="an-kap" class="kap-wrap"></div>
@@ -440,26 +461,24 @@
 
     <!-- ==================== VIEW 3: PORTFÖY ==================== -->
     <section id="view-portfolio" class="view-panel">
-      <div class="card wallet-card">
-        <div class="card-header wallet-head">
+      <!-- Frameless Midas Balance Hero -->
+      <div class="wallet-hero">
+        <div class="wallet-head-row">
           <span class="pulse-label">Sanal Portföy Varlığınız</span>
           <span class="mono mini-tag" id="pf-limit">0 / 8</span>
         </div>
-        <div class="wallet-hero-row">
-          <div class="wallet-bal mono" id="pf-equity">₺250.000,00</div>
-          <div class="mono wallet-pnl" id="pf-pnl">—</div>
+        <div class="wallet-bal mono" id="pf-equity">₺250.000,00</div>
+        <div class="wallet-pnl-wrap">
+          <span class="mono wallet-pnl" id="pf-pnl">—</span>
         </div>
         <div class="kv-grid pf-kpi-grid" id="pf-sub-grid"></div>
         <div class="pf-actions">
-          <button id="btn-pf-refresh" class="btn btn-primary btn-sm" type="button">
+          <button id="btn-pf-refresh" class="btn btn-buy btn-pill btn-sm" type="button">
             <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            <span>İzleyen Stop &amp; Fiyat Güncelle</span>
+            <span>Stop &amp; Fiyat Güncelle</span>
           </button>
-          <button id="btn-pf-doctor" class="btn btn-secondary btn-sm" type="button">
-            <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-            <span>Portföy Doktoru</span>
-          </button>
-          <button id="btn-pf-reset" class="btn btn-ghost btn-sm" type="button">Sıfırla</button>
+          <button id="btn-pf-doctor" class="btn btn-secondary btn-pill btn-sm" type="button">Portföy Doktoru</button>
+          <button id="btn-pf-reset" class="btn btn-ghost btn-pill btn-sm" type="button">Sıfırla</button>
         </div>
       </div>
 
@@ -473,7 +492,7 @@
             </h3>
             <span class="doc-grade mono" id="pf-doc-badge">Skor —</span>
           </div>
-          <span class="muted meta-inline">Otomatik %4 İzleyen Stop + TP1 %50</span>
+          <span class="muted meta-inline">%4 İzleyen Stop + TP1 %50</span>
         </div>
         <div id="pf-doc-body" class="muted doc-placeholder">Portföy sağlık röntgeni hazırlanıyor…</div>
       </div>
@@ -489,64 +508,40 @@
       </div>
     </section>
 
-    <!-- ==================== VIEW 4: ARAÇLAR ==================== -->
+    <!-- ==================== VIEW 4: KEŞFET / ARAÇLAR ==================== -->
     <section id="view-tools" class="view-panel">
       <div class="chip-scroll tools-nav-strip">
-        <button class="chip tool-tab active" data-tool="sectors" type="button">
-          <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-          <span>Rotasyon &amp; Sektörler</span>
-        </button>
-        <button class="chip tool-tab" data-tool="catalysts" type="button">
-          <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-          <span>Temettü &amp; Bilanço</span>
-        </button>
-        <button class="chip tool-tab" data-tool="custom" type="button">
-          <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
-          <span>Özel Tarayıcı</span>
-        </button>
-        <button class="chip tool-tab" data-tool="scorecard" type="button">
-          <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
-          <span>Karne &amp; Öğrenme</span>
-        </button>
+        <button class="chip tool-tab active" data-tool="sectors" type="button">Sektörler</button>
+        <button class="chip tool-tab" data-tool="catalysts" type="button">Temettü &amp; Bilanço</button>
+        <button class="chip tool-tab" data-tool="custom" type="button">Özel Tarayıcı</button>
+        <button class="chip tool-tab" data-tool="scorecard" type="button">Karne &amp; Öğrenme</button>
         <button class="chip tool-tab" data-tool="alerts" type="button">
-          <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
           <span>Alarmlar</span>
           <span class="chip-cnt mono" id="al-badge">0</span>
         </button>
-        <button class="chip tool-tab" data-tool="backtest" type="button">
-          <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-          <span>Geçmiş Testi</span>
-        </button>
-        <button class="chip tool-tab" data-tool="corr" type="button">
-          <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="18" r="3"/><line x1="8.5" y1="7.5" x2="15.5" y2="16.5"/><line x1="15.5" y1="7.5" x2="8.5" y2="16.5"/></svg>
-          <span>Korelasyon</span>
-        </button>
-        <button class="chip tool-tab" data-tool="settings" type="button">
-          <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-          <span>Ayarlar &amp; Bot</span>
-        </button>
+        <button class="chip tool-tab" data-tool="backtest" type="button">Geçmiş Testi</button>
+        <button class="chip tool-tab" data-tool="corr" type="button">Korelasyon</button>
+        <button class="chip tool-tab" data-tool="settings" type="button">Ayarlar &amp; Bot</button>
       </div>
 
       <div id="tool-sectors" class="tool-pane tool-stack">
-        <!-- Akıllı Para & Sektör Rotasyon Radarı -->
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">Akıllı Para &amp; Sektör Rotasyonu</h3>
-            <span class="muted mono meta-inline">1H + RS(XU100) + RVOL</span>
-          </div>
-          <div id="rotation-list" class="rot-grid"><div class="muted meta-inline">Rotasyon radarı hesaplanıyor…</div></div>
-        </div>
-        <div class="card">
-          <div class="card-header">
-            <h3 class="card-title">BIST Sektör Isı Haritası (Treemap)</h3>
+            <h3 class="card-title">BIST Sektör Isı Haritası</h3>
             <span class="muted meta-inline">Filtrelemek için dokun</span>
           </div>
           <div id="sector-heatmap" class="heatmap-grid"></div>
         </div>
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Akıllı Para &amp; Sektör Rotasyonu</h3>
+            <span class="muted mono meta-inline">1H · RS(XU100) · RVOL</span>
+          </div>
+          <div id="rotation-list" class="rot-grid"><div class="muted meta-inline">Rotasyon radarı hesaplanıyor…</div></div>
+        </div>
         <div id="sector-grid" class="sector-grid"></div>
       </div>
 
-      <!-- Temettü, Bilanço & Haber-Destekli Fırsatlar Radarı -->
       <div id="tool-catalysts" class="tool-pane tool-stack hidden">
         <div class="card">
           <div class="card-header">
@@ -626,7 +621,6 @@
           </p>
           <div id="sc-kpis" class="kpi-grid"></div>
         </div>
-        <!-- Adaptif Öğrenme Paneli -->
         <div class="card" id="sc-learn-card">
           <div class="card-header">
             <h3 class="card-title">Adaptif Öğrenme Ağırlıkları</h3>
@@ -666,7 +660,7 @@
         <div class="card list-card">
           <div class="list-head-bar">
             <strong class="list-meta-strong">Kayıtlı Alarmlar</strong>
-            <span class="muted meta-inline">Seans içinde 60 sn'de bir otomatik kontrol + KAP/VBTS Radarı</span>
+            <span class="muted meta-inline">60 sn'de bir otomatik kontrol + KAP/VBTS Radarı</span>
           </div>
           <div id="alerts-list" class="list-pad"><div class="empty-msg">Henüz alarm eklenmedi.</div></div>
         </div>
@@ -722,7 +716,7 @@
       <div id="tool-settings" class="tool-pane tool-stack hidden">
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">Sistem Altyapısı &amp; Mobil Uygulama (v7.2)</h3>
+            <h3 class="card-title">Sistem Altyapısı &amp; Mobil Uygulama (v7.3)</h3>
             <button id="btn-pwa-install" class="btn btn-buy btn-sm hidden" type="button">Telefona Kur</button>
           </div>
           <div class="sys-strip">
@@ -792,6 +786,7 @@
     </section>
   </main>
 
+  <!-- Floating Glass Pill Bottom Dock (Native Fintech Mobile App) -->
   <nav class="bottom-nav" aria-label="Mobil alt menü">
     <button class="bnav-btn active" data-view="market" type="button">
       <span class="bnav-ico" aria-hidden="true">
@@ -813,12 +808,12 @@
     </button>
     <button class="bnav-btn" data-view="tools" type="button">
       <span class="bnav-ico" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
       </span>
-      <span>Araçlar</span>
+      <span>Keşfet</span>
     </button>
   </nav>
 
-  <script defer src="/static/app.js?v=720"></script>
+  <script defer src="/static/app.js?v=730"></script>
 </body>
 </html>
