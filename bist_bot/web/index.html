@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=600" />
+  <link rel="stylesheet" href="/static/styles.css?v=610" />
   <script defer src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -23,7 +23,7 @@
       <div class="brand" onclick="switchView('market')">
         <span class="brand-mark" aria-hidden="true">BQ</span>
         <h1 class="brand-title">BIST Quant</h1>
-        <span class="brand-ver mono" id="hdr-ver">v6.0</span>
+        <span class="brand-ver mono" id="hdr-ver">v6.1</span>
         <span class="brand-count mono" id="hdr-count">649</span>
       </div>
 
@@ -78,19 +78,24 @@
         </div>
       </div>
 
-      <!-- v6.0 AI Altın Fırsatlar (2-Stage Ensemble ML + Expected Value Top 5) -->
-      <div class="card alpha-card" id="alpha-card">
-        <div class="card-header" style="margin-bottom:6px">
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+      <!-- v6.1 AI Altın Fırsatlar (Compact Collapsible — Fast 2-Stage Ensemble ML + EV%) -->
+      <div class="card alpha-card is-compact" id="alpha-card">
+        <div class="card-header">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0">
             <h3 class="card-title">💎 AI Altın Fırsatlar</h3>
             <span class="mini-tag mono">3'lü ML + EV%</span>
           </div>
-          <button id="btn-alpha-load" class="btn btn-primary btn-sm" type="button">✨ En İyi 5'i Tara</button>
+          <div class="alpha-actions">
+            <button id="btn-alpha-load" class="btn btn-primary btn-sm" type="button">✨ En İyi 5'i Tara</button>
+            <button id="btn-alpha-close" class="icon-btn hidden" type="button" title="Kapat" aria-label="AI Fırsatları kapat" style="width:28px;height:28px;font-size:12px">✕</button>
+          </div>
         </div>
-        <p class="muted" id="alpha-note" style="font-size:12px;margin:0 0 8px">
-          649 hisseden Sıkışma (VCP), Trend Pullback, Lider Sektör ve Dip Dönüşü kurulumlarını 3'lü ML + Beklenen Getiri (EV%) ile süzüp en güçlü 5 adayı çıkarır.
-        </p>
-        <div id="alpha-list" class="alpha-grid"></div>
+        <div id="alpha-body" class="alpha-body hidden">
+          <p class="muted" id="alpha-note" style="font-size:12px;margin:0 0 8px">
+            649 hisseden Sıkışma (VCP), Trend Pullback, Lider Sektör ve Dip Dönüşü kurulumlarını 3'lü ML + Beklenen Getiri (EV%) ile süzüp en güçlü 5 adayı çıkarır.
+          </p>
+          <div id="alpha-list" class="alpha-grid"></div>
+        </div>
       </div>
 
       <!-- Instant Search Bar (Zero Datalist Bloat) -->
@@ -242,6 +247,7 @@
                   <span class="sig-badge" id="an-sig">—</span>
                 </div>
                 <div class="muted" id="an-sub" style="font-size:12px;margin-top:2px">Yükleniyor…</div>
+                <div id="an-fav-meta" class="fav-entry-pill mono hidden"></div>
               </div>
               <div>
                 <div class="an-price-big mono" id="an-px">—</div>
@@ -399,7 +405,7 @@
             <button type="button" class="btn-chip-sm" data-cs-preset="cheap">💎 Ucuz &amp; Kârlı</button>
             <button type="button" class="btn-chip-sm" data-cs-preset="dip">⚡ Aşırı Satım Dip</button>
             <button type="button" class="btn-chip-sm" data-cs-preset="vol">🔥 Hacim Patlaması</button>
-            <button type="button" class="btn-chip-sm" data-cs-preset="bist30">🏛️ BIST 30 Güçlü AL</button>
+            <button type="button" class="btn-chip-sm" data-cs-preset="bist30">🏛️ BIST 30 Liderleri</button>
           </div>
           <div class="form-grid">
             <label class="field">
@@ -528,7 +534,7 @@
       <div id="tool-settings" class="tool-pane hidden" style="display:flex;flex-direction:column;gap:12px">
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">⚡ Sistem Altyapısı &amp; Mobil Uygulama (v6.0)</h3>
+            <h3 class="card-title">⚡ Sistem Altyapısı &amp; Mobil Uygulama (v6.1)</h3>
             <button id="btn-pwa-install" class="btn btn-buy btn-sm hidden" type="button">📲 Telefona Kur</button>
           </div>
           <div class="sys-strip">
@@ -586,6 +592,6 @@
     <button class="bnav-btn" data-view="tools"><span class="bnav-ico">⚙️</span><span>Araçlar</span></button>
   </nav>
 
-  <script defer src="/static/app.js?v=600"></script>
+  <script defer src="/static/app.js?v=610"></script>
 </body>
 </html>

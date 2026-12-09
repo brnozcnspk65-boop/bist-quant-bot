@@ -174,6 +174,7 @@ class TelegramWebhookSetupRequest(BaseModel):
 class WatchlistRequest(BaseModel):
     symbol: str = Field(..., examples=["THYAO"])
     chat_id: str | None = None
+    price: float | None = Field(None, gt=0)
 
 
 class AlertCreateRequest(BaseModel):
@@ -438,7 +439,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "6.0",
+            "ui_version": "6.1",
             "universe_size": len(BIST_STOCKS),
             "market_open": _is_bist_session_open(),
             "telegram_webhook_ready": bool(pub.startswith("https://") and (os.getenv("TELEGRAM_BOT_TOKEN") or cfg.telegram_bot_token)),
@@ -946,41 +947,48 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
                 )
             )
 
-        pool = ThreadPoolExecutor(max_workers=5)
+        pool = ThreadPoolExecutor(max_workers=4)
         try:
-            f_ohlcv = pool.submit(prov.get_ohlcv, clean, timeframe=timeframe, force_refresh=refresh)
-            f_bench = pool.submit(prov.get_benchmark, timeframe="1d", force_refresh=refresh)
-            f_4h = pool.submit(prov.get_ohlcv, clean, timeframe="4h", force_refresh=refresh) if timeframe == "1d" else None
+            # Historical OHLCV is cached 4h (today's live bar is always patched below in <20ms!)
+            f_ohlcv = pool.submit(prov.get_ohlcv, clean, timeframe=timeframe, force_refresh=False)
+            f_bench = pool.submit(prov.get_benchmark, timeframe="1d", force_refresh=False)
+            f_4h = pool.submit(prov.get_ohlcv, clean, timeframe="4h", force_refresh=False) if timeframe == "1d" else None
             f_fund = (
-                pool.submit(fund_provider.get_fundamentals, clean, force_refresh=refresh)
+                pool.submit(fund_provider.get_fundamentals, clean, force_refresh=False)
                 if (not demo and tv_fund_prof is None)
                 else None
             )
-            f_kap = pool.submit(kap_monitor.fetch_catalysts, clean, force_refresh=refresh) if (include_kap and not demo) else None
-            f_usd = pool.submit(fetch_usdtry, prov, period="2y", force_refresh=refresh) if (timeframe == "1d" and not demo) else None
+            f_kap = pool.submit(kap_monitor.fetch_catalysts, clean, force_refresh=False) if (include_kap and not demo) else None
+            f_usd = pool.submit(fetch_usdtry, prov, period="2y", force_refresh=False) if (timeframe == "1d" and not demo) else None
 
-            res = f_ohlcv.result(timeout=12)
+            res = f_ohlcv.result(timeout=6.0)
             if res.df.empty or len(res.df) < 25:
                 raise HTTPException(status_code=404, detail=f"{clean} için yeterli veri bulunamadı.")
 
-            bench_daily = f_bench.result(timeout=10)
-            res_4h = f_4h.result(timeout=8) if f_4h else None
+            try:
+                bench_daily = f_bench.result(timeout=4.5)
+            except Exception:
+                bench_daily = demo_provider.get_benchmark(timeframe="1d")
+            try:
+                res_4h = f_4h.result(timeout=2.2) if f_4h else None
+            except Exception:
+                res_4h = None
             fund_prof = tv_fund_prof
             if fund_prof is None and f_fund is not None:
                 try:
-                    fund_prof = f_fund.result(timeout=2.5)
+                    fund_prof = f_fund.result(timeout=1.5)
                 except Exception:
                     fund_prof = None
             kap_res = None
             if f_kap is not None:
                 try:
-                    kap_res = f_kap.result(timeout=2.5)
+                    kap_res = f_kap.result(timeout=1.5)
                 except Exception:
                     kap_res = None
             usd_df = None
             if f_usd is not None:
                 try:
-                    usd_df = f_usd.result(timeout=6)
+                    usd_df = f_usd.result(timeout=2.5)
                 except Exception:
                     usd_df = None
         finally:
@@ -995,7 +1003,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
                 clean, res.df, res.source, timeframe=timeframe, force_refresh=False
             )
             bench_df, _ = bist_screener.patch_benchmark_with_live(
-                bench_daily.df, bench_daily.source, force_refresh=refresh
+                bench_daily.df, bench_daily.source, force_refresh=False
             )
             usd_df = bist_screener.patch_usdtry_with_live(usd_df, force_refresh=False)
             if res_4h is not None and not res_4h.df.empty:
@@ -1028,13 +1036,16 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             usd_res = compute_usd_analysis(analysis_df, usd_df)
             if usd_res:
                 report.usd_analysis = usd_res.to_dict()
+
+        # Single indicator pass shared by fast ML, chart markers & candles
+        full_ind = compute_indicators(analysis_df, benchmark_df=bench_rs)
         if include_ml and timeframe == "1d":
-            ml_res = evaluate_meta_probability(clean, analysis_df, benchmark_df=bench_rs)
+            ml_res = evaluate_meta_probability(clean, analysis_df, benchmark_df=bench_rs, ind=full_ind)
             report.ml_meta = ml_res.to_dict()
         if kap_res is not None:
             report.kap_catalysts = kap_res.to_dict()
 
-        ind = compute_indicators(analysis_df, benchmark_df=bench_rs).tail(bars)
+        ind = full_ind.tail(bars)
         markers = detect_chart_markers(ind, max_markers=24)
 
         # Normalized relative strength vs XU100 (Base = 100 at first visible bar)
@@ -1306,17 +1317,30 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     @app.get("/api/watchlist")
     def api_get_watchlist(chat_id: str | None = Query(None)) -> dict[str, Any]:
         cid = chat_id or "default"
-        return {"chat_id": cid, "symbols": alerts_store.get_watchlist(chat_id=cid)}
+        details = alerts_store.get_watchlist_details(chat_id=cid)
+        return {"chat_id": cid, "symbols": [d["symbol"] for d in details], "items": details}
 
     @app.post("/api/watchlist")
     def api_add_watchlist(req: WatchlistRequest) -> dict[str, Any]:
         cid = req.chat_id or "default"
-        return {"chat_id": cid, "symbols": alerts_store.add_watchlist(req.symbol, chat_id=cid)}
+        px = req.price
+        if px is None:
+            try:
+                bar = bist_screener.get_live_bar(normalize_symbol(req.symbol), force_refresh=False)
+                if bar and bar.get("close"):
+                    px = float(bar["close"])
+            except Exception:
+                px = None
+        alerts_store.add_watchlist(req.symbol, chat_id=cid, added_price=px)
+        details = alerts_store.get_watchlist_details(chat_id=cid)
+        return {"chat_id": cid, "symbols": [d["symbol"] for d in details], "items": details}
 
     @app.delete("/api/watchlist/{symbol}")
     def api_remove_watchlist(symbol: str, chat_id: str | None = Query(None)) -> dict[str, Any]:
         cid = chat_id or "default"
-        return {"chat_id": cid, "symbols": alerts_store.remove_watchlist(symbol, chat_id=cid)}
+        alerts_store.remove_watchlist(symbol, chat_id=cid)
+        details = alerts_store.get_watchlist_details(chat_id=cid)
+        return {"chat_id": cid, "symbols": [d["symbol"] for d in details], "items": details}
 
     @app.get("/api/alerts")
     def api_list_alerts(chat_id: str | None = Query(None), active_only: bool = Query(False)) -> dict[str, Any]:

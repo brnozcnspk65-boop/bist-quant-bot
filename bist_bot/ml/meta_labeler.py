@@ -14,18 +14,22 @@ Inspired by Marcos López de Prado's Meta-Labeling framework:
 
 from __future__ import annotations
 
+import time
 from dataclasses import asdict, dataclass
 from typing import Any
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
+from sklearn.ensemble import ExtraTreesClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, roc_auc_score
+from sklearn.naive_bayes import GaussianNB
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from bist_bot.indicators.technical import compute_indicators
+
+_ML_CACHE: dict[str, tuple[float, "MetaLabelResult"]] = {}
 
 FEATURE_COLS = [
     "RSI",
@@ -59,7 +63,7 @@ class MetaLabelResult:
     samples_trained: int
     top_features: list[dict[str, Any]]
     model_agreement_pct: float = 100.0
-    ensemble_models: str = "HGB + RF + LogReg"
+    ensemble_models: str = "ExtraTrees + LogReg + GNB"
     auc_reliable: bool = False
 
     def to_dict(self) -> dict[str, Any]:
@@ -121,17 +125,9 @@ def _triple_barrier_labels(
 
 
 def _make_ensemble() -> list[tuple[float, Any]]:
-    """Lightweight 3-model tabular ensemble tuned for 150-500 bar BIST equity series."""
-    hgb = HistGradientBoostingClassifier(
-        max_iter=65,
-        max_depth=3,
-        learning_rate=0.06,
-        min_samples_leaf=12,
-        l2_regularization=1.5,
-        random_state=42,
-    )
-    rf = RandomForestClassifier(
-        n_estimators=60,
+    """Ultra-fast, low-RAM 3-model tabular ensemble (zero OpenMP thread explosion on Render Free Tier)."""
+    et = ExtraTreesClassifier(
+        n_estimators=24,
         max_depth=4,
         min_samples_leaf=8,
         random_state=42,
@@ -139,9 +135,13 @@ def _make_ensemble() -> list[tuple[float, Any]]:
     )
     lr = make_pipeline(
         StandardScaler(),
-        LogisticRegression(C=0.45, max_iter=300, random_state=42),
+        LogisticRegression(C=0.45, max_iter=150, random_state=42),
     )
-    return [(0.45, hgb), (0.30, rf), (0.25, lr)]
+    nb = make_pipeline(
+        StandardScaler(),
+        GaussianNB(var_smoothing=1e-2),
+    )
+    return [(0.45, et), (0.35, lr), (0.20, nb)]
 
 
 def _fit_predict_ensemble(
@@ -173,8 +173,9 @@ def evaluate_meta_probability(
     benchmark_df: pd.DataFrame | None = None,
     horizon: int = 15,
     prob_threshold: float = 52.0,
+    ind: pd.DataFrame | None = None,
 ) -> MetaLabelResult:
-    """Train purged historical Triple-Barrier 3-Model Ensemble ML and score the latest bar."""
+    """Train purged historical Triple-Barrier 3-Model Ensemble ML and score the latest bar (cached 30m)."""
     if df is None or len(df) < 150:
         return MetaLabelResult(
             symbol=symbol,
@@ -189,9 +190,16 @@ def evaluate_meta_probability(
             auc_reliable=False,
         )
 
-    ind = compute_indicators(df, benchmark_df=benchmark_df)
-    X_all = _build_feature_frame(ind)
-    y_all = _triple_barrier_labels(ind, horizon=horizon)
+    last_dt = str(df.index[-1])[:10]
+    cache_key = f"{symbol}:{len(df)}:{last_dt}:{horizon}"
+    now = time.time()
+    hit = _ML_CACHE.get(cache_key)
+    if hit is not None and (now - hit[0]) < 1800.0:
+        return hit[1]
+
+    ind_df = ind if ind is not None else compute_indicators(df, benchmark_df=benchmark_df)
+    X_all = _build_feature_frame(ind_df)
+    y_all = _triple_barrier_labels(ind_df, horizon=horizon)
 
     valid_mask = ~y_all.isna()
     X_valid = X_all[valid_mask]
@@ -258,7 +266,7 @@ def evaluate_meta_probability(
     else:
         verdict = "Düşük ML Olasılığı (Sahte Kırılım Riski)"
 
-    return MetaLabelResult(
+    result = MetaLabelResult(
         symbol=symbol,
         win_probability_pct=latest_prob,
         passed_filter=passed,
@@ -268,7 +276,12 @@ def evaluate_meta_probability(
         samples_trained=len(X_valid),
         top_features=top_feats,
         model_agreement_pct=agreement,
-        ensemble_models="HGB + RF + LogReg",
+        ensemble_models="ExtraTrees + LogReg + GNB",
         auc_reliable=auc_reliable,
     )
+    if len(_ML_CACHE) > 120:
+        oldest = min(_ML_CACHE.items(), key=lambda kv: kv[1][0])[0]
+        _ML_CACHE.pop(oldest, None)
+    _ML_CACHE[cache_key] = (now, result)
+    return result
 

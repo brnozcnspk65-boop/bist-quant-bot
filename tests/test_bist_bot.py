@@ -343,11 +343,13 @@ def test_watchlist_alerts_and_telegram_alarm_commands(tmp_path: Path):
     cfg = BotConfig(db_path=tmp_path / "al.db", cache_db_path=tmp_path / "al_cache.db")
     client = TestClient(create_app(config=cfg))
 
-    # Watchlist REST CRUD
-    r1 = client.post("/api/watchlist", json={"symbol": "THYAO", "chat_id": "u1"}).json()
+    # Watchlist REST CRUD + added_price tracking (v6.1)
+    r1 = client.post("/api/watchlist", json={"symbol": "THYAO", "chat_id": "u1", "price": 312.5}).json()
     assert "THYAO" in r1["symbols"]
+    assert any(it["symbol"] == "THYAO" and it["added_price"] == pytest.approx(312.5) for it in r1["items"])
     r2 = client.get("/api/watchlist?chat_id=u1").json()
     assert r2["symbols"] == ["THYAO"]
+    assert r2["items"][0]["added_price"] == pytest.approx(312.5)
     r3 = client.delete("/api/watchlist/THYAO?chat_id=u1").json()
     assert r3["symbols"] == []
 
@@ -376,7 +378,7 @@ def test_watchlist_alerts_and_telegram_alarm_commands(tmp_path: Path):
 
     # Watchlist BUY flip detection
     store = AlertsStore(db_path=tmp_path / "flip.db")
-    store.add_watchlist("ASELS", chat_id="12345")
+    store.add_watchlist("ASELS", chat_id="12345", added_price=70.0)
     ev0 = store.evaluate_alerts(
         [{"symbol": "ASELS", "price": 70.0, "change_pct": 0.5, "signal": "HOLD", "signal_tr": "İZLE / TUT", "composite_score": 10.0}],
         default_chat_id="12345",
@@ -393,8 +395,10 @@ def test_watchlist_alerts_and_telegram_alarm_commands(tmp_path: Path):
         DemoMarketDataProvider(), PaperPortfolio(tmp_path / "tp.db"), SettingsStore(tmp_path / "ts.db"),
         alerts_store=AlertsStore(tmp_path / "tb.db"),
     )
-    assert "Takip listene eklendi" in bot.handle_command("/favori THYAO", sender_chat_id="777")
-    assert "THYAO" in bot.handle_command("/favori", sender_chat_id="777")
+    fav_add_txt = bot.handle_command("/favori THYAO", sender_chat_id="777")
+    assert "Takip listene eklendi" in fav_add_txt
+    fav_list_txt = bot.handle_command("/favori", sender_chat_id="777")
+    assert "THYAO" in fav_list_txt and "Kayıt" in fav_list_txt and "₺" in fav_list_txt
     assert "Kuruldu" in bot.handle_command("/alarm THYAO 325", sender_chat_id="777")
     assert "Kuruldu" in bot.handle_command("/alarm ASELS al", sender_chat_id="777")
     lst_txt = bot.handle_command("/alarmlar", sender_chat_id="777")
@@ -493,10 +497,10 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     cfg = BotConfig(db_path=tmp_path / "v5_api.db", cache_db_path=tmp_path / "v5_cache.db")
     client = TestClient(create_app(config=cfg))
 
-    # Health reports v6.0 UI + DB + AI engine
+    # Health reports v6.1 UI + DB + AI engine
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "6.0"
+    assert h["ui_version"] == "6.1"
     assert "db_backend" in h and "ai_engine" in h
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -553,7 +557,7 @@ def test_v6_alpha_engine_chart_markers_digest_and_inline_callbacks(tmp_path: Pat
 
     # 1. Analyze returns Ensemble ML metadata + automatic chart pattern markers + vs-XU100 relative series
     an = client.get("/api/analyze/THYAO?demo=true&include_kap=false").json()
-    assert an["report"]["ml_meta"]["ensemble_models"] == "HGB + RF + LogReg"
+    assert an["report"]["ml_meta"]["ensemble_models"] == "ExtraTrees + LogReg + GNB"
     assert 0.0 <= an["report"]["ml_meta"]["model_agreement_pct"] <= 100.0
     assert isinstance(an["markers"], list)
     assert isinstance(an["xu100_rel"], list) and len(an["xu100_rel"]) > 10

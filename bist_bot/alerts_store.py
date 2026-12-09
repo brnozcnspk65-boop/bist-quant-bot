@@ -44,6 +44,7 @@ class AlertsStore:
                     chat_id TEXT NOT NULL,
                     symbol TEXT NOT NULL,
                     added_at REAL NOT NULL,
+                    added_price REAL,
                     PRIMARY KEY (chat_id, symbol)
                 )
                 """,
@@ -92,6 +93,10 @@ class AlertsStore:
                 """,
             ]
         )
+        try:
+            self.db.execute("ALTER TABLE watchlist ADD COLUMN added_price REAL")
+        except Exception:
+            pass
 
     @staticmethod
     def _clean_chat(chat_id: str | None) -> str:
@@ -108,22 +113,60 @@ class AlertsStore:
         )
         return [str(r["symbol"]) for r in rows]
 
-    def add_watchlist(self, symbol: str, chat_id: str | None = None) -> list[str]:
+    def get_watchlist_details(self, chat_id: str | None = None) -> list[dict[str, Any]]:
+        """Return favorited symbols along with the TL price and timestamp when favorited."""
+        cid = self._clean_chat(chat_id)
+        rows = self.db.fetchall(
+            "SELECT symbol, added_at, added_price FROM watchlist WHERE chat_id = ? ORDER BY added_at DESC",
+            (cid,),
+        )
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            ap = r.get("added_price")
+            dt_str = (
+                datetime.fromtimestamp(float(r["added_at"]), ZoneInfo("Europe/Istanbul")).strftime("%d.%m %H:%M")
+                if r.get("added_at")
+                else ""
+            )
+            out.append(
+                {
+                    "symbol": str(r["symbol"]),
+                    "added_price": round(float(ap), 2) if ap is not None and float(ap) > 0 else None,
+                    "added_at": float(r["added_at"]) if r.get("added_at") else None,
+                    "added_at_str": dt_str,
+                }
+            )
+        return out
+
+    def add_watchlist(
+        self,
+        symbol: str,
+        chat_id: str | None = None,
+        added_price: float | None = None,
+    ) -> list[str]:
         cid = self._clean_chat(chat_id)
         sym = normalize_symbol(symbol)
         now = time.time()
+        px = round(float(added_price), 2) if added_price is not None and float(added_price) > 0 else None
         if self.db.use_pg:
             self.db.execute(
                 """
-                INSERT INTO watchlist (chat_id, symbol, added_at) VALUES (?, ?, ?)
-                ON CONFLICT (chat_id, symbol) DO UPDATE SET added_at = EXCLUDED.added_at
+                INSERT INTO watchlist (chat_id, symbol, added_at, added_price) VALUES (?, ?, ?, ?)
+                ON CONFLICT (chat_id, symbol) DO UPDATE SET
+                    added_at = EXCLUDED.added_at,
+                    added_price = COALESCE(watchlist.added_price, EXCLUDED.added_price)
                 """,
-                (cid, sym, now),
+                (cid, sym, now, px),
             )
         else:
+            existing = self.db.fetchone(
+                "SELECT added_price FROM watchlist WHERE chat_id = ? AND symbol = ?",
+                (cid, sym),
+            )
+            keep_px = existing["added_price"] if (existing and existing.get("added_price") is not None) else px
             self.db.execute(
-                "INSERT OR REPLACE INTO watchlist (chat_id, symbol, added_at) VALUES (?, ?, ?)",
-                (cid, sym, now),
+                "INSERT OR REPLACE INTO watchlist (chat_id, symbol, added_at, added_price) VALUES (?, ?, ?, ?)",
+                (cid, sym, now, keep_px),
             )
         return self.get_watchlist(cid)
 
@@ -133,13 +176,18 @@ class AlertsStore:
         self.db.execute("DELETE FROM watchlist WHERE chat_id = ? AND symbol = ?", (cid, sym))
         return self.get_watchlist(cid)
 
-    def toggle_watchlist(self, symbol: str, chat_id: str | None = None) -> tuple[bool, list[str]]:
+    def toggle_watchlist(
+        self,
+        symbol: str,
+        chat_id: str | None = None,
+        added_price: float | None = None,
+    ) -> tuple[bool, list[str]]:
         cid = self._clean_chat(chat_id)
         sym = normalize_symbol(symbol)
         cur = self.get_watchlist(cid)
         if sym in cur:
             return False, self.remove_watchlist(sym, cid)
-        return True, self.add_watchlist(sym, cid)
+        return True, self.add_watchlist(sym, cid, added_price=added_price)
 
     def get_all_watchlists(self) -> dict[str, list[str]]:
         rows = self.db.fetchall("SELECT chat_id, symbol FROM watchlist")

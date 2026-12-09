@@ -105,7 +105,7 @@ class InteractiveTelegramBot:
             ],
         ]
         if self.public_base_url.startswith("https://"):
-            app_url = f"{self.public_base_url}/?v=600"
+            app_url = f"{self.public_base_url}/?v=610"
             btn = (
                 {"text": "📈 BIST Quant v6 Uygulamasını Aç", "web_app": {"url": app_url}}
                 if is_private
@@ -522,15 +522,51 @@ class InteractiveTelegramBot:
         return "\n".join(lines)
 
     def _cmd_watchlist(self, args: list[str], chat_id: str) -> str:
+        is_demo = self.provider.__class__.__name__ == "DemoMarketDataProvider"
         if args:
             sym = normalize_symbol(args[0])
-            added, syms = self.alerts_store.toggle_watchlist(sym, chat_id=chat_id)
-            verb = "⭐ Takip listene eklendi" if added else "✖️ Takip listenden çıkarıldı"
-            return f"{verb}: <b>{sym}</b>\nGüncel liste ({len(syms)}): {', '.join(syms) or 'Boş'}"
-        syms = self.alerts_store.get_watchlist(chat_id=chat_id)
-        if not syms:
+            live_px: float | None = None
+            try:
+                if not is_demo:
+                    bar = self.screener.get_live_bar(sym, force_refresh=False)
+                    if bar and bar.get("close"):
+                        live_px = float(bar["close"])
+                if live_px is None:
+                    res = self.provider.get_ohlcv(sym, timeframe="1d")
+                    if not res.df.empty:
+                        live_px = float(res.df["Close"].iloc[-1])
+            except Exception:
+                live_px = None
+            added, syms = self.alerts_store.toggle_watchlist(sym, chat_id=chat_id, added_price=live_px)
+            if added:
+                px_txt = f" (Kayıt: <b>₺{live_px:.2f}</b>)" if live_px else ""
+                return f"⭐ Takip listene eklendi: <b>{sym}</b>{px_txt}\nGüncel liste ({len(syms)}): {', '.join(syms)}"
+            return f"✖️ Takip listenden çıkarıldı: <b>{sym}</b>\nGüncel liste ({len(syms)}): {', '.join(syms) or 'Boş'}"
+
+        details = self.alerts_store.get_watchlist_details(chat_id=chat_id)
+        if not details:
             return "⭐ Takip listen henüz boş.\nEklemek için: <code>/favori THYAO</code>"
-        return f"⭐ <b>Takip Listen ({len(syms)} Hisse):</b>\n{', '.join(syms)}\n\n<i>Listendeki bir hisse AL sinyaline geçince otomatik bildirim alırsın.</i>"
+        lines = [f"⭐ <b>Takip Listen ({len(details)} Hisse):</b>", ""]
+        for d in details[:15]:
+            sym = d["symbol"]
+            ap = d.get("added_price")
+            cur_px: float | None = None
+            try:
+                if not is_demo:
+                    bar = self.screener.get_live_bar(sym, force_refresh=False)
+                    if bar and bar.get("close"):
+                        cur_px = float(bar["close"])
+            except Exception:
+                cur_px = None
+            if ap and cur_px:
+                diff = ((cur_px / ap) - 1.0) * 100.0
+                lines.append(f"• <b>{sym}</b> — Kayıt: ₺{ap:.2f} → Şimdi: <b>₺{cur_px:.2f}</b> (<b>{diff:+.2f}%</b>)")
+            elif ap:
+                lines.append(f"• <b>{sym}</b> — Kayıt Fiyatı: <b>₺{ap:.2f}</b>")
+            else:
+                lines.append(f"• <b>{sym}</b>")
+        lines.append("\n<i>Listendeki bir hisse AL sinyaline geçince veya KAP/VBTS haberi gelince otomatik bildirim alırsın.</i>")
+        return "\n".join(lines)
 
     def _cmd_create_alert(self, args: list[str], chat_id: str) -> str:
         if len(args) < 2:
@@ -881,7 +917,7 @@ class InteractiveTelegramBot:
             if reply_markup:
                 body["reply_markup"] = reply_markup
             if self.public_base_url.startswith("https://") and cmd_head in ("/start", "/yardim", "/help", "/menu"):
-                app_url = f"{self.public_base_url}/?v=600"
+                app_url = f"{self.public_base_url}/?v=610"
                 if is_private and chat_id.isdigit():
                     try:
                         httpx.post(
@@ -956,7 +992,7 @@ class InteractiveTelegramBot:
             {"command": "portfoy", "description": "Kişisel sanal portföyüm"},
         ]
         httpx.post(f"{api_base}/setMyCommands", json={"commands": cmds}, timeout=10.0)
-        app_url = f"{base_url}/?v=600"
+        app_url = f"{base_url}/?v=610"
         try:
             httpx.post(
                 f"{api_base}/setChatMenuButton",

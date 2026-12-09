@@ -1750,4 +1750,99 @@ input:focus { border-color: var(--primary); }
   border: 1px solid var(--border);
 }
 
+/* === v6.1 Favorite Entry Price Pill & Mobile Ergonomics === */
+.fav-entry-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fav-entry-pill.pos {
+  background: var(--buy-soft);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: var(--buy);
+}
+.fav-entry-pill.neg {
+  background: var(--sell-soft);
+  border-color: rgba(244, 63, 94, 0.35);
+  color: var(--sell);
+}
 
+.alpha-card.is-compact {
+  padding: 10px 13px;
+}
+.alpha-card .card-header {
+  margin-bottom: 0;
+}
+.alpha-body {
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+}
+.alpha-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .header-inner {
+    padding: 0 10px;
+    gap: 6px;
+  }
+  .brand-title {
+    font-size: 14px;
+  }
+  .brand-count {
+    display: none;
+  }
+  .card {
+    padding: 12px;
+  }
+  .an-topbar {
+    gap: 6px;
+  }
+  .an-hero {
+    gap: 8px;
+  }
+  .an-sym-title {
+    font-size: 16.5px;
+  }
+  .an-price-big {
+    font-size: 19px;
+  }
+  .tv-toggles {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+  .tv-toggles::-webkit-scrollbar {
+    display: none;
+  }
+  .tv-ov {
+    flex-shrink: 0;
+  }
+  .m-row {
+    padding: 10px 11px;
+    gap: 8px;
+  }
+  .sym-avatar {
+    width: 32px;
+    height: 32px;
+    font-size: 11px;
+  }
+}

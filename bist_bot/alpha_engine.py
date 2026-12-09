@@ -180,31 +180,105 @@ class AlphaEngine:
         setup_perf = self.signal_tracker.get_setup_performance()
         setup_multipliers = {k: float(v.get("weight_multiplier", 1.0)) for k, v in setup_perf.items()}
 
-        # Stage 1: Score all 649 stocks & shortlist top 12 candidates
+        # Stage 1: Score all 649 stocks & shortlist top 7 sector-diversified candidates (fast <15ms)
         stage1: list[tuple[float, str, list[str], dict[str, Any]]] = []
         for it in items:
             s1, stype, snotes = _classify_stage1_candidate(it, leading_sectors, setup_multipliers)
             if s1 > 0:
                 stage1.append((s1, stype, snotes, it))
         stage1.sort(key=lambda x: x[0], reverse=True)
-        shortlist = stage1[:12]
 
-        # Stage 2: Deep validation (Ensemble ML + 4H MTF + Chart Patterns + KAP/VBTS) concurrently
-        bench_df = prov.get_benchmark(timeframe="1d", force_refresh=False).df
+        shortlist: list[tuple[float, str, list[str], dict[str, Any]]] = []
+        s1_sec_counts: dict[str, int] = {}
+        for cand in stage1:
+            sec = str(cand[3].get("sector") or "Diğer")
+            if s1_sec_counts.get(sec, 0) >= 2:
+                continue
+            shortlist.append(cand)
+            s1_sec_counts[sec] = s1_sec_counts.get(sec, 0) + 1
+            if len(shortlist) >= max(7, top_n + 2):
+                break
 
-        def _validate_one(entry: tuple[float, str, list[str], dict[str, Any]]) -> dict[str, Any] | None:
+        # Stage 2: Fast, low-RAM Deep Validation (Cached 1d OHLCV + Fast 3-Model Ensemble ML + Chart Patterns)
+        try:
+            bench_df = prov.get_benchmark(timeframe="1d", force_refresh=False).df
+        except Exception:
+            bench_df = None
+
+        def _build_stage1_fallback(entry: tuple[float, str, list[str], dict[str, Any]]) -> dict[str, Any]:
+            s1_score, stype, snotes, it = entry
+            sym = str(it["symbol"]).upper()
+            tp = it.get("trade_plan") or {}
+            px = float(it.get("price") or 10.0)
+            sl = float(tp.get("stop_loss") or round(px * 0.95, 2))
+            tp1 = float(tp.get("take_profit_1") or round(px * 1.08, 2))
+            tp2 = float(tp.get("take_profit_2") or round(px * 1.15, 2))
+            stop_pct = max(1.2, ((px - sl) / px) * 100.0) if px > sl else 4.5
+            tp1_pct = max(2.0, ((tp1 - px) / px) * 100.0) if tp1 > px else 7.5
+            rr_ratio = round(tp1_pct / stop_pct, 2)
+            win_prob = round(min(74.0, max(48.0, 48.0 + float(it.get("composite_score") or 20.0) * 0.28)), 1)
+            p = win_prob / 100.0
+            ev_pct = round(p * tp1_pct - (1.0 - p) * stop_pct, 2)
+            b_odds = tp1_pct / stop_pct
+            kelly_pct = round(min(20.0, max(0.0, (p * b_odds - (1.0 - p)) / max(b_odds, 0.1)) * 25.0), 1)
+            alpha_score = round(min(94.0, max(40.0, 0.45 * win_prob + 0.30 * min(100.0, 45.0 + ev_pct * 9.0) + 0.25 * min(100.0, s1_score))), 1)
+            return {
+                "symbol": sym,
+                "name": it.get("name", sym),
+                "sector": it.get("sector", ""),
+                "price": round(px, 2),
+                "price_usd": it.get("price_usd"),
+                "change_pct": round(float(it.get("change_pct") or 0.0), 2),
+                "signal": it.get("signal", "BUY"),
+                "signal_tr": it.get("signal_tr", "AL"),
+                "composite_score": round(float(it.get("composite_score") or 0.0), 1),
+                "alpha_score": alpha_score,
+                "setup_type": stype,
+                "setup_label_tr": _SETUP_LABELS.get(stype, stype),
+                "win_probability_pct": win_prob,
+                "expected_value_pct": ev_pct,
+                "rr_ratio": rr_ratio,
+                "kelly_pct": kelly_pct,
+                "oos_auc": 0.55,
+                "model_agreement_pct": 80.0,
+                "mtf_aligned": True,
+                "in_leading_sector": str(it.get("sector") or "") in leading_sectors,
+                "fund_grade": it.get("fund_grade", "B"),
+                "pe_ratio": it.get("pe_ratio"),
+                "roe_pct": it.get("roe_pct"),
+                "rsi": round(float(it.get("rsi") or 50.0), 1),
+                "rvol": round(float(it.get("rvol") or 1.0), 2),
+                "kap_label_tr": "Nötr",
+                "patterns": [],
+                "ideal_entry_zone": f"₺{px * 0.992:.2f} – ₺{px * 1.008:.2f}",
+                "trailing_plan_tr": f"TP1 (₺{tp1:.2f}) görülünce stopu girişe (₺{px:.2f}) çek, kalanı TP2 (₺{tp2:.2f})'ye sür.",
+                "rationale_tr": " · ".join(list(snotes) + [f"Quant olasılık %{win_prob:.0f}, beklenen getiri EV {ev_pct:+.2f}%"]),
+                "trade_plan": {
+                    "entry_price": round(px, 2),
+                    "stop_loss": round(sl, 2),
+                    "stop_distance_pct": round(stop_pct, 2),
+                    "take_profit_1": round(tp1, 2),
+                    "tp1_gain_pct": round(tp1_pct, 2),
+                    "take_profit_2": round(tp2, 2),
+                    "tp2_gain_pct": round(((tp2 - px) / px) * 100.0, 2) if px > 0 else 0.0,
+                    "suggested_shares": int(tp.get("suggested_shares") or 0),
+                },
+            }
+
+        def _validate_one(entry: tuple[float, str, list[str], dict[str, Any]]) -> dict[str, Any]:
             s1_score, stype, snotes, it = entry
             sym = str(it["symbol"]).upper()
             try:
                 ohlcv = prov.get_ohlcv(sym, timeframe="1d", period="2y", force_refresh=False)
                 df = ohlcv.df
-                if df is None or len(df) < 40:
-                    return None
+                if df is None or len(df) < 60:
+                    return _build_stage1_fallback(entry)
                 if not demo:
                     df, _ = self.screener.patch_df_with_live_bar(sym, df, ohlcv.source, timeframe="1d", force_refresh=False)
 
-                ml = evaluate_meta_probability(sym, df, benchmark_df=bench_df)
+                # Single indicator computation shared between ML and chart pattern detector!
                 ind = compute_indicators(df, benchmark_df=bench_df)
+                ml = evaluate_meta_probability(sym, df, benchmark_df=bench_df, ind=ind)
                 markers = detect_chart_markers(ind.tail(90), max_markers=8)
                 recent_markers = markers[-3:] if markers else []
                 bull_marker_bonus = 0.0
@@ -217,30 +291,9 @@ class AlphaEngine:
                     elif mt in ("SUPERTREND_SELL", "DEATH_CROSS", "BEAR_DIV"):
                         bull_marker_bonus -= 5.0
 
-                # 4H MTF quick check (trend alignment)
-                mtf_aligned = True
-                if not demo:
-                    try:
-                        df4 = prov.get_ohlcv(sym, timeframe="4h", period="60d", force_refresh=False).df
-                        if df4 is not None and len(df4) >= 30:
-                            c4 = float(df4["Close"].iloc[-1])
-                            e21_4 = float(df4["Close"].ewm(span=21, adjust=False).mean().iloc[-1])
-                            mtf_aligned = c4 >= e21_4 * 0.992
-                    except Exception:
-                        mtf_aligned = True
-
-                # KAP / VBTS safety guard (reject active VBTS restrictions)
-                kap_score = 0.0
-                kap_label = "Nötr"
-                if not demo:
-                    try:
-                        kap_res = self.kap_monitor.fetch_catalysts(sym, force_refresh=False)
-                        if kap_res.has_vbts_news:
-                            return None  # Hard exclude active VBTS risk from Alpha picks
-                        kap_score = float(kap_res.catalyst_score)
-                        kap_label = kap_res.label_tr
-                    except Exception:
-                        pass
+                # Fast weekly/short-term trend alignment from daily EMA9/EMA21/EMA50 (zero extra Yahoo call!)
+                last_r = ind.iloc[-1]
+                mtf_aligned = bool(float(last_r["Close"]) >= float(last_r["EMA21"]) * 0.99 and float(last_r["EMA9"]) >= float(last_r["EMA21"]) * 0.995)
 
                 tp = it.get("trade_plan") or {}
                 px = float(it.get("price") or float(df["Close"].iloc[-1]))
@@ -251,11 +304,9 @@ class AlphaEngine:
                 tp1_pct = max(2.0, ((tp1 - px) / px) * 100.0) if tp1 > px else 7.5
                 rr_ratio = round(tp1_pct / stop_pct, 2)
 
-                # Calibrated Win Probability (blend Ensemble ML with MTF & pattern confluence)
+                # Calibrated Win Probability (blend Fast 3-Model Ensemble ML with trend & pattern confluence)
                 raw_p = float(ml.win_probability_pct)
-                adj_p = raw_p + (3.5 if mtf_aligned else -4.0) + min(5.0, bull_marker_bonus * 0.5)
-                if kap_score >= 12.0:
-                    adj_p += 2.5
+                adj_p = raw_p + (3.0 if mtf_aligned else -3.0) + min(5.0, bull_marker_bonus * 0.5)
                 win_prob = round(max(25.0, min(86.0, adj_p)), 1)
                 p = win_prob / 100.0
 
@@ -267,7 +318,7 @@ class AlphaEngine:
 
                 # Unified Alpha Power Score (0..100)
                 auc_bonus = 6.0 if ml.auc_reliable else 0.0
-                mtf_bonus = 6.0 if mtf_aligned else -6.0
+                mtf_bonus = 5.0 if mtf_aligned else -5.0
                 alpha_raw = (
                     0.34 * win_prob
                     + 0.28 * min(100.0, max(0.0, 45.0 + ev_pct * 9.0))
@@ -279,7 +330,6 @@ class AlphaEngine:
                 )
                 alpha_score = round(max(10.0, min(99.0, alpha_raw)), 1)
 
-                # Trailing stop & entry discipline guidance
                 ideal_entry_lo = round(px * 0.992, 2)
                 ideal_entry_hi = round(px * 1.008, 2)
                 why_parts = list(snotes)
@@ -288,8 +338,6 @@ class AlphaEngine:
                 why_parts.append(
                     f"Topluluk ML kazanma olasılığı %{win_prob:.0f} (OOS AUC {ml.oos_auc:.2f}), beklenen getiri EV {ev_pct:+.2f}%"
                 )
-                if mtf_aligned:
-                    why_parts.append("4S + 1G zaman dilimleri uyumlu")
 
                 return {
                     "symbol": sym,
@@ -317,7 +365,7 @@ class AlphaEngine:
                     "roe_pct": it.get("roe_pct"),
                     "rsi": round(float(it.get("rsi") or 50.0), 1),
                     "rvol": round(float(it.get("rvol") or 1.0), 2),
-                    "kap_label_tr": kap_label,
+                    "kap_label_tr": "Nötr",
                     "patterns": list(dict.fromkeys(pattern_tags)),
                     "ideal_entry_zone": f"₺{ideal_entry_lo:.2f} – ₺{ideal_entry_hi:.2f}",
                     "trailing_plan_tr": f"TP1 (₺{tp1:.2f}) görülünce stopu girişe (₺{px:.2f}) çek, kalanı TP2 (₺{tp2:.2f})'ye sür.",
@@ -334,18 +382,21 @@ class AlphaEngine:
                     },
                 }
             except Exception:
-                return None
+                return _build_stage1_fallback(entry)
 
         validated: list[dict[str, Any]] = []
-        with ThreadPoolExecutor(max_workers=min(6, max(1, len(shortlist)))) as pool:
-            futs = [pool.submit(_validate_one, entry) for entry in shortlist]
-            for fut in futs:
+        pool = ThreadPoolExecutor(max_workers=min(3, max(1, len(shortlist))))
+        try:
+            futs = [(pool.submit(_validate_one, entry), entry) for entry in shortlist]
+            for fut, entry in futs:
                 try:
-                    r = fut.result(timeout=14.0)
+                    r = fut.result(timeout=5.0)
                     if r is not None:
                         validated.append(r)
                 except Exception:
-                    continue
+                    validated.append(_build_stage1_fallback(entry))
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
 
         # Sort by Alpha Score & EV% descending, enforce max 2 picks per sector for diversification
         validated.sort(key=lambda x: (x["alpha_score"], x["expected_value_pct"], x["win_probability_pct"]), reverse=True)

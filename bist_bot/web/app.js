@@ -1,14 +1,15 @@
-/* BIST Quant Terminal v6.0 — AI Alpha Engine (3-Model ML + EV%), Auto Chart Patterns, AI Digest & Interactive Bot */
+/* BIST Quant Terminal v6.1 — Turbo Alpha Engine, Favorite Entry-Price Tracking & 0ms Instant Stock Preview */
 (() => {
   "use strict";
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v60";
+  const CACHE_KEY = "bistq_mkt_v61";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
-  const CACHE_TTL_OPEN_MS = 12 * 1000;
-  const CACHE_TTL_CLOSED_MS = 120 * 1000;
+  const FAV_META_KEY = "bistq_favmeta_v61";
+  const CACHE_TTL_OPEN_MS = 18 * 1000;
+  const CACHE_TTL_CLOSED_MS = 180 * 1000;
   const BATCH_SIZE = 30;
   const AVATAR_COLORS = [
     "#0ea5e9", "#6366f1", "#10b981", "#f59e0b",
@@ -27,6 +28,26 @@
     }
   }
 
+  function loadLocalFavMeta() {
+    const m = new Map();
+    try {
+      const obj = JSON.parse(localStorage.getItem(FAV_META_KEY) || "{}");
+      if (obj && typeof obj === "object") {
+        for (const [k, v] of Object.entries(obj)) {
+          if (v && typeof v === "object") {
+            m.set(String(k).toUpperCase(), {
+              added_price: Number.isFinite(Number(v.added_price)) ? Number(v.added_price) : null,
+              added_at_str: v.added_at_str || ""
+            });
+          }
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    return m;
+  }
+
   const state = {
     view: "market",
     ccy: localStorage.getItem("bistq_ccy") === "USD" ? "USD" : "TRY",
@@ -34,7 +55,7 @@
     chatId: "default",
     liveEnabled: localStorage.getItem("bistq_live") !== "0",
     marketOpen: true,
-    refreshIntervalMs: 12000,
+    refreshIntervalMs: 15000,
     liveTimer: 0,
     sseSource: null,
     pwaPrompt: null,
@@ -43,6 +64,8 @@
     items: [],
     itemMap: new Map(),
     favorites: loadLocalFavs(),
+    favMeta: loadLocalFavMeta(),
+    alphaOpen: false,
     alerts: [],
     hlTab: "BUY",
     filtered: [],
@@ -288,22 +311,64 @@
   function saveLocalFavs() {
     try {
       localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify(Array.from(state.favorites)));
+      const metaObj = {};
+      state.favMeta.forEach((v, k) => {
+        if (state.favorites.has(k)) metaObj[k] = v;
+      });
+      localStorage.setItem(FAV_META_KEY, JSON.stringify(metaObj));
     } catch {
       /* ignore */
     }
   }
 
+  function getFavEntryInfo(sym, currentPrice = null) {
+    const clean = String(sym || "").trim().toUpperCase();
+    if (!state.favorites.has(clean)) return null;
+    const meta = state.favMeta.get(clean);
+    const addedPx = num(meta?.added_price);
+    if (!addedPx || addedPx <= 0) return null;
+    const curPx = num(currentPrice, num(state.itemMap.get(clean)?.price));
+    const diffPct = curPx && curPx > 0 ? ((curPx - addedPx) / addedPx) * 100 : null;
+    return {
+      addedPx,
+      diffPct,
+      addedAtStr: meta?.added_at_str || ""
+    };
+  }
+
+  function favEntryBadgeHtml(sym, currentPrice = null) {
+    const info = getFavEntryInfo(sym, currentPrice);
+    if (!info) return "";
+    const cls = info.diffPct !== null && Math.abs(info.diffPct) >= 0.05 ? (info.diffPct > 0 ? "pos" : "neg") : "";
+    const pctTxt = info.diffPct !== null ? ` (${fmtPct(info.diffPct)})` : "";
+    return `<span class="fav-entry-pill mono ${cls}">★ Kayıt ${esc(fmtPx(info.addedPx))}${esc(pctTxt)}</span>`;
+  }
+
   async function syncWatchlistFromServer() {
     try {
       const res = await api(`/api/watchlist?chat_id=${encodeURIComponent(state.chatId)}`);
+      if (Array.isArray(res.items)) {
+        res.items.forEach((it) => {
+          const sym = String(it?.symbol || "").toUpperCase();
+          if (!sym) return;
+          state.favorites.add(sym);
+          const px = num(it.added_price);
+          if (px && px > 0) {
+            state.favMeta.set(sym, {
+              added_price: px,
+              added_at_str: it.added_at_str || ""
+            });
+          }
+        });
+      }
       if (Array.isArray(res.symbols)) {
         res.symbols.forEach((s) => state.favorites.add(String(s).toUpperCase()));
-        saveLocalFavs();
-        updateQuickCounts();
-        updateAnalyzeFavButton();
-        if (state.hlTab === "FAV") renderHighlights();
-        if (state.qf === "FAV") applyFiltersAndRender(false);
       }
+      saveLocalFavs();
+      updateQuickCounts();
+      updateAnalyzeFavButton();
+      if (state.hlTab === "FAV") renderHighlights();
+      if (state.items.length) renderStockList(true);
     } catch {
       /* keep localStorage favorites */
     }
@@ -313,26 +378,44 @@
     const clean = String(sym || "").trim().toUpperCase();
     if (!clean) return;
     const wasFav = state.favorites.has(clean);
+    const liveItem = state.itemMap.get(clean);
+    const curPx = num(
+      liveItem?.price,
+      state.activeReport?.symbol === clean ? num(state.activeReport?.price) : null
+    );
+
     if (wasFav) {
       state.favorites.delete(clean);
+      state.favMeta.delete(clean);
     } else {
       state.favorites.add(clean);
+      if (curPx && curPx > 0) {
+        state.favMeta.set(clean, {
+          added_price: curPx,
+          added_at_str: new Date().toLocaleDateString("tr-TR")
+        });
+      }
     }
     saveLocalFavs();
     updateQuickCounts();
     updateAnalyzeFavButton();
 
-    // Update visible star icons in DOM without re-rendering list
+    // Update visible star icons & re-render list cleanly so entry price badge appears/hides immediately
     const safeSym = CSS.escape ? CSS.escape(clean) : clean;
     $$(`[data-fav-sym="${safeSym}"]`).forEach((b) => {
       b.classList.toggle("active", !wasFav);
       b.textContent = !wasFav ? "★" : "☆";
     });
     if (state.hlTab === "FAV") renderHighlights();
-    if (state.qf === "FAV") applyFiltersAndRender(false);
+    if (state.qf === "FAV") {
+      applyFiltersAndRender(false);
+    } else if (state.items.length) {
+      renderStockList(true);
+    }
 
+    const pxNote = !wasFav && curPx && curPx > 0 ? ` (${fmtPx(curPx)})` : "";
     toast(
-      wasFav ? `${clean} favorilerden çıkarıldı` : `⭐ ${clean} takip listene eklendi`,
+      wasFav ? `${clean} favorilerden çıkarıldı` : `⭐ ${clean}${pxNote} takip listene eklendi`,
       wasFav ? "info" : "success"
     );
 
@@ -342,10 +425,25 @@
           method: "DELETE"
         });
       } else {
-        await api("/api/watchlist", {
+        const res = await api("/api/watchlist", {
           method: "POST",
-          body: JSON.stringify({ symbol: clean, chat_id: state.chatId })
+          body: JSON.stringify({
+            symbol: clean,
+            chat_id: state.chatId,
+            ...(curPx && curPx > 0 ? { price: curPx } : {})
+          })
         });
+        if (Array.isArray(res?.items)) {
+          const match = res.items.find((x) => String(x?.symbol || "").toUpperCase() === clean);
+          if (match && num(match.added_price) > 0) {
+            state.favMeta.set(clean, {
+              added_price: Number(match.added_price),
+              added_at_str: match.added_at_str || ""
+            });
+            saveLocalFavs();
+            updateAnalyzeFavButton();
+          }
+        }
       }
     } catch {
       /* localStorage remains synced */
@@ -354,11 +452,29 @@
 
   function updateAnalyzeFavButton() {
     const btn = $("#btn-an-fav");
-    if (!btn) return;
     const isFav = state.favorites.has(state.activeSymbol);
-    btn.classList.toggle("is-fav", isFav);
-    btn.textContent = isFav ? "★" : "☆";
-    btn.title = isFav ? "Favorilerden çıkar" : "Favorilere ekle";
+    if (btn) {
+      btn.classList.toggle("is-fav", isFav);
+      btn.textContent = isFav ? "★" : "☆";
+      btn.title = isFav ? "Favorilerden çıkar" : "Favorilere ekle";
+    }
+    const metaEl = $("#an-fav-meta");
+    if (metaEl) {
+      const curPx =
+        state.activeReport?.symbol === state.activeSymbol
+          ? num(state.activeReport?.price)
+          : num(state.itemMap.get(state.activeSymbol)?.price);
+      const info = getFavEntryInfo(state.activeSymbol, curPx);
+      if (info) {
+        const cls = info.diffPct !== null && Math.abs(info.diffPct) >= 0.05 ? (info.diffPct > 0 ? "pos" : "neg") : "";
+        const pctTxt = info.diffPct !== null ? ` (${fmtPct(info.diffPct)})` : "";
+        metaEl.className = `fav-entry-pill mono ${cls}`;
+        metaEl.textContent = `★ Favori Kayıt: ${fmtPx(info.addedPx)}${pctTxt}`;
+        setVisible(metaEl, true);
+      } else {
+        setVisible(metaEl, false);
+      }
+    }
   }
 
   async function loadAlerts() {
@@ -508,17 +624,11 @@
 
   function scheduleLivePolling() {
     clearTimeout(state.liveTimer);
+    stopMarketSse();
     if (!state.liveEnabled || document.hidden) {
-      stopMarketSse();
       return;
     }
-    if (state.view === "market" && state.marketOpen && state.items.length && typeof EventSource !== "undefined") {
-      startMarketSse();
-      if (state.sseSource) return;
-    } else {
-      stopMarketSse();
-    }
-    const delay = state.marketOpen ? state.refreshIntervalMs : 45000;
+    const delay = state.marketOpen ? Math.max(12000, state.refreshIntervalMs) : 45000;
     state.liveTimer = setTimeout(async () => {
       await runLivePollCycle();
       scheduleLivePolling();
@@ -765,7 +875,7 @@
     if (valid === "analyze") {
       updateAnalyzeFavButton();
       if (!state.activeReport || state.activeReport.symbol !== state.activeSymbol) {
-        loadAnalysis(state.activeSymbol, state.activeTf, true);
+        loadAnalysis(state.activeSymbol, state.activeTf, false);
       } else {
         requestAnimationFrame(() => renderAnalyzeCharts());
         pollActiveAnalyzeQuote().catch(() => {});
@@ -1156,6 +1266,7 @@
             : state.hlTab === "MR"
               ? `Tepki ${fmtInt(it.mean_reversion?.score)}`
               : `${fmtInt(it.composite_score)}p`;
+        const favBadge = state.hlTab === "FAV" ? favEntryBadgeHtml(it.symbol, it.price) : "";
         return `
           <button type="button" class="hl-card" data-sym="${esc(it.symbol)}">
             <div class="hl-top">
@@ -1163,6 +1274,7 @@
               <span class="sig-pill ${sc}">${esc(sigLabel(it))}</span>
             </div>
             <div class="hl-name">${esc(it.name || it.sector || "")}</div>
+            ${favBadge}
             <div class="hl-bot">
               <span class="hl-px">${esc(fmtPx(it.price, it.price_usd))}</span>
               <span class="hl-chg ${cc}">${esc(fmtPct(it.change_pct))}</span>
@@ -1184,6 +1296,7 @@
     const cc = chgClass(it.change_pct);
     const bg = symAvatarColor(it.symbol);
     const isFav = state.favorites.has(String(it.symbol || "").toUpperCase());
+    const favBadge = isFav ? favEntryBadgeHtml(it.symbol, it.price) : "";
     const tags = [
       it.is_bist30 ? "B30" : it.is_bist100 ? "B100" : "",
       isVolumeSurge(it) ? `🔥${fmtNum(it.rvol, 1)}x` : "",
@@ -1200,6 +1313,7 @@
           <span class="sig-pill ${sc}">${esc(sigLabel(it))}</span>
         </div>
         <div class="m-sub">${esc(it.name || "")}${tags ? ` · ${esc(tags)}` : ""}</div>
+        ${favBadge}
       </div>
       <div class="m-right">
         <div class="m-px">${esc(fmtPx(it.price, it.price_usd))}</div>
@@ -1218,6 +1332,7 @@
     const cc = chgClass(it.change_pct);
     const bg = symAvatarColor(it.symbol);
     const isFav = state.favorites.has(String(it.symbol || "").toUpperCase());
+    const favBadge = isFav ? favEntryBadgeHtml(it.symbol, it.price) : "";
     const tp = it.trade_plan || {};
     const tpStr = tp.tp1_gain_pct ? `+${fmtNum(tp.tp1_gain_pct, 1)}%` : "—";
     const rsiStr = it.rsi !== undefined && it.rsi !== null ? fmtNum(it.rsi, 0) : "—";
@@ -1230,6 +1345,7 @@
           <div>
             <div class="tbl-sym">${esc(it.symbol)}${it.is_bist30 ? ' <span class="tag-mini">B30</span>' : ""}</div>
             <div class="tbl-name">${esc(it.name || "")}</div>
+            ${favBadge}
           </div>
         </div>
       </td>
@@ -1397,8 +1513,46 @@
     if (state.view !== "analyze") {
       switchView("analyze");
     } else {
-      loadAnalysis(clean, state.activeTf, true);
+      loadAnalysis(clean, state.activeTf, false);
     }
+  }
+
+  function renderInstantStockPreview(previewItem) {
+    if (!previewItem) return;
+    const clean = String(previewItem.symbol || state.activeSymbol || "").toUpperCase();
+    if ($("#an-title")) $("#an-title").textContent = previewItem.name ? `${clean} — ${previewItem.name}` : clean;
+    const sigEl = $("#an-sig");
+    if (sigEl) {
+      sigEl.className = `sig-badge sig-pill ${sigClass(previewItem.signal)}`;
+      sigEl.textContent = sigLabel(previewItem);
+    }
+    const subEl = $("#an-sub");
+    if (subEl) {
+      const parts = [
+        previewItem.sector,
+        previewItem.submarket_tr || previewItem.submarket,
+        previewItem.rsi !== undefined && previewItem.rsi !== null ? `RSI ${fmtNum(previewItem.rsi, 1)}` : "",
+        "Grafik & ML yükleniyor…"
+      ].filter(Boolean);
+      subEl.textContent = parts.join(" · ");
+    }
+    if ($("#an-px")) $("#an-px").textContent = fmtPx(previewItem.price, previewItem.price_usd);
+    const chgEl = $("#an-chg");
+    if (chgEl) {
+      chgEl.textContent = fmtPct(previewItem.change_pct);
+      chgEl.className = `mono ${chgClass(previewItem.change_pct)}`;
+    }
+    const verdict = verdictText(previewItem, state.marketData?.regime);
+    const vBox = $("#an-verdict");
+    if (vBox) {
+      vBox.className = `verdict-box verdict-${verdict.tone}`;
+      vBox.innerHTML = `
+        <div class="verdict-head">${esc(verdict.head)}</div>
+        <div class="verdict-body">${esc(verdict.body)}</div>`;
+    }
+    if ($("#tv-ohlc-bar")) $("#tv-ohlc-bar").textContent = "Mum verileri ve AI/ML analiz hazırlanıyor…";
+    renderPlanAndSizing(previewItem, state.marketData?.regime);
+    updateAnalyzeFavButton();
   }
 
   async function loadAnalysis(sym, tf = "1d", forceFresh = false) {
@@ -1427,17 +1581,17 @@
 
     const previewItem = state.itemMap.get(clean);
     if (previewItem) {
-      if ($("#an-title")) $("#an-title").textContent = `${clean} — ${previewItem.name || ""}`;
-      if ($("#an-px")) $("#an-px").textContent = fmtPx(previewItem.price, previewItem.price_usd);
-    } else if ($("#an-title")) {
-      $("#an-title").textContent = `${clean} Yükleniyor...`;
+      renderInstantStockPreview(previewItem);
+    } else {
+      if ($("#an-title")) $("#an-title").textContent = `${clean} Yükleniyor…`;
+      const vBox = $("#an-verdict");
+      if (vBox) vBox.innerHTML = `<div class="verdict-head">Canlı teknik &amp; temel analiz yükleniyor…</div>`;
     }
-    const vBox = $("#an-verdict");
-    if (vBox) vBox.innerHTML = `<div class="verdict-head">Canlı teknik &amp; temel analiz yükleniyor...</div>`;
 
     try {
       const data = await api(
-        `/api/analyze/${encodeURIComponent(clean)}?timeframe=${encodeURIComponent(tf)}&refresh=${forceFresh ? "true" : "false"}`
+        `/api/analyze/${encodeURIComponent(clean)}?timeframe=${encodeURIComponent(tf)}&refresh=${forceFresh ? "true" : "false"}`,
+        { timeoutMs: 22000 }
       );
       if (!data?.report) throw new Error("Analiz raporu boş döndü");
       state.analyzeCache.set(key, { ts: Date.now(), data });
@@ -1452,7 +1606,12 @@
         );
       }
     } catch (err) {
-      if (vBox) vBox.innerHTML = `<div class="verdict-head">Analiz alınamadı</div><div class="verdict-body">${esc(err.message)}</div>`;
+      const vBox = $("#an-verdict");
+      if (vBox && !previewItem) {
+        vBox.innerHTML = `<div class="verdict-head">Analiz alınamadı</div><div class="verdict-body">${esc(err.message)}</div>`;
+      } else if ($("#tv-ohlc-bar")) {
+        $("#tv-ohlc-bar").textContent = `Grafik yüklenemedi: ${err.message}`;
+      }
       toast(`Analiz hatası: ${err.message}`, "error");
     }
   }
@@ -1580,6 +1739,7 @@
       chgEl.textContent = fmtPct(r.change_pct);
       chgEl.className = `mono ${chgClass(r.change_pct)}`;
     }
+    updateAnalyzeFavButton();
     if ($("#an-al-price") && r.price) {
       $("#an-al-price").placeholder = `Örn: ${(r.price * 1.03).toFixed(2)}`;
     }
@@ -2366,11 +2526,68 @@
       if (rvolEl) rvolEl.value = "1.5";
       if (scEl) scEl.value = "10";
     } else if (preset === "bist30") {
-      if (qEl) qEl.value = "BIST 30 güçlü al sinyali";
+      if (qEl) qEl.value = "BIST 30 güvenli";
       if (mktEl) mktEl.value = "BIST30";
-      if (scEl) scEl.value = "20";
+      if (scEl) scEl.value = "10";
+      if (safeEl) safeEl.checked = true;
     }
     runCustomScreener();
+  }
+
+  function renderCustomResults(items, totalMatched, out, cnt) {
+    if (cnt) cnt.textContent = `${totalMatched ?? items.length} hisse eşleşti`;
+    if (!items.length) {
+      out.innerHTML = `<div class="empty-msg">Bu kriterlere uyan hisse bulunamadı. Filtreleri biraz gevşetip tekrar deneyin.</div>`;
+      return;
+    }
+    out.innerHTML = items
+      .map((it) => {
+        const sc = sigClass(it.signal);
+        const cc = chgClass(it.change_pct);
+        const metaParts = [
+          it.sector,
+          it.pe_ratio ? `F/K ${fmtNum(it.pe_ratio, 1)}` : "",
+          it.pb_ratio ? `PD/DD ${fmtNum(it.pb_ratio, 2)}` : "",
+          it.roe_pct ? `ROE %${fmtNum(it.roe_pct, 0)}` : "",
+          it.rsi !== undefined && it.rsi !== null ? `RSI ${fmtNum(it.rsi, 0)}` : "",
+          it.rvol ? `RVOL ${fmtNum(it.rvol, 1)}x` : ""
+        ].filter(Boolean);
+        return `
+          <div class="cs-row" data-open-sym="${esc(it.symbol)}">
+            <div style="min-width:0">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <strong>${esc(it.symbol)}</strong>
+                <span class="sig-pill ${sc}">${esc(sigLabel(it))}</span>
+                <span class="mini-tag mono">${fmtInt(it.composite_score)}p</span>
+              </div>
+              <div class="cs-meta">${esc(metaParts.join(" · "))}</div>
+            </div>
+            <div style="text-align:right;flex-shrink:0">
+              <div class="mono" style="font-weight:700">${esc(fmtPx(it.price, it.price_usd))}</div>
+              <div class="mono ${cc}" style="font-size:12px;font-weight:700">${esc(fmtPct(it.change_pct))}</div>
+            </div>
+          </div>`;
+      })
+      .join("");
+  }
+
+  function filterCustomClientSide(payload) {
+    const mkt = String(payload.market || "ALL").toUpperCase();
+    return state.items
+      .filter((it) => {
+        if (mkt === "BIST30" && !it.is_bist30) return false;
+        if (mkt === "BIST100" && !it.is_bist100) return false;
+        if ((mkt === "STARS" || mkt === "MAIN") && it.submarket !== mkt) return false;
+        if (payload.only_safe && (it.safety_risk || it.submarket === "WL" || it.submarket === "PMTP")) return false;
+        if (payload.max_pe !== null && (!(num(it.pe_ratio) > 0) || num(it.pe_ratio) > payload.max_pe)) return false;
+        if (payload.max_pb !== null && (!(num(it.pb_ratio) > 0) || num(it.pb_ratio) > payload.max_pb)) return false;
+        if (payload.min_roe !== null && (num(it.roe_pct) === null || num(it.roe_pct) < payload.min_roe)) return false;
+        if (payload.max_rsi !== null && (num(it.rsi) === null || num(it.rsi) > payload.max_rsi)) return false;
+        if (payload.min_rvol !== null && (num(it.rvol, 0) < payload.min_rvol)) return false;
+        if (payload.min_score !== null && (num(it.composite_score, -999) < payload.min_score)) return false;
+        return true;
+      })
+      .sort((a, b) => num(b.composite_score, -999) - num(a.composite_score, -999));
   }
 
   async function runCustomScreener() {
@@ -2404,45 +2621,19 @@
     try {
       const res = await api("/api/screener/custom", {
         method: "POST",
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        timeoutMs: 18000
       });
       const items = Array.isArray(res.items) ? res.items : [];
-      if (cnt) cnt.textContent = `${res.total_matched ?? items.length} hisse eşleşti`;
-      if (!items.length) {
-        out.innerHTML = `<div class="empty-msg">Bu kriterlere uyan hisse bulunamadı. Filtreleri biraz gevşetip tekrar deneyin.</div>`;
-        return;
-      }
-      out.innerHTML = items
-        .map((it) => {
-          const sc = sigClass(it.signal);
-          const cc = chgClass(it.change_pct);
-          const metaParts = [
-            it.sector,
-            it.pe_ratio ? `F/K ${fmtNum(it.pe_ratio, 1)}` : "",
-            it.pb_ratio ? `PD/DD ${fmtNum(it.pb_ratio, 2)}` : "",
-            it.roe_pct ? `ROE %${fmtNum(it.roe_pct, 0)}` : "",
-            it.rsi !== undefined ? `RSI ${fmtNum(it.rsi, 0)}` : "",
-            it.rvol ? `RVOL ${fmtNum(it.rvol, 1)}x` : ""
-          ].filter(Boolean);
-          return `
-            <div class="cs-row" data-open-sym="${esc(it.symbol)}">
-              <div style="min-width:0">
-                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                  <strong>${esc(it.symbol)}</strong>
-                  <span class="sig-pill ${sc}">${esc(sigLabel(it))}</span>
-                  <span class="mini-tag mono">${fmtInt(it.composite_score)}p</span>
-                </div>
-                <div class="cs-meta">${esc(metaParts.join(" · "))}</div>
-              </div>
-              <div style="text-align:right;flex-shrink:0">
-                <div class="mono" style="font-weight:700">${esc(fmtPx(it.price, it.price_usd))}</div>
-                <div class="mono ${cc}" style="font-size:12px;font-weight:700">${esc(fmtPct(it.change_pct))}</div>
-              </div>
-            </div>`;
-        })
-        .join("");
+      renderCustomResults(items, res.total_matched ?? items.length, out, cnt);
     } catch (err) {
-      out.innerHTML = `<div class="neg" style="padding:12px">Tarama hatası: ${esc(err.message)}</div>`;
+      if (state.items.length > 0) {
+        const fallback = filterCustomClientSide(payload);
+        renderCustomResults(fallback.slice(0, 50), fallback.length, out, cnt);
+        toast("Sunucu meşgul; tarama yerel 649 hisse önbelleğiyle anında tamamlandı", "info");
+      } else {
+        out.innerHTML = `<div class="neg" style="padding:12px">Tarama hatası: ${esc(err.message)}</div>`;
+      }
     } finally {
       if (btn) btn.disabled = false;
     }
@@ -2508,15 +2699,31 @@
     }
   }
 
+  function setAlphaExpanded(open) {
+    state.alphaOpen = Boolean(open);
+    const card = $("#alpha-card");
+    if (card) card.classList.toggle("is-compact", !state.alphaOpen);
+    setVisible($("#alpha-body"), state.alphaOpen);
+    setVisible($("#btn-alpha-close"), state.alphaOpen);
+    const btn = $("#btn-alpha-load");
+    if (btn && !btn.disabled) {
+      btn.textContent = state.alphaOpen ? "↻ Yenile" : "✨ En İyi 5'i Tara";
+    }
+  }
+
   async function loadAlphaPicks(forceRefresh = false) {
     const listEl = $("#alpha-list");
     const noteEl = $("#alpha-note");
     const btn = $("#btn-alpha-load");
     if (!listEl) return;
-    if (btn) btn.disabled = true;
-    listEl.innerHTML = `<div class="muted" style="font-size:12.5px;padding:8px 0">💎 649 hisse 2 aşamalı 3'lü ML + Beklenen Getiri (EV%) hunisinden geçiriliyor…</div>`;
+    setAlphaExpanded(true);
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Taranıyor…";
+    }
+    listEl.innerHTML = `<div class="muted" style="font-size:12.5px;padding:8px 0">💎 649 hisse hızlı 3'lü ML + Beklenen Getiri (EV%) hunisinden geçiriliyor…</div>`;
     try {
-      const res = await api(`/api/alpha/picks?top_n=5&refresh=${forceRefresh ? "true" : "false"}`, { timeoutMs: 30000 });
+      const res = await api(`/api/alpha/picks?top_n=5&refresh=${forceRefresh ? "true" : "false"}`, { timeoutMs: 25000 });
       if (noteEl && res.ai_council_note) {
         noteEl.textContent = res.ai_council_note;
       }
@@ -2557,7 +2764,10 @@
     } catch (err) {
       listEl.innerHTML = `<div class="neg" style="font-size:12.5px;padding:6px 0">AI Alpha taraması başarısız: ${esc(err.message)}</div>`;
     } finally {
-      if (btn) btn.disabled = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = state.alphaOpen ? "↻ Yenile" : "✨ En İyi 5'i Tara";
+      }
     }
   }
 
@@ -2949,7 +3159,7 @@
       localStorage.setItem("bistq_live", state.liveEnabled ? "1" : "0");
       updateLivePill();
       if (state.liveEnabled) {
-        toast("Canlı akış açıldı (SSE + 12 sn yedek akış aktif)", "success");
+        toast("Canlı akış açıldı (15 sn otomatik güncelleme aktif)", "success");
         runLivePollCycle();
         scheduleLivePolling();
       } else {
@@ -3059,10 +3269,10 @@
 
     // Analyze view events
     $("#btn-an-go")?.addEventListener("click", () => {
-      loadAnalysis($("#an-sym-input")?.value || state.activeSymbol, state.activeTf, true);
+      loadAnalysis($("#an-sym-input")?.value || state.activeSymbol, state.activeTf, false);
     });
     $("#an-sym-input")?.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") loadAnalysis($("#an-sym-input").value, state.activeTf, true);
+      if (e.key === "Enter") loadAnalysis($("#an-sym-input").value, state.activeTf, false);
     });
     $("#btn-an-fav")?.addEventListener("click", () => toggleFavorite(state.activeSymbol));
     $("#btn-an-alarm-toggle")?.addEventListener("click", () => {
@@ -3105,7 +3315,7 @@
 
     $$(".an-tf").forEach((btn) => {
       btn.addEventListener("click", () => {
-        loadAnalysis(state.activeSymbol, btn.dataset.tf || "1d", true);
+        loadAnalysis(state.activeSymbol, btn.dataset.tf || "1d", false);
       });
     });
     $$(".tv-ov").forEach((btn) => {
@@ -3340,7 +3550,8 @@
     $("#btn-corr")?.addEventListener("click", runCorrelation);
     $("#btn-save-set")?.addEventListener("click", saveSettings);
     $("#btn-sub-save")?.addEventListener("click", saveSubscriptions);
-    $("#btn-alpha-load")?.addEventListener("click", () => loadAlphaPicks(true));
+    $("#btn-alpha-load")?.addEventListener("click", () => loadAlphaPicks(state.alphaOpen));
+    $("#btn-alpha-close")?.addEventListener("click", () => setAlphaExpanded(false));
     $("#alpha-list")?.addEventListener("click", (e) => {
       const card = e.target.closest("[data-open-sym]");
       if (card) openAnalyze(card.dataset.openSym);
@@ -3378,7 +3589,7 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v6.0";
+    if (hdrVer) hdrVer.textContent = "v6.1";
     const savedTheme = localStorage.getItem("bistq_theme") || tg?.colorScheme || "dark";
     applyTheme(savedTheme);
     applyCurrency(state.ccy);
@@ -3386,6 +3597,7 @@
     setVisible($("#q-clear"), false);
     setVisible($("#q-suggest"), false);
     setVisible($("#an-alarm-box"), false);
+    setAlphaExpanded(false);
     switchBtMode("single");
     bindEvents();
     initPwa();
@@ -3397,7 +3609,7 @@
     const cached = readMarketCache();
     if (cached) {
       hydrateMarketData(cached.data);
-      loadMarketData(true, true);
+      loadMarketData(false, true);
     } else {
       loadMarketData(false, true);
     }

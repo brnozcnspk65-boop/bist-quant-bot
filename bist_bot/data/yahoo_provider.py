@@ -111,8 +111,8 @@ def _fetch_yahoo_v8_http(yahoo_sym: str, timeframe: str, period: str) -> tuple[p
                 f"https://{host}/v8/finance/chart/{yahoo_sym}"
                 f"?range={eff_range}&interval={yf_interval}&includePrePost=false"
             )
-            resp = httpx.get(url, headers=_HTTP_HEADERS, timeout=5.0)
-            if resp.status_code == 404:
+            resp = httpx.get(url, headers=_HTTP_HEADERS, timeout=3.5)
+            if resp.status_code in (404, 429):
                 saw_404 = True
                 break
             if resp.status_code != 200:
@@ -173,7 +173,7 @@ def _fetch_yahoo_v8_http(yahoo_sym: str, timeframe: str, period: str) -> tuple[p
 
 
 class YahooFinanceProvider(MarketDataProvider):
-    """Fetches BIST (.IS) data from Yahoo Finance with live-aware SQLite caching."""
+    """Fetches BIST (.IS) historical OHLCV with in-memory + SQLite TTL caching (live bar patched separately)."""
 
     def __init__(
         self,
@@ -184,6 +184,7 @@ class YahooFinanceProvider(MarketDataProvider):
         self.allow_demo_fallback = allow_demo_fallback
         self._demo = DemoMarketDataProvider()
         self._cache_path: Path = self.config.cache_db_path
+        self._mem_cache: dict[str, tuple[float, pd.DataFrame]] = {}
         self._init_cache()
 
     def _init_cache(self) -> None:
@@ -201,15 +202,18 @@ class YahooFinanceProvider(MarketDataProvider):
             conn.commit()
 
     def _ttl_seconds(self, timeframe: str) -> int:
-        if _is_bist_session_open():
-            if timeframe in ("1d", "1wk"):
-                return min(self.config.cache_ttl_daily_min * 60, 120)
-            return min(self.config.cache_ttl_intraday_min * 60, 60)
+        # Today's live candle is always patched in <20ms by AllBistScreener, so historical
+        # OHLCV does not need aggressive re-fetching from Yahoo every 2 minutes.
         if timeframe in ("1d", "1wk"):
-            return self.config.cache_ttl_daily_min * 60
-        return self.config.cache_ttl_intraday_min * 60
+            return max(self.config.cache_ttl_daily_min * 60, 4 * 3600)
+        return max(self.config.cache_ttl_intraday_min * 60, 30 * 60)
 
     def _read_cache(self, key: str, ttl_sec: int) -> pd.DataFrame | None:
+        now = time.time()
+        mem = self._mem_cache.get(key)
+        if mem is not None and (now - mem[0]) <= ttl_sec:
+            return mem[1].copy()
+
         with sqlite3.connect(self._cache_path) as conn:
             row = conn.execute(
                 "SELECT fetched_at, payload FROM ohlcv_cache WHERE cache_key = ?",
@@ -218,19 +222,28 @@ class YahooFinanceProvider(MarketDataProvider):
         if not row:
             return None
         fetched_at, payload = row
-        if (time.time() - fetched_at) > ttl_sec:
+        if (now - fetched_at) > ttl_sec:
             return None
         try:
             df = pd.read_json(io.StringIO(payload), orient="split")
             df.index = pd.to_datetime(df.index)
             df.index.name = "Date"
-            return df
+            if len(self._mem_cache) > 90:
+                oldest = min(self._mem_cache.items(), key=lambda kv: kv[1][0])[0]
+                self._mem_cache.pop(oldest, None)
+            self._mem_cache[key] = (fetched_at, df)
+            return df.copy()
         except Exception:
             return None
 
     def _write_cache(self, key: str, df: pd.DataFrame) -> None:
         if df.empty:
             return
+        now = time.time()
+        if len(self._mem_cache) > 90:
+            oldest = min(self._mem_cache.items(), key=lambda kv: kv[1][0])[0]
+            self._mem_cache.pop(oldest, None)
+        self._mem_cache[key] = (now, df.copy())
         payload = df.to_json(orient="split", date_format="iso")
         with sqlite3.connect(self._cache_path) as conn:
             conn.execute(
@@ -238,7 +251,7 @@ class YahooFinanceProvider(MarketDataProvider):
                 INSERT OR REPLACE INTO ohlcv_cache (cache_key, fetched_at, payload)
                 VALUES (?, ?, ?)
                 """,
-                (key, time.time(), payload),
+                (key, now, payload),
             )
             conn.commit()
 
@@ -265,8 +278,8 @@ class YahooFinanceProvider(MarketDataProvider):
                     from_cache=True,
                 )
 
-        # Primary: Direct Yahoo Finance v8 HTTP JSON Chart API (immune to yfinance delisted glitches)
-        df, is_404 = _fetch_yahoo_v8_http(yahoo_sym, timeframe=timeframe, period=eff_period)
+        # Primary: Direct Yahoo Finance v8 HTTP JSON Chart API (fast 3.5s timeout)
+        df, skip_yf = _fetch_yahoo_v8_http(yahoo_sym, timeframe=timeframe, period=eff_period)
         if not df.empty:
             self._write_cache(cache_key, df)
             return OHLCVResult(
@@ -277,8 +290,19 @@ class YahooFinanceProvider(MarketDataProvider):
                 from_cache=False,
             )
 
-        # Secondary fallback: yfinance library (skip when Yahoo HTTP already confirmed 404)
-        if not is_404:
+        # Prefer stale cache immediately before touching slow yfinance retries!
+        stale = self._read_cache(cache_key, ttl_sec=60 * 60 * 24 * 30)
+        if stale is not None and not stale.empty:
+            return OHLCVResult(
+                symbol=clean,
+                timeframe=timeframe,
+                df=stale,
+                source="yahoo_stale_cache",
+                from_cache=True,
+            )
+
+        # Secondary fallback: yfinance library (skip on confirmed 404/429)
+        if not skip_yf:
             try:
                 yf_interval = "60m" if timeframe in ("4h", "1h") else timeframe
                 raw = yf.download(
@@ -288,7 +312,7 @@ class YahooFinanceProvider(MarketDataProvider):
                     progress=False,
                     auto_adjust=True,
                     threads=False,
-                    timeout=5,
+                    timeout=4,
                 )
                 df = _flatten_ohlcv(raw)
                 if timeframe == "4h" and not df.empty:
@@ -304,17 +328,6 @@ class YahooFinanceProvider(MarketDataProvider):
                     )
             except Exception:
                 pass
-
-        # If live fetch failed, check stale cache before falling back to demo
-        stale = self._read_cache(cache_key, ttl_sec=60 * 60 * 24 * 30)
-        if stale is not None and not stale.empty:
-            return OHLCVResult(
-                symbol=clean,
-                timeframe=timeframe,
-                df=stale,
-                source="yahoo_stale_cache",
-                from_cache=True,
-            )
 
         if self.allow_demo_fallback:
             return self._demo.get_ohlcv(clean, timeframe=timeframe, period=eff_period)
