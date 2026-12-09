@@ -88,7 +88,7 @@ def bump_all(new_ver: str) -> dict[str, str]:
     # 7. tests/test_bist_bot.py
     p_tst = ROOT / "tests/test_bist_bot.py"
     txt = p_tst.read_text(encoding="utf-8")
-    txt = re.sub(r'(assert h\["ui_version"\] == ")\d+\.\d+(")', rf"\g<1>{new_ver}\2", txt)
+    txt = re.sub(r'(assert \w+\["ui_version"\] == ")\d+\.\d+(")', rf"\g<1>{new_ver}\2", txt)
     p_tst.write_text(txt, encoding="utf-8")
 
     return {"old_version": old_ver, "new_version": new_ver, "cache_code": code}

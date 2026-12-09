@@ -632,6 +632,8 @@ def _parse_json_response(raw_txt: str) -> dict[str, Any]:
 
 
 _DISCOVERED_MODELS_CACHE: list[str] | None = None
+_DEAD_MODELS: set[str] = set()
+_LAST_WORKING_MODEL: str = ""
 
 
 def _discover_gemini_models(api_key: str, prefer_pro: bool = False) -> list[str]:
@@ -644,7 +646,7 @@ def _discover_gemini_models(api_key: str, prefer_pro: bool = False) -> list[str]
             if r.status_code == 200:
                 skip_tokens = (
                     "embedding", "imagen", "veo", "tts", "audio", "image",
-                    "robotics", "computer-use", "aqa", "vision", "gemma", "learnlm",
+                    "robotics", "computer-use", "aqa", "vision", "gemma", "learnlm", "omni",
                 )
                 for item in (r.json().get("models") or []):
                     methods = item.get("supportedGenerationMethods") or []
@@ -681,22 +683,29 @@ def _call_gemini(
     models: list[str] | None = None,
     max_tokens: int = 16384,
     temperature: float = 0.2,
-    timeout: float = 95.0,
+    timeout: float = 120.0,
     prefer_pro: bool = False,
 ) -> tuple[str, str]:
-    """Call Gemini REST API with ordered model fallback + automatic live model discovery."""
+    """Call Gemini REST API with ordered model fallback + automatic live model discovery + dead-model caching."""
+    global _LAST_WORKING_MODEL
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY GitHub Secrets içinde tanımlı değil.")
-    preferred_flash = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-    initial_models = list(dict.fromkeys([m for m in (models or [preferred_flash, "gemini-2.5-flash", "gemini-2.5-flash-lite"]) if m]))
+    preferred_flash = os.getenv("GEMINI_MODEL", "gemini-3.6-flash").strip() or "gemini-3.6-flash"
+    raw_initial = list(models or [preferred_flash, "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"])
+    if _LAST_WORKING_MODEL and _LAST_WORKING_MODEL not in raw_initial:
+        raw_initial = [_LAST_WORKING_MODEL, *raw_initial]
+    elif _LAST_WORKING_MODEL and not prefer_pro:
+        raw_initial = [_LAST_WORKING_MODEL, *[m for m in raw_initial if m != _LAST_WORKING_MODEL]]
+    initial_models = list(dict.fromkeys([m for m in raw_initial if m and m not in _DEAD_MODELS]))
 
     errors: list[str] = []
     tried: set[str] = set()
 
     def _try_list(candidates: list[str]) -> tuple[str, str] | None:
+        global _LAST_WORKING_MODEL
         for model in candidates:
-            if model in tried:
+            if model in tried or model in _DEAD_MODELS:
                 continue
             tried.add(model)
             try:
@@ -717,6 +726,7 @@ def _call_gemini(
                     parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
                     raw_txt = str(parts[0].get("text") or "").strip() if parts else ""
                     if raw_txt:
+                        _LAST_WORKING_MODEL = model
                         return raw_txt, model
                     err_s = f"{model}: HTTP 200 empty content"
                 else:
@@ -725,7 +735,9 @@ def _call_gemini(
                     except Exception:
                         err_msg = resp.text[:140]
                     err_s = f"{model}: HTTP {resp.status_code} ({err_msg})"
-                    if resp.status_code in (429, 503):
+                    if resp.status_code == 404:
+                        _DEAD_MODELS.add(model)
+                    elif resp.status_code in (429, 503):
                         time.sleep(2.0)
                 print(f"[SELF-EVOLVE] Gemini attempt failed -> {err_s}")
                 errors.append(err_s)
@@ -739,10 +751,10 @@ def _call_gemini(
     if res is not None:
         return res
 
-    discovered = _discover_gemini_models(api_key, prefer_pro=prefer_pro)
+    discovered = [m for m in _discover_gemini_models(api_key, prefer_pro=prefer_pro) if m not in _DEAD_MODELS]
     if discovered:
         print(f"[SELF-EVOLVE] Auto-discovered live Gemini models: {discovered[:8]}")
-        res2 = _try_list(discovered[:6])
+        res2 = _try_list(discovered[:8])
         if res2 is not None:
             return res2
 
@@ -750,22 +762,22 @@ def _call_gemini(
 
 
 def _architect_models() -> list[str]:
-    arch = os.getenv("GEMINI_ARCHITECT_MODEL", "gemini-2.5-pro").strip() or "gemini-2.5-pro"
-    flash = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-    return list(dict.fromkeys([arch, flash, "gemini-2.5-flash", "gemini-2.5-flash-lite"]))
+    arch = os.getenv("GEMINI_ARCHITECT_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
+    flash = os.getenv("GEMINI_MODEL", "gemini-3.6-flash").strip() or "gemini-3.6-flash"
+    return list(dict.fromkeys([arch, flash, "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
 
 
 def _coder_models(decision_tier: str) -> list[str]:
-    arch = os.getenv("GEMINI_ARCHITECT_MODEL", "gemini-2.5-pro").strip() or "gemini-2.5-pro"
-    flash = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+    arch = os.getenv("GEMINI_ARCHITECT_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
+    flash = os.getenv("GEMINI_MODEL", "gemini-3.6-flash").strip() or "gemini-3.6-flash"
     if str(decision_tier).upper() == "MAJOR":
-        return list(dict.fromkeys([arch, flash, "gemini-2.5-flash", "gemini-2.5-flash-lite"]))
-    return list(dict.fromkeys([flash, arch, "gemini-2.5-flash", "gemini-2.5-flash-lite"]))
+        return list(dict.fromkeys([arch, flash, "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
+    return list(dict.fromkeys([flash, "gemini-3.6-flash", "gemini-3.5-flash", arch, "gemini-3.5-flash-lite"]))
 
 
 def _reviewer_models() -> list[str]:
-    rev = os.getenv("GEMINI_REVIEWER_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-    return list(dict.fromkeys([rev, "gemini-2.5-flash", "gemini-2.5-flash-lite"]))
+    rev = os.getenv("GEMINI_REVIEWER_MODEL", "gemini-3.5-flash").strip() or "gemini-3.5-flash"
+    return list(dict.fromkeys([rev, "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]))
 
 
 def _ask_architect_plan(

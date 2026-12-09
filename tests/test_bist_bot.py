@@ -1018,7 +1018,8 @@ def test_v70_autonomous_architect_walkforward_and_self_audit(tmp_path: Path):
     app = create_app(config=sync_cfg)
     client = TestClient(app)
     health_j = client.get("/api/health").json()
-    assert health_j["ui_version"] == "7.0"
+    expected_ver = (PROJECT_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    assert health_j["ui_version"] == expected_ver
     assert health_j["genome_version"] == "6.3.9"
     synced_settings = SettingsStore(config=sync_cfg).load()
     assert synced_settings.atr_stop_multiplier == pytest.approx(2.4)

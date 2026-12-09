@@ -141,8 +141,8 @@ def generate_ai_stock_brief(report: dict[str, Any], regime: dict[str, Any] | Non
     if not api_key:
         return fallback
 
-    pref_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-    models_to_try = list(dict.fromkeys([pref_model, "gemini-2.5-flash", "gemini-2.5-flash-lite"]))
+    pref_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash").strip() or "gemini-3.5-flash"
+    models_to_try = list(dict.fromkeys([pref_model, "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-flash-latest"]))
     prompt = (
         "Sen deneyimli bir Borsa İstanbul (BIST) kantitatif hisse analistisin. "
         "Aşağıdaki gerçek verilere dayanarak yatırımcının 15 saniyede anlayacağı sade, objektif ve net Türkçe bir özet yaz.\n"
