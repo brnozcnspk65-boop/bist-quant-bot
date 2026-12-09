@@ -453,6 +453,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return response
 
     _analyze_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+    _ai_brief_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
     def _get_provider(demo: bool = False):
         return demo_provider if demo else live_provider
@@ -1340,17 +1341,37 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         symbol: str,
         timeframe: str = Query("1d", pattern="^(1d|4h|1wk)$"),
         demo: bool = Query(False),
+        refresh: bool = Query(False),
     ) -> dict[str, Any]:
-        an = api_analyze(
-            symbol=symbol,
-            timeframe=timeframe,
-            bars=90,
-            include_ml=True,
-            include_kap=True,
-            refresh=False,
-            demo=demo,
-        )
-        return generate_ai_stock_brief(an["report"], regime=an["regime"])
+        clean = normalize_symbol(symbol)
+        now_ts = time.time()
+        brief_key = f"{clean}:{timeframe}:{demo}"
+        if not refresh and not demo and brief_key in _ai_brief_cache:
+            b_ts, b_payload = _ai_brief_cache[brief_key]
+            if now_ts - b_ts < 180:
+                return b_payload
+
+        # Reuse the exact bars=120 analysis cache populated by /api/analyze/{symbol} (up to 180s old)
+        an_key = f"{clean}:{timeframe}:120:True:True:{demo}"
+        an = None
+        if not refresh and an_key in _analyze_cache:
+            a_ts, a_payload = _analyze_cache[an_key]
+            if now_ts - a_ts < 180:
+                an = a_payload
+        if an is None:
+            an = api_analyze(
+                symbol=clean,
+                timeframe=timeframe,
+                bars=120,
+                include_ml=True,
+                include_kap=True,
+                refresh=refresh,
+                demo=demo,
+            )
+        brief = generate_ai_stock_brief(an["report"], regime=an["regime"])
+        if not demo and brief.get("mode") == "gemini_llm":
+            _ai_brief_cache[brief_key] = (time.time(), brief)
+        return brief
 
     @app.post("/api/backtest")
     def api_backtest(req: BacktestRequest) -> dict[str, Any]:

@@ -141,25 +141,46 @@ def _build_quant_narrative(report: dict[str, Any], regime: dict[str, Any] | None
     }
 
 
+_DEAD_GEMINI_MODELS: set[str] = set()
+_SEARCH_UNSUPPORTED_MODELS: set[str] = set()
+
+
+def _clean_ai_line(raw: str) -> str:
+    txt = str(raw or "").strip().lstrip("*-• ").strip()
+    txt = txt.replace("**", "").replace("__", "").strip()
+    return txt
+
+
+def _is_complete_brief(bullets: list[str]) -> bool:
+    if len(bullets) < 2:
+        return False
+    valid = [b for b in bullets if len(b) >= 24 and not b.endswith(("(", ":", ",", "-", "/"))]
+    return len(valid) >= 2
+
+
 def generate_ai_stock_brief(report: dict[str, Any], regime: dict[str, Any] | None = None) -> dict[str, Any]:
     """Generate a concise Turkish AI analyst report (Gemini LLM if key configured, else Quant AI)."""
+    import time as _time
+
     fallback = _build_quant_narrative(report, regime=regime)
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         return fallback
 
     pref_model = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen"
-    thinking_level = os.getenv("GEMINI_THINKING_LEVEL", "HIGH").strip().upper() or "HIGH"
+    # Interactive stock briefs default to MEDIUM thinking on Gemini 4 for snappy 4-10s latency
+    thinking_level = os.getenv("GEMINI_BRIEF_THINKING_LEVEL", "MEDIUM").strip().upper() or "MEDIUM"
     if thinking_level not in ("LOW", "MEDIUM", "HIGH", "XHIGH"):
-        thinking_level = "HIGH"
-    models_to_try = list(
+        thinking_level = "MEDIUM"
+    raw_models = list(
         dict.fromkeys([pref_model, "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"])
     )
+    models_to_try = [m for m in raw_models if m not in _DEAD_GEMINI_MODELS] or raw_models
     prompt = (
         "Sen deneyimli bir Borsa İstanbul (BIST) kantitatif hisse analistisin. "
         "Aşağıdaki gerçek verilere dayanarak yatırımcının 15 saniyede anlayacağı sade, objektif ve net Türkçe bir özet yaz.\n"
-        "Format: Tam olarak 4 kısa madde (her satır emoji ile başlasın, yatırım tavsiyesi vermeden objektif yorum yap) "
-        "ve son satırda 'ÖZET:' ile başlayan 1 cümlelik genel değerlendirme.\n\n"
+        "Format: Düz metin kullan (markdown yıldız ** kullanma). Tam olarak 4 kısa, eksiksiz cümle halinde madde yaz "
+        "(Teknik, Temel, Dolar/ML ve Risk/Plan başlıklarıyla) ve son satırda 'ÖZET:' ile başlayan 1 cümlelik genel değerlendirme ekle.\n\n"
         f"Hisse: {report.get('symbol')} ({report.get('name')}) | Sektör: {report.get('sector')}\n"
         f"Fiyat: ₺{report.get('price')} ({report.get('change_pct')}%) | Sinyal: {report.get('signal_tr')} | Skor: {report.get('composite_score')}/100\n"
         f"Pillarlar: {report.get('pillars')}\n"
@@ -172,39 +193,57 @@ def generate_ai_stock_brief(report: dict[str, Any], regime: dict[str, Any] | Non
         f"Piyasa Rejimi: {(regime or {}).get('label_tr')} (XU100: {(regime or {}).get('xu100_close')})"
     )
 
+    deadline = _time.monotonic() + float(os.getenv("GEMINI_BRIEF_BUDGET_SEC", "18.0"))
+    use_search_global = os.getenv("GEMINI_ENABLE_WEB_SEARCH", "true").strip().lower() != "false"
+
     try:
-        resp = None
-        used_model = pref_model
-        web_grounded = False
-        use_search = os.getenv("GEMINI_ENABLE_WEB_SEARCH", "true").strip().lower() != "false"
         for model in models_to_try:
+            rem = deadline - _time.monotonic()
+            if rem < 2.5:
+                break
             is_g4 = model.lower().startswith("gemini-4")
             gen_cfg: dict[str, Any] = (
-                {"maxOutputTokens": 8192, "thinkingConfig": {"thinkingLevel": thinking_level}}
+                {"maxOutputTokens": 4096, "thinkingConfig": {"thinkingLevel": thinking_level}}
                 if is_g4
-                else {"temperature": 0.35, "maxOutputTokens": 420}
+                else {"temperature": 0.35, "maxOutputTokens": 2048}
             )
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            try_search = use_search_global and (model not in _SEARCH_UNSUPPORTED_MODELS)
             body: dict[str, Any] = {
                 "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": gen_cfg,
             }
-            if use_search:
+            if try_search:
                 body["tools"] = [{"google_search": {}}]
-            resp = httpx.post(url, json=body, timeout=38.0 if is_g4 else 14.0)
-            if resp.status_code == 200:
-                used_model = model
-                web_grounded = use_search
-                break
-            # If search grounding failed (e.g. 400/429), retry same model cleanly without tools
-            if use_search and resp.status_code in (400, 403, 429):
-                body.pop("tools", None)
-                resp = httpx.post(url, json=body, timeout=35.0 if is_g4 else 12.0)
-                if resp.status_code == 200:
-                    used_model = model
-                    web_grounded = False
+
+            try:
+                per_call_timeout = min(rem, 14.0 if is_g4 else 11.0)
+                resp = httpx.post(url, json=body, timeout=per_call_timeout)
+            except httpx.TimeoutException:
+                continue
+
+            if resp.status_code == 404:
+                _DEAD_GEMINI_MODELS.add(model)
+                continue
+
+            web_grounded = try_search
+            # If search grounding failed (e.g. 400/403/429), retry same model cleanly without tools
+            if try_search and resp.status_code in (400, 403, 429):
+                if resp.status_code == 400:
+                    _SEARCH_UNSUPPORTED_MODELS.add(model)
+                rem = deadline - _time.monotonic()
+                if rem < 2.5:
                     break
-        if resp is not None and resp.status_code == 200:
+                body.pop("tools", None)
+                try:
+                    resp = httpx.post(url, json=body, timeout=min(rem, 11.0))
+                except httpx.TimeoutException:
+                    continue
+                web_grounded = False
+
+            if resp.status_code != 200:
+                continue
+
             rj = resp.json()
             cands = rj.get("candidates") or []
             cand0 = cands[0] if cands else {}
@@ -217,26 +256,30 @@ def generate_ai_stock_brief(report: dict[str, Any], regime: dict[str, Any] | Non
                 w = ch.get("web") or {}
                 if w.get("uri"):
                     web_sources.append({"title": str(w.get("title") or "Kaynak")[:80], "url": str(w.get("uri"))})
-            if text:
-                lines = [ln.strip().lstrip("*-• ").strip() for ln in text.splitlines() if ln.strip()]
-                verdict = fallback["verdict_tr"]
-                bullets = []
-                for ln in lines:
-                    if ln.upper().startswith("ÖZET:") or ln.upper().startswith("OZET:"):
-                        verdict = ln.split(":", 1)[1].strip()
-                    else:
-                        bullets.append(ln)
-                if bullets:
-                    return {
-                        **fallback,
-                        "mode": "gemini_llm",
-                        "model": used_model,
-                        "web_grounded": web_grounded and bool(web_sources),
-                        "web_sources": web_sources,
-                        "mode_label_tr": f"Gemini AI ({used_model}{' · Canlı Web' if web_sources else ''})",
-                        "verdict_tr": verdict,
-                        "summary_bullets": bullets[:5],
-                    }
+            if not text:
+                continue
+
+            lines = [_clean_ai_line(ln) for ln in text.splitlines() if ln.strip()]
+            verdict = fallback["verdict_tr"]
+            bullets: list[str] = []
+            for ln in lines:
+                if ln.upper().startswith("ÖZET:") or ln.upper().startswith("OZET:"):
+                    v_txt = ln.split(":", 1)[1].strip()
+                    if len(v_txt) >= 16:
+                        verdict = v_txt
+                elif ln:
+                    bullets.append(ln)
+            if _is_complete_brief(bullets):
+                return {
+                    **fallback,
+                    "mode": "gemini_llm",
+                    "model": used_model if (used_model := model) else model,
+                    "web_grounded": web_grounded and bool(web_sources),
+                    "web_sources": web_sources,
+                    "mode_label_tr": f"Gemini AI ({model}{' · Canlı Web' if web_sources else ''})",
+                    "verdict_tr": verdict,
+                    "summary_bullets": bullets[:5],
+                }
     except Exception:
         pass
     return fallback

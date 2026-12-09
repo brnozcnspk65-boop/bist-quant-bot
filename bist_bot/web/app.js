@@ -2556,7 +2556,9 @@
     out.className = "muted";
     out.innerHTML = `${esc(sym)} için yapay zekâ ve canlı web analizi hazırlanıyor…`;
     try {
-      const res = await api(`/api/ai/analyze/${encodeURIComponent(sym)}?timeframe=${encodeURIComponent(state.activeTf || "1d")}`);
+      const res = await api(`/api/ai/analyze/${encodeURIComponent(sym)}?timeframe=${encodeURIComponent(state.activeTf || "1d")}`, {
+        timeoutMs: 45000
+      });
       if (modeTag && res.mode_label_tr) modeTag.textContent = res.mode_label_tr;
       const bullets = Array.isArray(res.summary_bullets) ? res.summary_bullets : [];
       const sources = Array.isArray(res.web_sources) ? res.web_sources.filter((s) => s && s.url) : [];

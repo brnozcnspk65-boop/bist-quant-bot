@@ -1278,6 +1278,69 @@ def test_v72_web_research_grounding_and_infinite_roadmap_replenishment(tmp_path:
     assert any(e["id"] == "EPIC-11" and e["status"] == "PENDING" for e in reloaded["strategic_epics"])
 
 
+def test_ai_analyst_completeness_guard_and_token_budget(monkeypatch):
+    from bist_bot import ai_analyst
+
+    ai_analyst._DEAD_GEMINI_MODELS.clear()
+    ai_analyst._SEARCH_UNSUPPORTED_MODELS.clear()
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-123")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-4-hydrogen")
+    monkeypatch.setenv("GEMINI_ENABLE_WEB_SEARCH", "false")
+
+    calls: list[tuple[str, dict]] = []
+
+    class _Resp:
+        def __init__(self, status_code: int, payload: dict):
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    def _fake_post(url: str, json: dict, timeout: float = 10.0):
+        calls.append((url, json))
+        if "gemini-4-hydrogen" in url:
+            return _Resp(404, {"error": "not found"})
+        if "gemini-3.6-flash" in url:
+            # Simulate truncated response -> must be rejected!
+            return _Resp(200, {"candidates": [{"content": {"parts": [{"text": "🔍 **Temel Görünüm:** F/K ("}]}}]})
+        # Next fallback returns complete Turkish brief with markdown stars
+        return _Resp(
+            200,
+            {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": (
+                                        "- **Teknik:** THYAO güçlü yükseliş trendinde ve hacim desteği korunuyor.\n"
+                                        "- **Temel:** F/K 5.2 ve PD/DD 0.9 ile tarihsel ortalamasının altında.\n"
+                                        "ÖZET: Teknik ve temel yapı birlikte pozitif görünüm sunuyor."
+                                    )
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(ai_analyst.httpx, "post", _fake_post)
+    sample_report = {"symbol": "THYAO", "name": "Türk Hava Yolları", "price": 310.0, "change_pct": 1.5, "composite_score": 55.0, "signal": "BUY", "signal_tr": "AL"}
+    res = ai_analyst.generate_ai_stock_brief(sample_report)
+
+    assert res["mode"] == "gemini_llm"
+    assert res["model"] == "gemini-3.5-flash"
+    assert "gemini-4-hydrogen" in ai_analyst._DEAD_GEMINI_MODELS
+    assert len(res["summary_bullets"]) == 2
+    assert all("**" not in b for b in res["summary_bullets"])
+    # Verify non-G4 fallback requests use >= 2048 maxOutputTokens so thinking models never truncate
+    non_g4_calls = [body for url, body in calls if "gemini-4" not in url]
+    assert non_g4_calls and all(b["generationConfig"]["maxOutputTokens"] >= 2048 for b in non_g4_calls)
+
+
+
 
 
 
