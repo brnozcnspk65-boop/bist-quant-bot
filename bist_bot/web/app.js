@@ -5,16 +5,21 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v71";
+  const CACHE_KEY = "bistq_mkt_v72";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
   const FAV_META_KEY = "bistq_favmeta_v61";
   const CACHE_TTL_OPEN_MS = 18 * 1000;
   const CACHE_TTL_CLOSED_MS = 180 * 1000;
   const BATCH_SIZE = 30;
-  const AVATAR_COLORS = [
-    "#0ea5e9", "#6366f1", "#10b981", "#f59e0b",
-    "#ec4899", "#8b5cf6", "#14b8a6", "#f97316",
-    "#3b82f6", "#22c55e"
+  const AVATAR_TONES = [
+    ["47,129,247", "#58a6ff", "#1d4ed8"],
+    ["16,185,129", "#34d399", "#047857"],
+    ["245,158,11", "#fbbf24", "#b45309"],
+    ["6,182,212", "#22d3ee", "#0e7490"],
+    ["239,68,68", "#f87171", "#b91c1c"],
+    ["20,184,166", "#2dd4bf", "#0f766e"],
+    ["249,115,22", "#fb923c", "#c2410c"],
+    ["100,116,139", "#cbd5e1", "#334155"]
   ];
 
   const mqDesktop = window.matchMedia("(min-width: 768px)");
@@ -227,13 +232,17 @@
     return map[String(it.signal || "HOLD").toUpperCase()] || "İZLE / TUT";
   }
 
-  function symAvatarColor(sym) {
+  function symAvatarStyle(sym) {
     let hash = 0;
     const s = String(sym || "BIST");
     for (let i = 0; i < s.length; i++) {
       hash = ((hash << 5) - hash + s.charCodeAt(i)) | 0;
     }
-    return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
+    const [rgb, darkInk, lightInk] = AVATAR_TONES[Math.abs(hash) % AVATAR_TONES.length];
+    const isLight = state.theme === "light";
+    const alpha = isLight ? "0.11" : "0.14";
+    const ink = isLight ? lightInk : darkInk;
+    return `background:rgba(${rgb},${alpha});color:${ink};border-color:rgba(${rgb},0.22)`;
   }
 
   function symInitials(sym) {
@@ -809,6 +818,9 @@
 
   /* -------------------- Theme & Shell -------------------- */
 
+  const ICON_SUN_SVG = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>';
+  const ICON_MOON_SVG = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+
   function initTelegram() {
     const tg = window.Telegram?.WebApp;
     if (!tg) return null;
@@ -817,8 +829,8 @@
       tg.expand();
       const uid = tg.initDataUnsafe?.user?.id;
       if (uid) state.chatId = String(uid);
-      if (tg.setHeaderColor && state.theme === "dark") {
-        tg.setHeaderColor("#090d16");
+      if (tg.setHeaderColor) {
+        tg.setHeaderColor(state.theme === "dark" ? "#080a0e" : "#ffffff");
       }
     } catch {
       /* ignore */
@@ -830,10 +842,20 @@
     state.theme = theme === "light" ? "light" : "dark";
     document.documentElement.dataset.theme = state.theme;
     localStorage.setItem("bistq_theme", state.theme);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute("content", state.theme === "dark" ? "#080a0e" : "#ffffff");
+    try {
+      window.Telegram?.WebApp?.setHeaderColor?.(state.theme === "dark" ? "#080a0e" : "#ffffff");
+    } catch {
+      /* ignore */
+    }
     const btn = $("#theme-toggle");
     if (btn) {
-      btn.textContent = state.theme === "dark" ? "☀️" : "🌙";
+      btn.innerHTML = state.theme === "dark" ? ICON_SUN_SVG : ICON_MOON_SVG;
       btn.title = state.theme === "dark" ? "Açık Tema" : "Koyu Tema";
+    }
+    if (state.items.length) {
+      renderStockList(true);
     }
     if (state.view === "analyze" && state.activeCandles.length) {
       requestAnimationFrame(() => renderAnalyzeCharts());
@@ -1065,7 +1087,7 @@
       elXuChg.textContent = xuChg !== null ? fmtPct(xuChg) : "—";
       elXuChg.className = `pulse-chg mono ${chgClass(xuChg)}`;
     }
-    if ($("#m-fx")) $("#m-fx").textContent = fx !== null ? `· ₺${fmtNum(fx, 2)}` : "· ₺—";
+    if ($("#m-fx")) $("#m-fx").textContent = fx !== null ? `₺${fmtNum(fx, 2)}` : "₺—";
 
     const elReg = $("#m-regime");
     if (elReg) {
@@ -1093,15 +1115,15 @@
 
     const brTxt = $("#m-breadth-txt");
     if (brTxt) {
-      const ema50 = br.pct_above_ema50 !== undefined ? ` · EMA50+ %${fmtNum(br.pct_above_ema50, 0)}` : "";
-      brTxt.textContent = `${adv} Yükselen · ${flat} Yatay · ${dec} Düşen${ema50}`;
+      const ema50 = br.pct_above_ema50 !== undefined ? ` · EMA50+\u00a0%${fmtNum(br.pct_above_ema50, 0)}` : "";
+      brTxt.textContent = `${adv}\u00a0Yükselen · ${flat}\u00a0Yatay · ${dec}\u00a0Düşen${ema50}`;
     }
 
     const cnt = data?.counts || {};
     const buyTot = num(cnt.STRONG_BUY, 0) + num(cnt.BUY, 0);
     const mrTot = num(cnt.MEAN_REVERSION, 0);
-    const avgRsi = br.avg_rsi !== undefined ? ` · Ort. RSI ${fmtNum(br.avg_rsi, 0)}` : "";
-    if ($("#m-sigs")) $("#m-sigs").textContent = `${buyTot} AL · ${mrTot} Fırsat${avgRsi}`;
+    const avgRsi = br.avg_rsi !== undefined ? ` · Ort.\u00a0RSI\u00a0${fmtNum(br.avg_rsi, 0)}` : "";
+    if ($("#m-sigs")) $("#m-sigs").textContent = `${buyTot}\u00a0AL · ${mrTot}\u00a0Fırsat${avgRsi}`;
   }
 
   function populateFilterDropdowns(data) {
@@ -1315,21 +1337,21 @@
 
     const sc = sigClass(it.signal);
     const cc = chgClass(it.change_pct);
-    const bg = symAvatarColor(it.symbol);
+    const avStyle = symAvatarStyle(it.symbol);
     const isFav = state.favorites.has(String(it.symbol || "").toUpperCase());
     const favBadge = isFav ? favEntryBadgeHtml(it.symbol, it.price) : "";
     const tags = [
       it.is_bist30 ? "B30" : it.is_bist100 ? "B100" : "",
-      num(it.dividend_yield_pct, 0) >= 3.0 ? `💰%${fmtNum(it.dividend_yield_pct, 1)}` : "",
-      it.earnings_soon && it.days_to_earnings !== null ? `📅${it.days_to_earnings}g` : "",
-      isVolumeSurge(it) ? `🔥${fmtNum(it.rvol, 1)}x` : "",
-      it.mean_reversion?.triggered ? "⚡Tepki" : "",
+      num(it.dividend_yield_pct, 0) >= 3.0 ? `Temettü %${fmtNum(it.dividend_yield_pct, 1)}` : "",
+      it.earnings_soon && it.days_to_earnings !== null ? `Bilanço ${it.days_to_earnings}g` : "",
+      isVolumeSurge(it) ? `RVOL ${fmtNum(it.rvol, 1)}x` : "",
+      it.mean_reversion?.triggered ? "Tepki" : "",
       it.sector || ""
     ].filter(Boolean).slice(0, 3).join(" · ");
 
     wrap.innerHTML = `
       <button type="button" class="fav-star ${isFav ? "active" : ""}" data-fav-sym="${esc(it.symbol)}" aria-label="Favori">${isFav ? "★" : "☆"}</button>
-      <div class="sym-avatar" style="background:${bg}">${esc(symInitials(it.symbol))}</div>
+      <div class="sym-avatar" style="${avStyle}">${esc(symInitials(it.symbol))}</div>
       <div class="m-main">
         <div class="m-top">
           <span class="m-sym">${esc(it.symbol)}</span>
@@ -1353,7 +1375,7 @@
     tr.dataset.sym = it.symbol;
     const sc = sigClass(it.signal);
     const cc = chgClass(it.change_pct);
-    const bg = symAvatarColor(it.symbol);
+    const avStyle = symAvatarStyle(it.symbol);
     const isFav = state.favorites.has(String(it.symbol || "").toUpperCase());
     const favBadge = isFav ? favEntryBadgeHtml(it.symbol, it.price) : "";
     const tp = it.trade_plan || {};
@@ -1364,7 +1386,7 @@
       <td>
         <div class="tbl-sym-cell">
           <button type="button" class="fav-star ${isFav ? "active" : ""}" data-fav-sym="${esc(it.symbol)}" aria-label="Favori">${isFav ? "★" : "☆"}</button>
-          <span class="sym-avatar" style="background:${bg}">${esc(symInitials(it.symbol))}</span>
+          <span class="sym-avatar" style="${avStyle}">${esc(symInitials(it.symbol))}</span>
           <div>
             <div class="tbl-sym">${esc(it.symbol)}${it.is_bist30 ? ' <span class="tag-mini">B30</span>' : ""}</div>
             <div class="tbl-name">${esc(it.name || "")}</div>
@@ -1378,7 +1400,7 @@
       <td class="num"><strong class="tbl-sc">${fmtInt(it.composite_score)}</strong></td>
       <td class="num tbl-rsi">${esc(rsiStr)}</td>
       <td class="num">${esc(tpStr)}</td>
-      <td>${esc(it.sector || it.submarket_tr || "—")}</td>`;
+      <td class="muted">${esc(it.sector || it.submarket_tr || "—")}</td>`;
     return tr;
   }
 
@@ -1414,21 +1436,23 @@
         let tbody = $("table.desktop-tbl tbody", box);
         if (!tbody) {
           box.innerHTML = `
-            <table class="desktop-tbl">
-              <thead>
-                <tr>
-                  <th>Hisse</th>
-                  <th class="num">Fiyat</th>
-                  <th class="num">Değişim</th>
-                  <th>Sinyal</th>
-                  <th class="num">Puan</th>
-                  <th class="num">RSI</th>
-                  <th class="num">TP1</th>
-                  <th>Sektör</th>
-                </tr>
-              </thead>
-              <tbody></tbody>
-            </table>`;
+            <div class="tbl-scroll">
+              <table class="desktop-tbl">
+                <thead>
+                  <tr>
+                    <th>Hisse</th>
+                    <th class="num">Fiyat</th>
+                    <th class="num">Değişim</th>
+                    <th>Sinyal</th>
+                    <th class="num">Puan</th>
+                    <th class="num">RSI</th>
+                    <th class="num">TP1</th>
+                    <th>Sektör</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>`;
           tbody = $("table.desktop-tbl tbody", box);
         }
         const frag = document.createDocumentFragment();
@@ -1632,8 +1656,21 @@
       const vBox = $("#an-verdict");
       if (vBox && !previewItem) {
         vBox.innerHTML = `<div class="verdict-head">Analiz alınamadı</div><div class="verdict-body">${esc(err.message)}</div>`;
-      } else if ($("#tv-ohlc-bar")) {
-        $("#tv-ohlc-bar").textContent = `Grafik yüklenemedi: ${err.message}`;
+      } else if (previewItem && $("#an-sub")) {
+        const fallbackParts = [
+          previewItem.sector,
+          previewItem.submarket_tr || previewItem.submarket,
+          previewItem.rsi !== undefined && previewItem.rsi !== null ? `RSI ${fmtNum(previewItem.rsi, 1)}` : "",
+          "Özet görünüm"
+        ].filter(Boolean);
+        $("#an-sub").textContent = fallbackParts.join(" · ");
+      }
+      if ($("#tv-ohlc-bar")) {
+        $("#tv-ohlc-bar").textContent = `Grafik verisi geçici olarak alınamadı`;
+      }
+      if (!state.activeCandles.length) {
+        setVisible($("#tv-chart-box"), false);
+        setVisible($("#canvas-fallback-wrap"), false);
       }
       toast(`Analiz hatası: ${err.message}`, "error");
     }
@@ -1789,8 +1826,8 @@
     const aiOut = $("#an-ai-out");
     if (aiOut && aiOut.dataset.sym !== r.symbol) {
       aiOut.dataset.sym = r.symbol;
-      aiOut.className = "muted";
-      aiOut.innerHTML = `${esc(r.symbol)} için teknik, temel, dolar bazlı görünüm ve KAP özetini görmek için <strong>✨ AI Yorumla</strong> butonuna dokunun.`;
+      aiOut.className = "muted ai-placeholder";
+      aiOut.innerHTML = `${esc(r.symbol)} için teknik, temel, dolar bazlı görünüm ve güncel KAP özetini görmek için <strong>AI Yorumla</strong> butonuna dokunun.`;
     }
 
     renderPlanAndSizing(r, regime);
@@ -1830,11 +1867,13 @@
             .map(([k, v]) => {
               const raw = num(v, 0);
               const val = Math.max(0, Math.min(100, (raw + 100) / 2));
+              const fillCls = raw > 10 ? "is-pos" : raw < -10 ? "is-neg" : "";
+              const numCls = raw > 10 ? "pos" : raw < -10 ? "neg" : "";
               return `
                 <div class="pillar-row">
                   <span class="pil-lbl">${esc(labels[k] || k)}</span>
-                  <div class="pil-track"><div class="pil-fill" style="width:${val}%"></div></div>
-                  <span class="pil-num">${raw > 0 ? `+${Math.round(raw)}` : Math.round(raw)}</span>
+                  <div class="pil-track"><div class="pil-fill ${fillCls}" style="width:${val}%"></div></div>
+                  <span class="pil-num ${numCls}">${raw > 0 ? `+${Math.round(raw)}` : Math.round(raw)}</span>
                 </div>`;
             })
             .join("")
@@ -1845,7 +1884,7 @@
     if (rsnEl) {
       const list = Array.isArray(r.reasons) ? r.reasons : [];
       rsnEl.innerHTML = list.length
-        ? list.map((x) => `<li>✅ ${esc(x)}</li>`).join("")
+        ? list.map((x) => `<li>${esc(x)}</li>`).join("")
         : `<li class="muted">Öne çıkan ek gerekçe yok.</li>`;
     }
 
@@ -1853,7 +1892,7 @@
     if (wrnEl) {
       const list = Array.isArray(r.warnings) ? r.warnings : [];
       wrnEl.innerHTML = list.length
-        ? list.map((x) => `<li>⚠️ ${esc(x)}</li>`).join("")
+        ? list.map((x) => `<li>${esc(x)}</li>`).join("")
         : `<li class="muted">Kritik uyarı bulunmuyor.</li>`;
     }
 
@@ -1895,9 +1934,9 @@
 
     const fundSubParts = [
       roe !== undefined && roe !== null ? `ROE %${fmtNum(roe, 1)}` : "",
-      divY !== undefined && divY !== null && Number(divY) > 0 ? `💰 Temettü %${fmtNum(divY, 1)}` : "",
-      earnDt ? `📅 Bilanço ${earnDt}${earnDays !== null && earnDays !== undefined ? ` (${earnDays}g)` : ""}` : "",
-      newsPts !== null && Math.abs(newsPts) >= 1 ? `📰 Haber ${newsPts > 0 ? `+${newsPts}` : newsPts}p` : ""
+      divY !== undefined && divY !== null && Number(divY) > 0 ? `Temettü %${fmtNum(divY, 1)}` : "",
+      earnDt ? `Bilanço ${earnDt}${earnDays !== null && earnDays !== undefined ? ` (${earnDays}g)` : ""}` : "",
+      newsPts !== null && Math.abs(newsPts) >= 1 ? `Haber ${newsPts > 0 ? `+${newsPts}` : newsPts}p` : ""
     ].filter(Boolean);
 
     grid.innerHTML = `
@@ -1967,21 +2006,21 @@
     const isDark = state.theme === "dark";
     return {
       layout: {
-        background: { type: "solid", color: isDark ? "#111827" : "#ffffff" },
-        textColor: isDark ? "#94a3b8" : "#475569",
-        fontFamily: "Inter, system-ui, sans-serif",
+        background: { type: "solid", color: isDark ? "#0f1218" : "#ffffff" },
+        textColor: isDark ? "#7b879a" : "#647187",
+        fontFamily: "Plus Jakarta Sans, system-ui, sans-serif",
         fontSize: 11
       },
       grid: {
-        vertLines: { color: isDark ? "rgba(148,163,184,0.08)" : "rgba(15,23,42,0.06)" },
-        horzLines: { color: isDark ? "rgba(148,163,184,0.08)" : "rgba(15,23,42,0.06)" }
+        vertLines: { color: isDark ? "rgba(255,255,255,0.045)" : "rgba(15,23,42,0.05)" },
+        horzLines: { color: isDark ? "rgba(255,255,255,0.045)" : "rgba(15,23,42,0.05)" }
       },
       rightPriceScale: {
-        borderColor: isDark ? "#1e293b" : "#e2e8f0",
+        borderColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.09)",
         scaleMargins: { top: 0.08, bottom: 0.24 }
       },
       timeScale: {
-        borderColor: isDark ? "#1e293b" : "#e2e8f0",
+        borderColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.09)",
         timeVisible: state.activeTf === "4h",
         secondsVisible: false
       },
@@ -1995,7 +2034,7 @@
     if (!box || !lwc || typeof lwc.createChart !== "function") return false;
 
     if (!state.tv.chart) {
-      const h = box.clientHeight || (state.isDesktop ? 360 : 300);
+      const h = box.clientHeight || (state.isDesktop ? 375 : 310);
       const chart = lwc.createChart(box, {
         width: box.clientWidth || 320,
         height: h,
@@ -2006,11 +2045,11 @@
 
       const candles = chart.addCandlestickSeries({
         upColor: "#10b981",
-        downColor: "#f43f5e",
+        downColor: "#ef4444",
         borderUpColor: "#10b981",
-        borderDownColor: "#f43f5e",
+        borderDownColor: "#ef4444",
         wickUpColor: "#10b981",
-        wickDownColor: "#f43f5e"
+        wickDownColor: "#ef4444"
       });
       const volume = chart.addHistogramSeries({
         priceFormat: { type: "volume" },
@@ -2018,9 +2057,9 @@
       });
       volume.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
 
-      const ema21 = chart.addLineSeries({ color: "#38bdf8", lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false });
+      const ema21 = chart.addLineSeries({ color: "#58a6ff", lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false });
       const ema50 = chart.addLineSeries({ color: "#f59e0b", lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false });
-      const supertrend = chart.addLineSeries({ color: "#a855f7", lineWidth: 1.5, lineStyle: 2, priceLineVisible: false, lastValueVisible: false });
+      const supertrend = chart.addLineSeries({ color: "#06b6d4", lineWidth: 1.5, lineStyle: 2, priceLineVisible: false, lastValueVisible: false });
       const rsLine = chart.addLineSeries({
         priceScaleId: "left",
         color: "#fbbf24",
@@ -2275,8 +2314,8 @@
     });
     rCtx.setLineDash([]);
 
-    rCtx.strokeStyle = "#a78bfa";
-    rCtx.lineWidth = 1.6;
+    rCtx.strokeStyle = isDark ? "#58a6ff" : "#1f6feb";
+    rCtx.lineWidth = 1.65;
     rCtx.beginPath();
     let started = false;
     data.forEach((c, i) => {
@@ -2398,17 +2437,25 @@
     if (!out) return;
     if (btn) btn.disabled = true;
     out.className = "muted";
-    out.innerHTML = `🤖 ${esc(sym)} için yapay zekâ analizi hazırlanıyor…`;
+    out.innerHTML = `${esc(sym)} için yapay zekâ ve canlı web analizi hazırlanıyor…`;
     try {
       const res = await api(`/api/ai/analyze/${encodeURIComponent(sym)}?timeframe=${encodeURIComponent(state.activeTf || "1d")}`);
       if (modeTag && res.mode_label_tr) modeTag.textContent = res.mode_label_tr;
       const bullets = Array.isArray(res.summary_bullets) ? res.summary_bullets : [];
+      const sources = Array.isArray(res.web_sources) ? res.web_sources.filter((s) => s && s.url) : [];
+      const srcHtml = sources.length
+        ? `<div class="ai-sources"><span class="ai-src-lbl">Web Kaynakları</span>${sources
+            .slice(0, 4)
+            .map((s) => `<a class="ai-src-chip" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || "Kaynak")}</a>`)
+            .join("")}</div>`
+        : "";
       out.dataset.sym = sym;
       out.className = "";
       out.innerHTML = `
         <div class="ai-verdict">${esc(res.verdict_tr || "")}</div>
         <ul class="ai-bullets">${bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>
-        <div class="ai-note">${esc(res.risk_note_tr || "")}</div>`;
+        <div class="ai-note">${esc(res.risk_note_tr || "")}</div>
+        ${srcHtml}`;
     } catch (err) {
       out.className = "neg";
       out.textContent = `AI analizi alınamadı: ${err.message}`;
@@ -2429,6 +2476,11 @@
       renderPortfolio(data);
       loadPortfolioDoctor();
     } catch (err) {
+      const docBody = $("#pf-doc-body");
+      if (docBody && docBody.textContent.includes("hazırlanıyor")) {
+        docBody.className = "muted doc-placeholder";
+        docBody.textContent = "Portföy verisi geçici olarak alınamadı; yenile butonuna dokunabilirsiniz.";
+      }
       toast(`Portföy alınamadı: ${err.message}`, "error");
     }
   }
@@ -2447,7 +2499,7 @@
       const items = [
         ...(Array.isArray(d.risks) ? d.risks : []),
         ...(Array.isArray(d.strengths) ? d.strengths : []),
-        ...(Array.isArray(d.recommendations) ? d.recommendations.map((x) => `💡 ${x}`) : [])
+        ...(Array.isArray(d.recommendations) ? d.recommendations : [])
       ];
       body.className = "";
       body.innerHTML = `
@@ -2474,7 +2526,7 @@
     const pnlEl = $("#pf-pnl");
     if (pnlEl) {
       pnlEl.textContent = `${fmtMoney(pnl)} (${fmtPct(pnlPct)})`;
-      pnlEl.className = `mono ${chgClass(pnl)}`;
+      pnlEl.className = `mono wallet-pnl ${chgClass(pnl)}`;
     }
 
     const sub = $("#pf-sub-grid");
@@ -2511,14 +2563,14 @@
                 <div class="pf-card">
                   <div class="pf-card-top">
                     <button type="button" class="link-sym" data-open-sym="${esc(sym)}">${esc(sym)}</button>
-                    <span class="${chgClass(uPnl)}"><strong>${esc(fmtMoney(uPnl))} (${esc(fmtPct(uPct))})</strong></span>
+                    <span class="mono ${chgClass(uPnl)}"><strong>${esc(fmtMoney(uPnl))} (${esc(fmtPct(uPct))})</strong></span>
                   </div>
                   <div class="pf-card-sub">${fmtInt(sh)} Lot · Maliyet ${esc(fmtPx(avg))} · Canlı ${esc(fmtPx(cur))}</div>
                   <div class="pf-stop-line mono">
-                    <span>🛡️ Stop ${esc(fmtPx(sl))} (İzleyen %${fmtNum(trailPct, 0)})</span>
+                    <span>Stop ${esc(fmtPx(sl))} (İzleyen %${fmtNum(trailPct, 0)})</span>
                     ${tp1 > 0 ? `<span>· H1 ${esc(fmtPx(tp1))}</span>` : ""}
                     ${tp2 > 0 ? `<span>· H2 ${esc(fmtPx(tp2))}</span>` : ""}
-                    ${tp1Hit ? `<span class="pf-shield-tag">✅ TP1 Kâr Alındı (Sıfır Risk)</span>` : (stopLocked ? `<span class="pf-shield-tag">🛡️ Kâr Kilitli</span>` : "")}
+                    ${tp1Hit ? `<span class="pf-shield-tag">TP1 Kâr Alındı (Sıfır Risk)</span>` : (stopLocked ? `<span class="pf-shield-tag">Kâr Kilitli</span>` : "")}
                   </div>
                   <div class="pf-card-actions">
                     <button type="button" class="btn-mini btn-sell" data-sell-sym="${esc(sym)}" data-sell-sh="${sh}" data-sell-px="${cur}">Tamamını Sat</button>
@@ -2772,7 +2824,7 @@
             return `
               <div class="learn-card">
                 <div class="rot-top">
-                  <strong style="font-size:12.5px">🏛️ ${esc(sc.sector)}</strong>
+                  <strong style="font-size:12.5px">${esc(sc.sector)}</strong>
                   <span class="mono ${mCls}" style="font-weight:800;font-size:12px">${fmtNum(m, 2)}x</span>
                 </div>
                 <div class="rot-meta mono">${fmtInt(sc.count)} Sinyal · Başarı %${fmtNum(sc.win_rate_pct, 0)} · Ort ${esc(fmtPct(sc.avg_return_pct))}</div>
@@ -2840,10 +2892,10 @@
     $$("#cat-subtabs .cat-subtab").forEach((b) => b.classList.toggle("active", b.dataset.cat === tab));
 
     const titles = {
-      dividends: "💰 Temettü Şampiyonları (En Yüksek Verim %)",
-      earnings: "📅 Yaklaşan Bilanço Takvimi (Önümüzdeki 45 Gün)",
-      news: "📰 Haber-Destekli Fırsatlar (KAP Etki Puanlı)",
-      growth: "🚀 Bilanço Büyüme Yıldızları (Ciro + HBK)"
+      dividends: "Temettü Şampiyonları (En Yüksek Verim %)",
+      earnings: "Yaklaşan Bilanço Takvimi (Önümüzdeki 45 Gün)",
+      news: "Haber-Destekli Fırsatlar (KAP Etki Puanlı)",
+      growth: "Bilanço Büyüme Yıldızları (Ciro + HBK)"
     };
     if (lbl) lbl.textContent = titles[tab] || "Katalizör Radarı";
 
@@ -2897,10 +2949,10 @@
       .map((it) => {
         const badge =
           tab === "dividends"
-            ? `<span class="news-pts-pos mono">💰 Verim %${fmtNum(it.dividend_yield_pct, 1)}</span>`
+            ? `<span class="news-pts-pos mono">Verim %${fmtNum(it.dividend_yield_pct, 1)}</span>`
             : tab === "earnings"
-              ? `<span class="mini-tag mono">📅 ${fmtInt(it.days_to_earnings)} gün (${esc(it.next_earnings_date || "")})</span>`
-              : `<span class="news-pts-pos mono">🚀 HBK ${esc(fmtPct(it.eps_growth_pct))}</span>`;
+              ? `<span class="mini-tag mono">${fmtInt(it.days_to_earnings)} gün (${esc(it.next_earnings_date || "")})</span>`
+              : `<span class="news-pts-pos mono">HBK ${esc(fmtPct(it.eps_growth_pct))}</span>`;
         const meta = [
           it.sector,
           it.pe_ratio ? `F/K ${fmtNum(it.pe_ratio, 1)}` : "",
@@ -2931,10 +2983,10 @@
     try {
       const h = await api("/api/health");
       if ($("#sys-db-badge")) {
-        $("#sys-db-badge").textContent = `🗄️ Veritabanı: ${h.db_backend || "Yerel SQLite"}`;
+        $("#sys-db-badge").textContent = `Veritabanı: ${h.db_backend || "Yerel SQLite"}`;
       }
       if ($("#sys-ai-badge")) {
-        $("#sys-ai-badge").textContent = `🤖 AI: ${h.ai_engine || "Quant AI"}`;
+        $("#sys-ai-badge").textContent = `AI Motoru: ${h.ai_engine || "Quant AI"}`;
       }
     } catch {
       /* ignore */
@@ -2949,7 +3001,7 @@
     setVisible($("#btn-alpha-close"), state.alphaOpen);
     const btn = $("#btn-alpha-load");
     if (btn && !btn.disabled) {
-      btn.textContent = state.alphaOpen ? "↻ Yenile" : "✨ En İyi 5'i Tara";
+      btn.textContent = state.alphaOpen ? "Yenile" : "En İyi 5'i Tara";
     }
   }
 
@@ -2963,7 +3015,7 @@
       btn.disabled = true;
       btn.textContent = "Taranıyor…";
     }
-    listEl.innerHTML = `<div class="muted" style="font-size:12.5px;padding:8px 0">💎 649 hisse hızlı 3'lü ML + Beklenen Getiri (EV%) hunisinden geçiriliyor…</div>`;
+    listEl.innerHTML = `<div class="muted" style="font-size:12.5px;padding:8px 0">649 hisse 3'lü ML + Beklenen Getiri (EV%) hunisinden geçiriliyor…</div>`;
     try {
       const res = await api(`/api/alpha/picks?top_n=5&refresh=${forceRefresh ? "true" : "false"}`, { timeoutMs: 25000 });
       if (noteEl && res.ai_council_note) {
@@ -3008,7 +3060,7 @@
     } finally {
       if (btn) {
         btn.disabled = false;
-        btn.textContent = state.alphaOpen ? "↻ Yenile" : "✨ En İyi 5'i Tara";
+        btn.textContent = state.alphaOpen ? "Yenile" : "En İyi 5'i Tara";
       }
     }
   }
@@ -3035,7 +3087,7 @@
           evening_enabled: evening
         })
       });
-      toast("🗞️ Telegram AI Bülten abonelik ayarların kaydedildi", "success");
+      toast("Telegram AI Bülten abonelik ayarların kaydedildi", "success");
     } catch (err) {
       toast(`Abonelik kaydedilemedi: ${err.message}`, "error");
     }
@@ -3072,9 +3124,9 @@
     if (v >= 1.2) return "#059669";
     if (v >= 0.3) return "#15803d";
     if (v <= -2.5) return "#be123c";
-    if (v <= -1.2) return "#e11d48";
-    if (v <= -0.3) return "#b91c1c";
-    return "#334155";
+    if (v <= -1.2) return "#dc2626";
+    if (v <= -0.3) return "#991b1b";
+    return "#27303f";
   }
 
   function renderSectorHeatmap(secs) {
@@ -3084,10 +3136,10 @@
       hm.innerHTML = `<div class="muted">Isı haritası hazırlanıyor…</div>`;
       return;
     }
-    const byCap = [...secs].sort((a, b) => num(b.total_mcap_try, b.count) - num(a.total_mcap_try, a.count)).slice(0, 14);
+    const byCap = [...secs].sort((a, b) => num(b.total_mcap_try, b.count) - num(a.total_mcap_try, a.count)).slice(0, 12);
     hm.innerHTML = byCap
       .map((s, idx) => {
-        const szCls = idx < 3 ? "hm-lg" : idx < 8 ? "hm-md" : "hm-sm";
+        const szCls = idx < 3 ? "hm-lg" : idx < 6 ? "hm-md" : "hm-sm";
         const bg = heatColor(s.avg_change_pct);
         return `
           <button type="button" class="hm-tile ${szCls}" style="background:${bg}" data-sec="${esc(s.sector)}">
@@ -3117,12 +3169,12 @@
         const phase = String(s.rotation_phase || "LEADING");
         const phaseShort =
           phase === "LEADING"
-            ? "🚀 Lider"
+            ? "Lider"
             : phase === "IMPROVING"
-              ? "📈 Güçleniyor"
+              ? "Güçleniyor"
               : phase === "WEAKENING"
-                ? "⚠️ Zayıflıyor"
-                : "🔻 Geride";
+                ? "Zayıflıyor"
+                : "Geride";
         const barCol =
           phase === "LEADING"
             ? "var(--buy)"
@@ -3138,7 +3190,12 @@
               <span class="rot-badge rot-${esc(phase)}">${esc(phaseShort)}</span>
             </div>
             <div class="rot-bar"><span style="width:${mf}%;background:${barCol}"></span></div>
-            <div class="rot-meta mono">Akış ${fmtNum(mf, 0)} · 1H ${esc(fmtPct(s.avg_perf_1w_pct))} · RS ${esc(fmtPct(s.rs_vs_xu100_1m))} · RVOL ${fmtNum(s.avg_rvol, 1)}x</div>
+            <div class="rot-meta mono">
+              <span class="rot-metric">Akış ${fmtNum(mf, 0)}</span>
+              <span class="rot-metric">1H ${esc(fmtPct(s.avg_perf_1w_pct))}</span>
+              <span class="rot-metric">RS ${esc(fmtPct(s.rs_vs_xu100_1m))}</span>
+              <span class="rot-metric">RVOL ${fmtNum(s.avg_rvol, 1)}x</span>
+            </div>
           </button>`;
       })
       .join("");
@@ -3223,7 +3280,7 @@
         const span = Math.max(1, hi - lo);
         const pad = 14;
         ctx.clearRect(0, 0, w, h);
-        ctx.strokeStyle = "#38bdf8";
+        ctx.strokeStyle = "#2f81f7";
         ctx.lineWidth = 2;
         ctx.beginPath();
         vals.forEach((v, i) => {
@@ -3417,10 +3474,10 @@
     const ghEl = $("#evo-gh-badge");
     if (ghEl) {
       if (gh.configured) {
-        ghEl.textContent = `🤖 AI Kod Hattı: ✅ Bağlı (${gh.repo})`;
+        ghEl.textContent = `AI Kod Hattı: Bağlı (${gh.repo})`;
         ghEl.classList.add("ok");
       } else {
-        ghEl.textContent = "🤖 AI Kod Hattı: ⚙️ Pasif (Render'da GITHUB_PAT + GITHUB_REPO gerekir)";
+        ghEl.textContent = "AI Kod Hattı: Pasif (Render'da GITHUB_PAT + GITHUB_REPO gerekir)";
         ghEl.classList.remove("ok");
       }
     }
@@ -3445,11 +3502,10 @@
       } else {
         listEl.innerHTML = ideas.slice(0, 8).map((it) => {
           const st = String(it.status || "PENDING").toUpperCase();
-          const stIcon = st === "MERGED" ? "✅" : st === "REJECTED" ? "❌" : st === "PR_OPEN" ? "🔄" : "💡";
           const prTag = it.pr_number ? ` · PR #${it.pr_number}` : "";
-          return `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg-soft)">
-            <span>${stIcon} <strong>#${esc(it.id)}</strong> ${esc(it.idea_text)}</span>
-            <span class="muted mono" style="white-space:nowrap">${esc(st)}${esc(prTag)}</span>
+          return `<div class="idea-row">
+            <span><strong>#${esc(it.id)}</strong> ${esc(it.idea_text)}</span>
+            <span class="mini-tag mono">${esc(st)}${esc(prTag)}</span>
           </div>`;
         }).join("");
       }
@@ -4022,8 +4078,9 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v7.1";
-    const savedTheme = localStorage.getItem("bistq_theme") || tg?.colorScheme || "dark";
+    if (hdrVer) hdrVer.textContent = "v7.2";
+    const tgScheme = tg?.initData ? tg?.colorScheme : null;
+    const savedTheme = localStorage.getItem("bistq_theme") || tgScheme || "dark";
     applyTheme(savedTheme);
     applyCurrency(state.ccy);
     setVisible($("#filter-drawer"), false);

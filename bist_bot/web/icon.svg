@@ -1,13 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0ea5e9"/>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2f81f7"/>
       <stop offset="100%" stop-color="#10b981"/>
     </linearGradient>
+    <linearGradient id="surface" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#151a24"/>
+      <stop offset="100%" stop-color="#080a0e"/>
+    </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="#090d16"/>
-  <rect x="28" y="28" width="456" height="456" rx="92" fill="url(#bg)" fill-opacity="0.16" stroke="url(#bg)" stroke-width="14"/>
-  <path d="M110 340 L195 255 L265 295 L385 155" fill="none" stroke="#10b981" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="385" cy="155" r="20" fill="#38bdf8"/>
-  <text x="256" y="432" text-anchor="middle" font-family="Inter,system-ui,sans-serif" font-size="84" font-weight="800" fill="#f8fafc">BQ</text>
+  <rect width="512" height="512" rx="116" fill="url(#surface)"/>
+  <rect x="20" y="20" width="472" height="472" rx="98" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="6"/>
+  <path d="M116 322 L196 246 L258 286 L378 158" fill="none" stroke="url(#accent)" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M324 158 H378 V212" fill="none" stroke="#10b981" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="116" y="366" width="52" height="32" rx="8" fill="#2f81f7" opacity="0.45"/>
+  <rect x="192" y="346" width="52" height="52" rx="8" fill="#2f81f7" opacity="0.72"/>
+  <rect x="268" y="324" width="52" height="74" rx="8" fill="#10b981" opacity="0.82"/>
+  <rect x="344" y="288" width="52" height="110" rx="8" fill="#10b981"/>
 </svg>

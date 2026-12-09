@@ -2,10 +2,10 @@
   "name": "BIST Quant Terminal",
   "short_name": "BIST Quant",
   "description": "649 Borsa İstanbul Hissesi · Canlı Sinyal, TradingView Grafik, AI Analist & Alarm Terminali",
-  "start_url": "/?v=500",
+  "start_url": "/?v=720",
   "display": "standalone",
-  "background_color": "#090d16",
-  "theme_color": "#090d16",
+  "background_color": "#080a0e",
+  "theme_color": "#080a0e",
   "orientation": "portrait-primary",
   "lang": "tr",
   "icons": [
