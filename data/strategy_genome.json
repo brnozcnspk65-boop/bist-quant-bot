@@ -1,0 +1,24 @@
+{
+  "id": 2,
+  "genome_version": "6.3.1",
+  "atr_stop_multiplier": 2.2,
+  "buy_threshold": 45.0,
+  "trailing_stop_pct": 4.4,
+  "weights_json": "{\"weight_trend\": 0.3, \"weight_momentum\": 0.19, \"weight_volume\": 0.16, \"weight_structure\": 0.21, \"weight_relative_strength\": 0.14}",
+  "fitness_score": -14.57,
+  "oos_fitness": -21.22,
+  "return_pct": -1.94,
+  "sharpe_ratio": -0.54,
+  "max_drawdown_pct": -13.22,
+  "status": "CHAMPION",
+  "notes": "🧬 DEFENSIVE_STRUCT Walk-Forward kazandı: Fitness -16.9 → -14.6 (OOS -23.6 → -21.2, Getiri -3.0% → -1.9%, Sharpe -0.54)",
+  "created_at": 1796857700.0,
+  "weights": {
+    "weight_trend": 0.3,
+    "weight_momentum": 0.19,
+    "weight_volume": 0.16,
+    "weight_structure": 0.21,
+    "weight_relative_strength": 0.14
+  },
+  "created_at_str": "2026-12-10 02:08"
+}
