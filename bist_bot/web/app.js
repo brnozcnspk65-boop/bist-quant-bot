@@ -1,13 +1,13 @@
-/* BIST Quant Terminal v3.8 — High-FPS Mobile & Desktop WebApp */
+/* BIST Quant Terminal v3.9 — Real-Time Live Streaming + 60fps Mobile & Desktop WebApp */
 (() => {
   "use strict";
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v38";
-  const CACHE_TTL_MS = 10 * 60 * 1000;
-  const ANALYZE_TTL_MS = 90 * 1000;
+  const CACHE_KEY = "bistq_mkt_v39";
+  const CACHE_TTL_OPEN_MS = 12 * 1000;
+  const CACHE_TTL_CLOSED_MS = 120 * 1000;
   const BATCH_SIZE = 30;
   const AVATAR_COLORS = [
     "#0ea5e9", "#6366f1", "#10b981", "#f59e0b",
@@ -21,6 +21,11 @@
     view: "market",
     ccy: localStorage.getItem("bistq_ccy") === "USD" ? "USD" : "TRY",
     theme: "dark",
+    liveEnabled: localStorage.getItem("bistq_live") !== "0",
+    marketOpen: true,
+    refreshIntervalMs: 12000,
+    liveTimer: 0,
+    pollBusy: false,
     marketData: null,
     items: [],
     itemMap: new Map(),
@@ -62,6 +67,14 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
+  }
+
+  function safeTelegramHtml(rawHtml) {
+    // Allow only safe inline formatting tags from bot HTML replies
+    const escaped = esc(rawHtml || "");
+    return escaped
+      .replace(/&lt;(\/?)(b|strong|i|code)&gt;/gi, "<$1$2>")
+      .replace(/\n/g, "<br>");
   }
 
   function num(v, fallback = null) {
@@ -141,9 +154,7 @@
 
   function sigClass(sig) {
     const s = String(sig || "HOLD").toUpperCase();
-    if (s === "STRONG_BUY" || s === "BUY" || s === "HOLD" || s === "SELL" || s === "STRONG_SELL" || s === "MEAN_REVERSION") {
-      return s;
-    }
+    if (["STRONG_BUY", "BUY", "HOLD", "SELL", "STRONG_SELL", "MEAN_REVERSION"].includes(s)) return s;
     return "HOLD";
   }
 
@@ -173,6 +184,13 @@
   function symInitials(sym) {
     const clean = String(sym || "").replace(/\.IS$/i, "").trim();
     return clean.slice(0, 3) || "BST";
+  }
+
+  function flashTick(el, delta) {
+    if (!el || Math.abs(delta) < 1e-4) return;
+    el.classList.remove("tick-up", "tick-down");
+    void el.offsetWidth;
+    el.classList.add(delta > 0 ? "tick-up" : "tick-down");
   }
 
   function debounce(fn, ms) {
@@ -206,6 +224,7 @@
   async function api(url, opts = {}) {
     const res = await fetch(url, {
       headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+      cache: "no-store",
       ...opts
     });
     const text = await res.text();
@@ -221,6 +240,216 @@
     return data;
   }
 
+  /* -------------------- Live Status & Polling Loop -------------------- */
+
+  function extractClock(asOfStr) {
+    const m = String(asOfStr || "").match(/(\d{2}:\d{2}(?::\d{2})?)/);
+    return m ? m[1] : "";
+  }
+
+  function updateLivePill(meta = null) {
+    if (meta && typeof meta.market_open === "boolean") {
+      state.marketOpen = meta.market_open;
+    }
+    if (meta && num(meta.refresh_interval_sec) > 0) {
+      state.refreshIntervalMs = Math.max(8000, num(meta.refresh_interval_sec) * 1000);
+    }
+
+    const btn = $("#btn-live-toggle");
+    const lbl = $("#live-lbl");
+    if (!btn || !lbl) return;
+
+    const src = String(meta?.source || state.marketData?.source || "");
+    const clk = extractClock(meta?.as_of || state.marketData?.as_of);
+
+    btn.classList.remove("is-live", "is-paused", "is-closed");
+    if (!state.liveEnabled) {
+      btn.classList.add("is-paused");
+      lbl.textContent = "DURAKLATILDI";
+    } else if (src.includes("demo")) {
+      btn.classList.add("is-paused");
+      lbl.textContent = "DEMO YEDEK";
+    } else if (state.marketOpen) {
+      btn.classList.add("is-live");
+      lbl.textContent = clk ? `CANLI · ${clk}` : "CANLI";
+    } else {
+      btn.classList.add("is-closed");
+      lbl.textContent = clk ? `KAPALI · ${clk}` : "SEANS DIŞI";
+    }
+  }
+
+  function scheduleLivePolling() {
+    clearTimeout(state.liveTimer);
+    if (!state.liveEnabled || document.hidden) return;
+    const delay = state.marketOpen ? state.refreshIntervalMs : 45000;
+    state.liveTimer = setTimeout(async () => {
+      await runLivePollCycle();
+      scheduleLivePolling();
+    }, delay);
+  }
+
+  async function runLivePollCycle() {
+    if (state.pollBusy || !state.liveEnabled || document.hidden) return;
+    if (state.view === "tools") return;
+    state.pollBusy = true;
+    try {
+      if (state.view === "market") {
+        await pollMarketTicks();
+      } else if (state.view === "analyze" && state.activeSymbol) {
+        await pollActiveAnalyzeQuote();
+      } else if (state.view === "portfolio") {
+        await loadPortfolio(true);
+      }
+    } catch {
+      /* keep silent on transient background network glitches */
+    } finally {
+      state.pollBusy = false;
+    }
+  }
+
+  async function pollMarketTicks() {
+    if (!state.items.length) {
+      await loadMarketData(true, true);
+      return;
+    }
+    const tickData = await api("/api/screener/ticks?refresh=true");
+    if (!tickData || !tickData.ticks) return;
+
+    if (state.marketData) {
+      state.marketData.as_of = tickData.as_of;
+      state.marketData.as_of_epoch = tickData.as_of_epoch;
+      state.marketData.market_open = tickData.market_open;
+      state.marketData.refresh_interval_sec = tickData.refresh_interval_sec;
+      state.marketData.source = tickData.source;
+      state.marketData.usdtry_rate = tickData.usdtry_rate;
+      state.marketData.regime = tickData.regime;
+      state.marketData.full_breadth = tickData.full_breadth;
+      state.marketData.counts = tickData.counts;
+      writeMarketCache(state.marketData);
+    }
+
+    renderMarketPulse(tickData);
+    updateLivePill(tickData);
+
+    const ticks = tickData.ticks;
+    for (const [sym, arr] of Object.entries(ticks)) {
+      const it = state.itemMap.get(sym);
+      if (!it || !Array.isArray(arr)) continue;
+      const [px, pxUsd, chg, score, sig, sigTr, rsi, mrTrig] = arr;
+      const prevPx = num(it.price, px);
+      const delta = px - prevPx;
+
+      it.price = px;
+      it.price_usd = pxUsd;
+      it.change_pct = chg;
+      it.composite_score = score;
+      it.signal = sig;
+      it.signal_tr = sigTr;
+      it.rsi = rsi;
+      if (it.mean_reversion) it.mean_reversion.triggered = Boolean(mrTrig);
+
+      patchVisibleSymbolRow(sym, it, delta);
+    }
+
+    updateQuickCounts();
+    if ($("#list-asof") && tickData.as_of) {
+      $("#list-asof").textContent = `Güncel: ${tickData.as_of}`;
+    }
+  }
+
+  function patchVisibleSymbolRow(sym, it, delta) {
+    const safeSym = CSS.escape ? CSS.escape(sym) : sym;
+    const rows = $$(`[data-sym="${safeSym}"]`);
+    if (!rows.length) return;
+    const sc = sigClass(it.signal);
+    const cc = chgClass(it.change_pct);
+    const pxStr = fmtPx(it.price, it.price_usd);
+    const chgStr = fmtPct(it.change_pct);
+    const sigStr = sigLabel(it);
+    const scoreStr = fmtInt(it.composite_score);
+
+    for (const row of rows) {
+      const mPx = $(".m-px", row) || $(".hl-px", row) || $(".tbl-px", row);
+      if (mPx && mPx.textContent !== pxStr) {
+        mPx.textContent = pxStr;
+        flashTick(row, delta);
+      }
+      const mChg = $(".m-chg", row) || $(".hl-chg", row) || $(".tbl-chg", row);
+      if (mChg) {
+        mChg.textContent = chgStr;
+        mChg.className = `${mChg.classList.contains("hl-chg") ? "hl-chg" : mChg.classList.contains("tbl-chg") ? "num tbl-chg" : "m-chg"} ${cc}`;
+      }
+      const mSig = $(".sig-pill", row);
+      if (mSig) {
+        mSig.className = `sig-pill ${sc}`;
+        mSig.textContent = sigStr;
+      }
+      const mSc = $(".m-sc", row) || $(".hl-score", row) || $(".tbl-sc", row);
+      if (mSc) {
+        mSc.textContent = mSc.classList.contains("tbl-sc") ? scoreStr : `${scoreStr}p`;
+      }
+      const tblRsi = $(".tbl-rsi", row);
+      if (tblRsi && it.rsi !== undefined && it.rsi !== null) {
+        tblRsi.textContent = fmtNum(it.rsi, 0);
+      }
+    }
+  }
+
+  async function pollActiveAnalyzeQuote() {
+    const clean = state.activeSymbol;
+    if (!clean) return;
+    const q = await api(`/api/quote/${encodeURIComponent(clean)}?refresh=true`);
+    if (!q || !q.price || state.activeSymbol !== clean) return;
+
+    updateLivePill(q);
+    if (state.marketData && q.usdtry_rate) {
+      state.marketData.usdtry_rate = q.usdtry_rate;
+    }
+
+    const r = state.activeReport;
+    if (!r || r.symbol !== clean) return;
+
+    const delta = num(q.price, r.price) - num(r.price, q.price);
+    r.price = q.price;
+    if (q.price_usd !== undefined) r.price_usd = q.price_usd;
+    if (q.change_pct !== undefined) r.change_pct = q.change_pct;
+    if (q.trade_plan) r.trade_plan = { ...r.trade_plan, ...q.trade_plan };
+
+    const pxEl = $("#an-px");
+    if (pxEl) {
+      pxEl.textContent = fmtPx(r.price, r.price_usd);
+      flashTick(pxEl, delta);
+    }
+    const chgEl = $("#an-chg");
+    if (chgEl) {
+      chgEl.textContent = fmtPct(r.change_pct);
+      chgEl.className = `an-chg ${chgClass(r.change_pct)}`;
+    }
+    const subEl = $("#an-sub");
+    if (subEl) {
+      const clk = extractClock(q.as_of);
+      const parts = [
+        r.sector,
+        r.submarket_tr || r.submarket,
+        r.confidence !== undefined ? `Güven %${fmtNum(r.confidence, 0)}` : "",
+        q.rsi !== undefined ? `RSI ${fmtNum(q.rsi, 1)}` : "",
+        clk ? `Canlı ${clk}` : ""
+      ].filter(Boolean);
+      subEl.textContent = parts.join(" · ");
+    }
+
+    renderPlanAndSizing(r, state.activeRegime);
+
+    if (state.activeCandles.length) {
+      const last = state.activeCandles[state.activeCandles.length - 1];
+      last.close = q.price;
+      if (num(q.high) > num(last.high, 0)) last.high = q.high;
+      if (num(q.low) > 0 && num(q.low) < num(last.low, Infinity)) last.low = q.low;
+      if (num(q.rsi) !== null) last.rsi = q.rsi;
+      requestAnimationFrame(() => drawAnalyzeCharts());
+    }
+  }
+
   /* -------------------- Theme & Shell -------------------- */
 
   function initTelegram() {
@@ -230,7 +459,7 @@
       tg.ready();
       tg.expand();
       if (tg.setHeaderColor && state.theme === "dark") {
-        tg.setHeaderColor("#0b1120");
+        tg.setHeaderColor("#090d16");
       }
     } catch {
       /* ignore */
@@ -291,24 +520,29 @@
 
     if (valid === "analyze") {
       if (!state.activeReport || state.activeReport.symbol !== state.activeSymbol) {
-        loadAnalysis(state.activeSymbol, state.activeTf);
+        loadAnalysis(state.activeSymbol, state.activeTf, true);
       } else {
         requestAnimationFrame(() => drawAnalyzeCharts());
+        pollActiveAnalyzeQuote().catch(() => {});
       }
     } else if (valid === "portfolio") {
-      loadPortfolio();
+      loadPortfolio(true);
     } else if (valid === "tools") {
       renderSectors();
       if (!state.settings) loadSettings();
       if (state.btLastEquity) requestAnimationFrame(() => redrawBacktestCharts());
+    } else if (valid === "market" && state.liveEnabled) {
+      pollMarketTicks().catch(() => {});
     }
+    scheduleLivePolling();
     window.scrollTo({ top: 0, behavior: "instant" });
   }
+  window.switchView = switchView;
 
   /* -------------------- Plain-Turkish Guidance Helpers -------------------- */
 
   function regimeGuideText(regime) {
-    if (!regime) return "Piyasa verisi yükleniyor...";
+    if (!regime) return "Borsa İstanbul verisi yükleniyor...";
     const st = String(regime.state || "CAUTION").toUpperCase();
     const minScore = num(regime.min_buy_score);
     const minStr = minScore !== null ? ` (Yeni AL eşiği: ${Math.round(minScore)} puan)` : "";
@@ -395,8 +629,9 @@
     }
 
     const hdrCount = $("#hdr-count");
-    if (hdrCount) hdrCount.textContent = `${state.items.length || data?.total_count || 0} Hisse`;
+    if (hdrCount) hdrCount.textContent = `${state.items.length || data?.total_count || 0}`;
 
+    updateLivePill(data);
     populateFilterDropdowns(data);
     renderMarketPulse(data);
     updateQuickCounts();
@@ -404,7 +639,7 @@
     if (state.view === "tools") renderSectors();
   }
 
-  async function loadMarketData(forceRefresh = false) {
+  async function loadMarketData(forceRefresh = false, silent = false) {
     if (state.isRefreshing) return;
     state.isRefreshing = true;
     const btnRef = $("#btn-refresh");
@@ -414,9 +649,10 @@
       const data = await api(`/api/screener/all?refresh=${forceRefresh ? "true" : "false"}`);
       writeMarketCache(data);
       hydrateMarketData(data);
-      if (forceRefresh) toast("Piyasa verileri güncellendi", "success");
+      if (forceRefresh && !silent) toast("Canlı BIST verileri güncellendi", "success");
+      scheduleLivePolling();
     } catch (err) {
-      toast(`Veri alınamadı: ${err.message}`, "error");
+      if (!silent) toast(`Veri alınamadı: ${err.message}`, "error");
     } finally {
       state.isRefreshing = false;
       if (btnRef) btnRef.disabled = false;
@@ -435,11 +671,11 @@
     const elXuChg = $("#m-xu-chg");
     if (elXuChg) {
       elXuChg.textContent = xuChg !== null ? fmtPct(xuChg) : "—";
-      elXuChg.className = `pulse-chg ${chgClass(xuChg)}`;
+      elXuChg.className = `pulse-chg mono ${chgClass(xuChg)}`;
     }
 
     const elFx = $("#m-fx");
-    if (elFx) elFx.textContent = fx !== null ? `₺${fmtNum(fx, 2)}` : "—";
+    if (elFx) elFx.textContent = fx !== null ? `· ₺${fmtNum(fx, 2)}` : "· ₺—";
 
     const elReg = $("#m-regime");
     if (elReg) {
@@ -469,7 +705,7 @@
 
     const brTxt = $("#m-breadth-txt");
     if (brTxt) {
-      const ema50 = br.pct_above_ema50 !== undefined ? ` · EMA50 Üstü %${fmtNum(br.pct_above_ema50, 0)}` : "";
+      const ema50 = br.pct_above_ema50 !== undefined ? ` · EMA50+ %${fmtNum(br.pct_above_ema50, 0)}` : "";
       brTxt.textContent = `${adv} Yükselen · ${flat} Yatay · ${dec} Düşen${ema50}`;
     }
 
@@ -492,7 +728,7 @@
           seen.set(key, it.submarket_tr || key);
         }
       }
-      const opts = ['<option value="ALL">Tüm Pazarlar</option>'];
+      const opts = [`<option value="ALL">Tüm Pazarlar (${state.items.length || 649})</option>`];
       Array.from(seen.entries())
         .sort((a, b) => a[1].localeCompare(b[1], "tr"))
         .forEach(([k, label]) => {
@@ -554,13 +790,15 @@
       const sub = `${it.submarket || ""} ${it.submarket_tr || ""} ${it.sector || ""}`.toLocaleUpperCase("tr-TR");
       if (!sub.includes("BYF") && !sub.includes("ETF") && !sub.includes("FON")) return false;
     } else if (state.qf === "SAFE") {
-      const sr = String(it.safety_risk || "").toLocaleUpperCase("tr-TR");
-      const fg = String(it.fund_grade || "").toUpperCase();
-      if (sr !== "LOW" && sr !== "DÜŞÜK" && fg !== "A" && fg !== "B") return false;
+      if (it.safety_risk || it.submarket === "WL" || it.submarket === "PMTP") return false;
     }
 
     if (state.fMarket !== "ALL") {
-      if (it.submarket !== state.fMarket && it.submarket_tr !== state.fMarket) return false;
+      if (state.fMarket === "YIP_POIP") {
+        if (it.submarket !== "WL" && it.submarket !== "PMTP") return false;
+      } else if (it.submarket !== state.fMarket && it.submarket_tr !== state.fMarket) {
+        return false;
+      }
     }
     if (state.fSector !== "ALL" && it.sector !== state.fSector) return false;
 
@@ -594,7 +832,7 @@
 
     const asOfEl = $("#list-asof");
     if (asOfEl) {
-      asOfEl.textContent = state.marketData?.as_of ? `Güncelleme: ${state.marketData.as_of}` : "";
+      asOfEl.textContent = state.marketData?.as_of ? `Güncel: ${state.marketData.as_of}` : "";
     }
 
     if (includeHighlights) renderHighlights();
@@ -674,7 +912,7 @@
       <div class="m-right">
         <div class="m-px">${esc(fmtPx(it.price, it.price_usd))}</div>
         <div class="m-meta">
-          <span class="${cc}">${esc(fmtPct(it.change_pct))}</span>
+          <span class="m-chg ${cc}">${esc(fmtPct(it.change_pct))}</span>
           <span class="m-sc">${fmtInt(it.composite_score)}p</span>
         </div>
       </div>`;
@@ -701,11 +939,11 @@
           </div>
         </div>
       </td>
-      <td class="num">${esc(fmtPx(it.price, it.price_usd))}</td>
-      <td class="num ${cc}">${esc(fmtPct(it.change_pct))}</td>
+      <td class="num tbl-px">${esc(fmtPx(it.price, it.price_usd))}</td>
+      <td class="num tbl-chg ${cc}">${esc(fmtPct(it.change_pct))}</td>
       <td><span class="sig-pill ${sc}">${esc(sigLabel(it))}</span></td>
-      <td class="num"><strong>${fmtInt(it.composite_score)}</strong></td>
-      <td class="num">${esc(rsiStr)}</td>
+      <td class="num"><strong class="tbl-sc">${fmtInt(it.composite_score)}</strong></td>
+      <td class="num tbl-rsi">${esc(rsiStr)}</td>
       <td class="num">${esc(tpStr)}</td>
       <td>${esc(it.sector || it.submarket_tr || "—")}</td>`;
     return tr;
@@ -726,7 +964,7 @@
       box.innerHTML = `
         <div class="empty-card">
           <div>Eşleşen hisse bulunamadı.</div>
-          <button type="button" class="btn-secondary" id="btn-empty-clear">Filtreleri Sıfırla</button>
+          <button type="button" class="btn btn-secondary" id="btn-empty-clear">Filtreleri Sıfırla</button>
         </div>`;
       const bClear = $("#btn-empty-clear", box);
       if (bClear) bClear.addEventListener("click", clearAllFilters);
@@ -861,11 +1099,11 @@
     if (state.view !== "analyze") {
       switchView("analyze");
     } else {
-      loadAnalysis(clean, state.activeTf);
+      loadAnalysis(clean, state.activeTf, true);
     }
   }
 
-  async function loadAnalysis(sym, tf = "1d") {
+  async function loadAnalysis(sym, tf = "1d", forceFresh = false) {
     const clean = String(sym || "THYAO").trim().toUpperCase().replace(/\.IS$/i, "");
     state.activeSymbol = clean;
     state.activeTf = tf;
@@ -875,8 +1113,9 @@
     $$(".an-tf").forEach((b) => b.classList.toggle("active", b.dataset.tf === tf));
 
     const key = `${clean}|${tf}`;
+    const ttlMs = state.marketOpen ? CACHE_TTL_OPEN_MS : CACHE_TTL_CLOSED_MS;
     const cached = state.analyzeCache.get(key);
-    if (cached && Date.now() - cached.ts < ANALYZE_TTL_MS) {
+    if (!forceFresh && cached && Date.now() - cached.ts < ttlMs) {
       renderAnalyzeReport(cached.data.report, cached.data.regime, cached.data.candles);
       return;
     }
@@ -889,13 +1128,16 @@
       $("#an-title").textContent = `${clean} Yükleniyor...`;
     }
     const vBox = $("#an-verdict");
-    if (vBox) vBox.innerHTML = `<div class="verdict-head">Detaylı teknik & temel analiz hesaplanıyor...</div>`;
+    if (vBox) vBox.innerHTML = `<div class="verdict-head">Canlı teknik &amp; temel analiz yükleniyor...</div>`;
 
     try {
-      const data = await api(`/api/analyze/${encodeURIComponent(clean)}?timeframe=${encodeURIComponent(tf)}`);
+      const data = await api(
+        `/api/analyze/${encodeURIComponent(clean)}?timeframe=${encodeURIComponent(tf)}&refresh=${forceFresh ? "true" : "false"}`
+      );
       if (!data?.report) throw new Error("Analiz raporu boş döndü");
       state.analyzeCache.set(key, { ts: Date.now(), data });
       if (state.activeSymbol === clean && state.activeTf === tf) {
+        updateLivePill(data);
         renderAnalyzeReport(data.report, data.regime || state.marketData?.regime, data.candles || []);
       }
     } catch (err) {
@@ -909,7 +1151,7 @@
     const entry = num(tp.entry_price, num(report?.price, 0));
     const stop = num(tp.stop_loss, entry > 0 ? entry * 0.96 : 0);
     const cap = num(state.selectedCap, 100000);
-    const riskPct = num(state.settings?.risk_per_trade_pct, 1.0) / 100;
+    const riskPct = num(state.settings?.risk_per_trade_pct, 1.5) / 100;
     const maxPosPct = num(state.settings?.max_position_pct, 20) / 100;
     const mult = num(regime?.risk_multiplier, 1.0);
 
@@ -942,7 +1184,7 @@
     const sz = computePositionSizing(report, regime);
     const lotMeta = $("#an-lot-meta");
     if (lotMeta) {
-      lotMeta.textContent = `${fmtMoney(sz.cap)} sermaye için öneri: ${fmtInt(sz.shares)} Lot (${fmtMoney(sz.posVal)} · Maks Risk: ${fmtMoney(sz.totalRisk)})`;
+      lotMeta.textContent = `${fmtMoney(sz.cap)} sermaye: ${fmtInt(sz.shares)} Lot (${fmtMoney(sz.posVal)} · Risk: ${fmtMoney(sz.totalRisk)})`;
     }
 
     $$("#cap-pills .cap-pill").forEach((b) => {
@@ -988,17 +1230,23 @@
     }
     const sigEl = $("#an-sig");
     if (sigEl) {
-      sigEl.className = `sig-pill ${sigClass(r.signal)}`;
+      sigEl.className = `sig-badge sig-pill ${sigClass(r.signal)}`;
       sigEl.textContent = sigLabel(r);
     }
 
     const subEl = $("#an-sub");
     if (subEl) {
+      const srcTag = String(r.source || "").includes("bist_live")
+        ? "Canlı BIST"
+        : String(r.source || "").includes("demo")
+          ? "Demo"
+          : (r.source || "");
       const parts = [
         r.sector,
         r.submarket_tr || r.submarket,
         r.confidence !== undefined ? `Güven %${fmtNum(r.confidence, 0)}` : "",
-        r.rsi !== undefined ? `RSI ${fmtNum(r.rsi, 1)}` : ""
+        r.indicators?.rsi !== undefined ? `RSI ${fmtNum(r.indicators.rsi, 1)}` : (r.rsi !== undefined ? `RSI ${fmtNum(r.rsi, 1)}` : ""),
+        srcTag
       ].filter(Boolean);
       subEl.textContent = parts.join(" · ");
     }
@@ -1007,7 +1255,7 @@
     const chgEl = $("#an-chg");
     if (chgEl) {
       chgEl.textContent = fmtPct(r.change_pct);
-      chgEl.className = `an-chg ${chgClass(r.change_pct)}`;
+      chgEl.className = `mono ${chgClass(r.change_pct)}`;
     }
 
     const verdict = verdictText(r, regime);
@@ -1028,6 +1276,7 @@
       const res = Array.isArray(sr.resistances) ? sr.resistances.slice(0, 2) : (sr.nearest_resistance ? [sr.nearest_resistance] : []);
       const supTxt = sup.length ? sup.map((x) => fmtPx(num(x?.price ?? x))).join(" / ") : "—";
       const resTxt = res.length ? res.map((x) => fmtPx(num(x?.price ?? x))).join(" / ") : "—";
+      setVisible(srBox, true);
       srBox.innerHTML = `
         <span><strong>Destekler:</strong> ${esc(supTxt)}</span>
         <span><strong>Dirençler:</strong> ${esc(resTxt)}</span>`;
@@ -1042,6 +1291,7 @@
         trend: "Trend Gücü",
         momentum: "Momentum",
         volume: "Hacim Akışı",
+        structure: "Fiyat Yapısı",
         volatility: "Oynaklık",
         fundamentals: "Temel Güç",
         relative_strength: "Endeks Göreli",
@@ -1052,12 +1302,13 @@
       pilBox.innerHTML = entries.length
         ? entries
             .map(([k, v]) => {
-              const val = Math.max(0, Math.min(100, num(v, 0)));
+              const raw = num(v, 0);
+              const val = Math.max(0, Math.min(100, (raw + 100) / 2));
               return `
                 <div class="pillar-row">
                   <span class="pil-lbl">${esc(labels[k] || k)}</span>
                   <div class="pil-track"><div class="pil-fill" style="width:${val}%"></div></div>
-                  <span class="pil-num">${fmtInt(val)}</span>
+                  <span class="pil-num">${raw > 0 ? `+${Math.round(raw)}` : Math.round(raw)}</span>
                 </div>`;
             })
             .join("")
@@ -1096,39 +1347,39 @@
     const ml = r.ml_meta || {};
     const mtf = r.mtf_confirmation || {};
 
-    const pe = fund.pe ?? fund.fk ?? fund.trailing_pe;
-    const pb = fund.pb ?? fund.pddd ?? fund.price_to_book;
-    const roe = fund.roe;
+    const pe = fund.pe_ratio ?? fund.pe ?? fund.fk;
+    const pb = fund.pb_ratio ?? fund.pb ?? fund.pddd;
+    const roe = fund.roe_pct ?? fund.roe;
     const fundGrade = r.fund_grade || fund.grade || "—";
 
-    const usdPx = usd.usd_price ?? r.price_usd;
-    const usdChg = usd.usd_change_pct ?? usd.return_20d_pct;
-    const xuRel = usd.xu100_rel_pct ?? usd.relative_xu100_pct;
+    const usdPx = usd.price_usd ?? usd.usd_price ?? r.price_usd;
+    const usdChg = usd.change_60d_usd_pct ?? usd.change_20d_usd_pct;
+    const xuRel = r.indicators?.rs_20;
 
-    const riskLvl = r.safety_risk || safe.risk_level || "Düşük";
-    const safeNote = safe.reason || safe.note || (Array.isArray(safe.flags) && safe.flags.join(", ")) || "Likidite ve oynaklık normal sınırda.";
+    const riskLvl = safe.passed === false ? (safe.vbts_risk ? "Yüksek (VBTS)" : "Dikkat") : (r.safety_risk || "Düşük");
+    const safeNote = (Array.isArray(safe.flags) && safe.flags.length ? safe.flags.join(", ") : safe.reason || safe.note) || "Likidite ve oynaklık normal sınırda.";
 
-    const mlProb = ml.prob_up ?? ml.probability ?? ml.score;
-    const mtfTxt = mtf.summary || mtf.status || (mtf.aligned === true ? "Zaman dilimleri uyumlu" : mtf.aligned === false ? "Zaman dilimleri karışık" : "Standart");
+    const mlProb = ml.win_probability_pct ?? ml.prob_up ?? ml.probability;
+    const mtfTxt = mtf.timeframe ? `4S Skor: ${mtf.score > 0 ? `+${mtf.score}` : mtf.score} (${mtf.aligned ? "Uyumlu" : "Karışık"})` : "Standart 1G";
 
     grid.innerHTML = `
       <div class="intel-card">
         <div class="intel-title">Temel Analiz (Not: ${esc(fundGrade)})</div>
-        <div class="intel-row"><span>F/K: <strong>${pe !== undefined ? fmtNum(pe, 1) : "—"}</strong></span><span>PD/DD: <strong>${pb !== undefined ? fmtNum(pb, 2) : "—"}</strong></span></div>
-        <div class="intel-sub">${roe !== undefined ? `Özsermaye Kârlılığı: %${fmtNum(roe, 1)}` : esc(fund.summary || "Bilanço rasyoları dengeli.")}</div>
+        <div class="intel-row"><span>F/K: <strong>${pe !== undefined && pe !== null ? fmtNum(pe, 1) : "—"}</strong></span><span>PD/DD: <strong>${pb !== undefined && pb !== null ? fmtNum(pb, 2) : "—"}</strong></span></div>
+        <div class="intel-sub">${roe !== undefined && roe !== null ? `Özsermaye Kârlılığı: %${fmtNum(roe, 1)}` : esc(fund.summary_tr || fund.summary || "Bilanço rasyoları dengeli.")}</div>
       </div>
       <div class="intel-card">
-        <div class="intel-title">Dolar & Endeks Kıyas</div>
-        <div class="intel-row"><span>USD Fiyat: <strong>${usdPx ? `$${fmtNum(usdPx, 2)}` : "—"}</strong></span><span>${usdChg !== undefined ? `USD Trend: ${fmtPct(usdChg)}` : ""}</span></div>
-        <div class="intel-sub">${xuRel !== undefined ? `XU100 Göreli Güç: ${fmtPct(xuRel)}` : esc(usd.comment || "Döviz bazlı değerleme normal.")}</div>
+        <div class="intel-title">Dolar &amp; Endeks Kıyas</div>
+        <div class="intel-row"><span>USD Fiyat: <strong>${usdPx ? `$${fmtNum(usdPx, 2)}` : "—"}</strong></span><span>${usdChg !== undefined && usdChg !== null ? `60G USD: ${fmtPct(usdChg)}` : ""}</span></div>
+        <div class="intel-sub">${usd.summary_tr ? esc(usd.summary_tr) : xuRel !== undefined ? `20G XU100 Göreli Güç: ${fmtPct(xuRel)}` : "Döviz bazlı değerleme normal."}</div>
       </div>
       <div class="intel-card">
         <div class="intel-title">Güvenlik Kalkanı (${esc(riskLvl)})</div>
         <div class="intel-sub">${esc(safeNote)}</div>
       </div>
       <div class="intel-card">
-        <div class="intel-title">Yapay Zekâ & Çoklu Zaman</div>
-        <div class="intel-row"><span>ML Olasılık: <strong>${mlProb !== undefined ? `%${fmtNum(num(mlProb) <= 1 ? mlProb * 100 : mlProb, 0)}` : "—"}</strong></span></div>
+        <div class="intel-title">Yapay Zekâ &amp; Çoklu Zaman</div>
+        <div class="intel-row"><span>ML Olasılık: <strong>${mlProb !== undefined && mlProb !== null ? `%${fmtNum(num(mlProb) <= 1 ? mlProb * 100 : mlProb, 0)}` : "—"}</strong></span></div>
         <div class="intel-sub">${esc(mtfTxt)}</div>
       </div>`;
   }
@@ -1136,7 +1387,16 @@
   function renderKapList(r) {
     const box = $("#an-kap");
     if (!box) return;
-    const items = Array.isArray(r.kap_catalysts) ? r.kap_catalysts : [];
+    const kapObj = r.kap_catalysts;
+    const items = Array.isArray(kapObj)
+      ? kapObj
+      : Array.isArray(kapObj?.headlines)
+        ? kapObj.headlines
+        : Array.isArray(kapObj?.items)
+          ? kapObj.items
+          : Array.isArray(kapObj?.disclosures)
+            ? kapObj.disclosures
+            : [];
     if (!items.length) {
       box.innerHTML = `<div class="muted">Yakın tarihli öne çıkan KAP bildirimi bulunamadı.</div>`;
       return;
@@ -1145,7 +1405,7 @@
       .slice(0, 6)
       .map((k) => {
         const title = typeof k === "string" ? k : (k.title || k.headline || k.summary || "KAP Bildirimi");
-        const dt = typeof k === "object" && (k.date || k.published_at) ? `<span>${esc(k.date || k.published_at)}</span>` : "";
+        const dt = typeof k === "object" && (k.published || k.date || k.published_at) ? `<span>${esc(k.published || k.date || k.published_at)}</span>` : "";
         return `<div class="kap-item"><strong>${esc(title)}</strong>${dt}</div>`;
       })
       .join("");
@@ -1216,7 +1476,6 @@
 
     ctx.clearRect(0, 0, w, h);
 
-    // Horizontal grid
     ctx.strokeStyle = gridCol;
     ctx.lineWidth = 1;
     ctx.font = "11px system-ui, sans-serif";
@@ -1231,7 +1490,6 @@
       ctx.fillText(fmtNum(val, val >= 1000 ? 0 : 2), w - pad.r + 4, y + 4);
     }
 
-    // Trade plan guide lines
     const drawGuide = (val, color, label) => {
       const v = num(val);
       if (!v || v < lo || v > hi) return;
@@ -1250,7 +1508,6 @@
     drawGuide(tp.stop_loss, "#ef4444", "Stop");
     drawGuide(tp.take_profit_1, "#10b981", "TP1");
 
-    // EMA lines helper
     const drawLine = (field, color) => {
       ctx.save();
       ctx.strokeStyle = color;
@@ -1276,7 +1533,6 @@
     drawLine("ema50", "#f59e0b");
     drawLine("ema21", "#38bdf8");
 
-    // Candlesticks
     const bodyW = Math.max(2, Math.min(8, step * 0.62));
     for (let i = 0; i < data.length; i++) {
       const c = data[i];
@@ -1300,7 +1556,6 @@
       ctx.fillRect(x - bodyW / 2, yTop, bodyW, Math.max(1.5, yBot - yTop));
     }
 
-    // Active scrub crosshair
     if (state.scrubIdx >= 0 && state.scrubIdx < data.length) {
       const x = xOf(state.scrubIdx);
       const cl = num(data[state.scrubIdx].close);
@@ -1324,7 +1579,6 @@
 
     state.chartGeom = { data, pad, step, w };
 
-    // RSI subchart
     if (rCanvas) {
       const rGeom = prepCanvas(rCanvas, 74);
       if (rGeom) {
@@ -1379,6 +1633,7 @@
 
     const c = geom.data[idx];
     if (tip && c) {
+      setVisible(tip, true);
       const dt = c.date ? String(c.date).slice(0, 10) : "";
       const rsiStr = c.rsi !== undefined && c.rsi !== null ? ` · RSI ${fmtNum(c.rsi, 0)}` : "";
       tip.textContent = `${dt} · Aç ${fmtNum(c.open)} · Yük ${fmtNum(c.high)} · Düş ${fmtNum(c.low)} · Kap ${fmtNum(c.close)}${rsiStr}`;
@@ -1394,10 +1649,11 @@
 
   /* -------------------- Portfolio View -------------------- */
 
-  async function loadPortfolio() {
+  async function loadPortfolio(live = true) {
     try {
-      const data = await api("/api/portfolio");
+      const data = await api(`/api/portfolio?live=${live ? "true" : "false"}`);
       state.portfolio = data;
+      updateLivePill(data);
       renderPortfolio(data);
     } catch (err) {
       toast(`Portföy alınamadı: ${err.message}`, "error");
@@ -1405,32 +1661,33 @@
   }
 
   function renderPortfolio(raw) {
-    const pf = raw?.portfolio || raw || {};
+    const pf = raw?.summary || raw?.portfolio || raw || {};
     const cash = num(pf.cash ?? pf.cash_balance ?? pf.available_cash, 0);
-    const equity = num(pf.equity ?? pf.total_equity, cash);
+    const equity = num(pf.total_equity ?? pf.equity, cash);
     const pnl = num(pf.total_pnl ?? pf.pnl, equity - num(pf.initial_capital, equity));
     const pnlPct = num(pf.total_pnl_pct ?? pf.pnl_pct, 0);
-    const maxPos = num(pf.max_positions ?? state.settings?.max_open_positions, 5);
+    const maxPos = num(pf.max_open_positions ?? pf.max_positions ?? state.settings?.max_open_positions, 8);
     const positions = pf.positions || pf.open_positions || [];
     const history = pf.history || pf.trade_history || pf.closed_trades || [];
 
-    if ($("#pf-limit")) $("#pf-limit").textContent = `${positions.length}/${maxPos} Pozisyon`;
+    if ($("#pf-limit")) $("#pf-limit").textContent = `${positions.length} / ${maxPos}`;
     if ($("#pf-equity")) $("#pf-equity").textContent = fmtMoney(equity);
     const pnlEl = $("#pf-pnl");
     if (pnlEl) {
       pnlEl.textContent = `${fmtMoney(pnl)} (${fmtPct(pnlPct)})`;
-      pnlEl.className = `pf-pnl ${chgClass(pnl)}`;
+      pnlEl.className = `mono ${chgClass(pnl)}`;
     }
 
     const sub = $("#pf-sub-grid");
     if (sub) {
-      const invested = Math.max(0, equity - cash);
-      const wins = history.filter((t) => num(t.pnl ?? t.realized_pnl, 0) > 0).length;
-      const wr = history.length ? `${Math.round((wins / history.length) * 100)}%` : "—";
+      const invested = num(pf.market_value, Math.max(0, equity - cash));
+      const sells = history.filter((t) => String(t.side || "SELL").toUpperCase() === "SELL");
+      const wins = sells.filter((t) => num(t.realized_pnl ?? t.pnl, 0) > 0).length;
+      const wr = sells.length ? `${Math.round((wins / sells.length) * 100)}%` : "—";
       sub.innerHTML = `
         <div class="pf-kpi"><span>Nakit</span><strong>${esc(fmtMoney(cash))}</strong></div>
         <div class="pf-kpi"><span>Hissede</span><strong>${esc(fmtMoney(invested))}</strong></div>
-        <div class="pf-kpi"><span>Kapanan İşlem</span><strong>${history.length}</strong></div>
+        <div class="pf-kpi"><span>Gerçekleşen İşlem</span><strong>${sells.length}</strong></div>
         <div class="pf-kpi"><span>Başarı Oranı</span><strong>${wr}</strong></div>`;
     }
 
@@ -1441,8 +1698,8 @@
             .map((p) => {
               const sym = p.symbol || p.ticker;
               const sh = num(p.shares ?? p.quantity, 0);
-              const avg = num(p.avg_price ?? p.entry_price, 0);
-              const cur = num(p.current_price ?? p.price, avg);
+              const avg = num(p.avg_entry ?? p.avg_price ?? p.entry_price, 0);
+              const cur = num(p.last_price ?? p.current_price ?? p.price, avg);
               const uPnl = num(p.unrealized_pnl ?? p.pnl, (cur - avg) * sh);
               const uPct = num(p.unrealized_pnl_pct ?? p.pnl_pct, avg > 0 ? ((cur - avg) / avg) * 100 : 0);
               return `
@@ -1451,35 +1708,35 @@
                     <button type="button" class="link-sym" data-open-sym="${esc(sym)}">${esc(sym)}</button>
                     <span class="${chgClass(uPnl)}"><strong>${esc(fmtMoney(uPnl))} (${esc(fmtPct(uPct))})</strong></span>
                   </div>
-                  <div class="pf-card-sub">${fmtInt(sh)} Lot · Maliyet ${esc(fmtPx(avg))} · Güncel ${esc(fmtPx(cur))}</div>
+                  <div class="pf-card-sub">${fmtInt(sh)} Lot · Maliyet ${esc(fmtPx(avg))} · Canlı ${esc(fmtPx(cur))}</div>
                   <div class="pf-card-actions">
-                    <button type="button" class="btn-mini btn-sell" data-sell-sym="${esc(sym)}" data-sell-sh="${sh}">Tamamını Sat</button>
+                    <button type="button" class="btn-mini btn-sell" data-sell-sym="${esc(sym)}" data-sell-sh="${sh}" data-sell-px="${cur}">Tamamını Sat</button>
                   </div>
                 </div>`;
             })
             .join("")
-        : `<div class="muted">Açık sanal pozisyon bulunmuyor. Analiz ekranından alım ekleyebilirsiniz.</div>`;
+        : `<div class="empty-msg">Açık sanal pozisyon bulunmuyor. Analiz ekranından alım ekleyebilirsiniz.</div>`;
     }
 
     const histEl = $("#pf-hist-list");
     if (histEl) {
       histEl.innerHTML = history.length
         ? history
-            .slice(-15)
-            .reverse()
+            .slice(0, 15)
             .map((h) => {
-              const p = num(h.pnl ?? h.realized_pnl, 0);
+              const p = num(h.realized_pnl ?? h.pnl, 0);
               const sym = h.symbol || h.ticker || "";
-              const rsn = h.exit_reason || h.reason || h.action || "Kapanış";
-              const dt = h.exit_date || h.date || "";
+              const rsn = h.reason || h.exit_reason || h.side || "İşlem";
+              const dt = h.executed_at || h.exit_date || h.date || "";
+              const isBuy = String(h.side || "").toUpperCase() === "BUY";
               return `
                 <div class="hist-row">
                   <div><strong>${esc(sym)}</strong> <span class="muted">${esc(rsn)} ${dt ? `· ${esc(String(dt).slice(0, 10))}` : ""}</span></div>
-                  <strong class="${chgClass(p)}">${esc(fmtMoney(p))}</strong>
+                  <strong class="${isBuy ? "muted" : chgClass(p)}">${isBuy ? `${fmtInt(h.shares)} lot @ ${esc(fmtPx(h.price))}` : esc(fmtMoney(p))}</strong>
                 </div>`;
             })
             .join("")
-        : `<div class="muted">Henüz kapanmış işlem geçmişi yok.</div>`;
+        : `<div class="empty-msg">Henüz kapanmış işlem geçmişi yok.</div>`;
     }
   }
 
@@ -1537,27 +1794,37 @@
   }
 
   function renderBacktestOutput(res, label) {
-    const m = res?.metrics || res?.summary || res || {};
-    const ret = num(m.total_return_pct ?? m.oos_return_pct ?? m.avg_oos_return_pct);
-    const wr = num(m.win_rate_pct ?? m.win_rate);
-    const dd = num(m.max_drawdown_pct);
-    const sharpe = num(m.sharpe_ratio ?? m.sharpe);
-    const trades = num(m.total_trades ?? m.num_trades);
-    const fin = num(m.final_equity ?? m.ending_capital);
-
+    const m = res?.backtest || res?.portfolio_backtest || res?.walk_forward || res?.metrics || res?.summary || res || {};
     const kpis = $("#bt-kpis");
     if (kpis) {
-      kpis.innerHTML = `
-        <div class="kpi-tile"><span>Toplam Getiri</span><strong class="${chgClass(ret)}">${esc(fmtPct(ret))}</strong></div>
-        <div class="kpi-tile"><span>Kazanma Oranı</span><strong>${wr !== null ? `%${fmtNum(wr <= 1 && wr > 0 ? wr * 100 : wr, 1)}` : "—"}</strong></div>
-        <div class="kpi-tile"><span>Max Düşüş (DD)</span><strong class="neg">${dd !== null ? `-${fmtNum(Math.abs(dd), 2)}%` : "—"}</strong></div>
-        <div class="kpi-tile"><span>Sharpe Oranı</span><strong>${sharpe !== null ? fmtNum(sharpe, 2) : "—"}</strong></div>
-        <div class="kpi-tile"><span>İşlem Sayısı</span><strong>${trades !== null ? fmtInt(trades) : "—"}</strong></div>
-        <div class="kpi-tile"><span>Bitiş Sermayesi</span><strong>${fin !== null ? esc(fmtMoney(fin)) : "—"}</strong></div>`;
+      if (m.compounded_oos_return_pct !== undefined) {
+        kpis.innerHTML = `
+          <div class="kpi-tile"><span>Bileşik OOS Getiri</span><strong class="${chgClass(m.compounded_oos_return_pct)}">${esc(fmtPct(m.compounded_oos_return_pct))}</strong></div>
+          <div class="kpi-tile"><span>Ort. OOS Getiri</span><strong class="${chgClass(m.avg_oos_return_pct)}">${esc(fmtPct(m.avg_oos_return_pct))}</strong></div>
+          <div class="kpi-tile"><span>Al &amp; Tut (B&amp;H)</span><strong>${esc(fmtPct(m.compounded_bh_return_pct))}</strong></div>
+          <div class="kpi-tile"><span>Verimlilik Oranı</span><strong>${fmtNum(m.oos_efficiency_ratio, 2)}</strong></div>
+          <div class="kpi-tile"><span>Test Penceresi</span><strong>${fmtInt(m.folds_count)} Fold</strong></div>
+          <div class="kpi-tile"><span>Aşırı Uyum Riski</span><strong>${esc(m.overfitting_risk_tr || "—")}</strong></div>`;
+      } else {
+        const ret = num(m.total_return_pct);
+        const wr = num(m.win_rate_pct ?? m.win_rate);
+        const dd = num(m.max_drawdown_pct);
+        const sharpe = num(m.sharpe_ratio ?? m.sharpe);
+        const trades = num(m.total_trades ?? m.num_trades);
+        const fin = num(m.final_equity ?? m.ending_capital);
+        const ppf = num(m.ppf_interest_earned_try);
+        kpis.innerHTML = `
+          <div class="kpi-tile"><span>Toplam Getiri</span><strong class="${chgClass(ret)}">${esc(fmtPct(ret))}</strong></div>
+          <div class="kpi-tile"><span>Kazanma Oranı</span><strong>${wr !== null ? `%${fmtNum(wr <= 1 && wr > 0 ? wr * 100 : wr, 1)}` : "—"}</strong></div>
+          <div class="kpi-tile"><span>Max Düşüş (DD)</span><strong class="neg">-${fmtNum(Math.abs(dd || 0), 2)}%</strong></div>
+          <div class="kpi-tile"><span>Sharpe Oranı</span><strong>${sharpe !== null ? fmtNum(sharpe, 2) : "—"}</strong></div>
+          <div class="kpi-tile"><span>İşlem Sayısı</span><strong>${trades !== null ? fmtInt(trades) : "—"}</strong></div>
+          <div class="kpi-tile"><span>${ppf ? "Nakit PPF Getirisi" : "Bitiş Sermayesi"}</span><strong>${ppf ? esc(fmtMoney(ppf)) : (fin !== null ? esc(fmtMoney(fin)) : "—")}</strong></div>`;
+      }
     }
 
-    const eq = res?.equity_curve || res?.equity || null;
-    const mc = res?.monte_carlo || null;
+    const eq = m?.equity_curve || res?.equity_curve || null;
+    const mc = res?.monte_carlo || m?.monte_carlo || null;
     state.btLastEquity = Array.isArray(eq) && eq.length ? eq : null;
     state.btLastMc = mc || null;
 
@@ -1596,45 +1863,52 @@
     const mc = state.btLastMc;
     const mcLbl = $("#mc-lbl");
     const mcChart = $("#mc-chart");
-    const dist = Array.isArray(mc?.final_equities) ? mc.final_equities : Array.isArray(mc?.paths) ? mc.paths : null;
-    const showMc = Boolean(mc && (mc.p50 !== undefined || dist));
+    const bands = Array.isArray(mc?.equity_bands) ? mc.equity_bands : null;
+    const showMc = Boolean(mc && (mc.median_final_equity !== undefined || bands));
     setVisible(mcLbl, showMc);
     setVisible(mcChart, showMc);
     if (showMc && mcChart) {
       if (mcLbl) {
-        mcLbl.textContent = mc.p50
-          ? `Monte Carlo — Medyan: ${fmtMoney(mc.p50)} · %5 Alt Sınır: ${fmtMoney(mc.p5)}`
+        mcLbl.textContent = mc.median_final_equity
+          ? `Medyan: ${fmtMoney(mc.median_final_equity)} · %5 Alt: ${fmtMoney(mc.p5_worst_equity)} · Kâr Olasılığı %${fmtNum(mc.prob_profit_pct, 0)}`
           : "Monte Carlo Simülasyonu";
       }
-      const geom = prepCanvas(mcChart, 140);
-      if (geom && dist && dist.length && typeof dist[0] === "number") {
+      const geom = prepCanvas(mcChart, 150);
+      if (geom && bands && bands.length) {
         const { ctx, w, h } = geom;
-        const sorted = [...dist].sort((a, b) => a - b);
-        const lo = sorted[0];
-        const hi = sorted[sorted.length - 1];
+        const p5 = bands.map((b) => num(b.p5 ?? b.low, 0));
+        const p50 = bands.map((b) => num(b.p50 ?? b.median, 0));
+        const p95 = bands.map((b) => num(b.p95 ?? b.high, 0));
+        const lo = Math.min(...p5);
+        const hi = Math.max(...p95);
         const span = Math.max(1, hi - lo);
-        const bins = 16;
-        const counts = new Array(bins).fill(0);
-        sorted.forEach((v) => {
-          const idx = Math.min(bins - 1, Math.floor(((v - lo) / span) * bins));
-          counts[idx]++;
-        });
-        const maxC = Math.max(1, ...counts);
-        const bw = (w - 20) / bins;
+        const pad = 14;
+        const xAt = (i) => pad + (i / Math.max(1, bands.length - 1)) * (w - pad * 2);
+        const yAt = (v) => pad + ((hi - v) / span) * (h - pad * 2);
+
         ctx.clearRect(0, 0, w, h);
-        ctx.fillStyle = "rgba(16, 185, 129, 0.72)";
-        counts.forEach((cnt, i) => {
-          const bh = (cnt / maxC) * (h - 24);
-          ctx.fillRect(10 + i * bw + 2, h - 10 - bh, Math.max(4, bw - 4), bh);
-        });
+        // P5-P95 shaded confidence fan
+        ctx.fillStyle = "rgba(16, 185, 129, 0.16)";
+        ctx.beginPath();
+        p95.forEach((v, i) => (i === 0 ? ctx.moveTo(xAt(i), yAt(v)) : ctx.lineTo(xAt(i), yAt(v))));
+        for (let i = p5.length - 1; i >= 0; i--) ctx.lineTo(xAt(i), yAt(p5[i]));
+        ctx.closePath();
+        ctx.fill();
+
+        // Median line
+        ctx.strokeStyle = "#10b981";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        p50.forEach((v, i) => (i === 0 ? ctx.moveTo(xAt(i), yAt(v)) : ctx.lineTo(xAt(i), yAt(v))));
+        ctx.stroke();
       }
     }
   }
 
   async function runSingleBacktest(symOverride) {
-    const sym = String(symOverride || $("#bt-sym")?.value || "THYAO").trim().toUpperCase();
+    const sym = String(symOverride || $("#bt-sym")?.value || "TUPRS").trim().toUpperCase();
     const per = $("#bt-per")?.value || "2y";
-    const cap = Number($("#bt-cap")?.value || 100000);
+    const cap = Number($("#bt-cap")?.value || 250000);
     const btn = $("#btn-run-bt");
     if (btn) btn.disabled = true;
     try {
@@ -1652,14 +1926,14 @@
 
   async function runPortfolioBacktest() {
     const universe = $("#pbt-u")?.value || "bist30";
-    const period = $("#pbt-p")?.value || "1y";
-    const ppf = Number($("#pbt-ppf")?.value || 10);
+    const period = $("#pbt-p")?.value || "2y";
+    const ppf = Number($("#pbt-ppf")?.value || 42);
     const btn = $("#btn-run-pbt");
     if (btn) btn.disabled = true;
     try {
       const res = await api("/api/backtest/portfolio", {
         method: "POST",
-        body: JSON.stringify({ universe, period, max_positions: ppf })
+        body: JSON.stringify({ universe, period, annual_ppf_rate_pct: ppf })
       });
       renderBacktestOutput(res, `Portföy Backtest (${universe.toUpperCase()})`);
     } catch (err) {
@@ -1670,7 +1944,7 @@
   }
 
   async function runWalkForward() {
-    const symbol = String($("#wf-sym")?.value || "THYAO").trim().toUpperCase();
+    const symbol = String($("#wf-sym")?.value || "ASELS").trim().toUpperCase();
     const period = $("#wf-p")?.value || "3y";
     const btn = $("#btn-run-wf");
     if (btn) btn.disabled = true;
@@ -1694,13 +1968,12 @@
     out.innerHTML = `<div class="muted">Korelasyon matrisi hesaplanıyor...</div>`;
     try {
       const data = await api(`/api/correlation?symbols=${encodeURIComponent(syms)}`);
+      const rawMat = data.matrix;
       let labels = Array.isArray(data.symbols) ? data.symbols : [];
-      let matrix = data.matrix;
-      if (!labels.length && matrix && typeof matrix === "object" && !Array.isArray(matrix)) {
-        labels = Object.keys(matrix);
-        matrix = labels.map((r) => labels.map((c) => num(matrix[r]?.[c], 0)));
+      if (!labels.length && rawMat && typeof rawMat === "object" && !Array.isArray(rawMat)) {
+        labels = Object.keys(rawMat);
       }
-      if (!labels.length || !Array.isArray(matrix)) {
+      if (!labels.length || !rawMat) {
         out.innerHTML = `<div class="muted">Korelasyon verisi oluşturulamadı.</div>`;
         return;
       }
@@ -1708,8 +1981,8 @@
       const rowsHtml = labels
         .map((rSym, i) => {
           const cells = labels
-            .map((_, j) => {
-              const v = num(matrix[i]?.[j], 0);
+            .map((cSym, j) => {
+              const v = Array.isArray(rawMat) ? num(rawMat[i]?.[j], 0) : num(rawMat[rSym]?.[cSym], 0);
               const bg = v > 0.7 ? "rgba(239,68,68,0.28)" : v < 0.25 ? "rgba(16,185,129,0.24)" : "rgba(148,163,184,0.12)";
               return `<td style="background:${bg}">${fmtNum(v, 2)}</td>`;
             })
@@ -1727,12 +2000,13 @@
 
   async function loadSettings() {
     try {
-      const s = await api("/api/settings");
+      const raw = await api("/api/settings");
+      const s = raw?.settings || raw || {};
       state.settings = s;
       if ($("#s-risk") && s.risk_per_trade_pct !== undefined) $("#s-risk").value = s.risk_per_trade_pct;
       if ($("#s-maxp") && s.max_position_pct !== undefined) $("#s-maxp").value = s.max_position_pct;
       if ($("#s-maxo") && s.max_open_positions !== undefined) $("#s-maxo").value = s.max_open_positions;
-      if ($("#s-atr") && s.atr_stop_mult !== undefined) $("#s-atr").value = s.atr_stop_mult;
+      if ($("#s-atr") && s.atr_stop_multiplier !== undefined) $("#s-atr").value = s.atr_stop_multiplier;
       if (state.activeReport) renderPlanAndSizing(state.activeReport, state.activeRegime);
     } catch {
       /* optional on boot */
@@ -1741,14 +2015,14 @@
 
   async function saveSettings() {
     const payload = {
-      risk_per_trade_pct: Number($("#s-risk")?.value || 1),
-      max_position_pct: Number($("#s-maxp")?.value || 20),
-      max_open_positions: Number($("#s-maxo")?.value || 5),
-      atr_stop_mult: Number($("#s-atr")?.value || 2.0)
+      risk_per_trade_pct: Number($("#s-risk")?.value || 1.5),
+      max_position_pct: Number($("#s-maxp")?.value || 15),
+      max_open_positions: Number($("#s-maxo")?.value || 8),
+      atr_stop_multiplier: Number($("#s-atr")?.value || 2.0)
     };
     try {
       const res = await api("/api/settings", { method: "PUT", body: JSON.stringify(payload) });
-      state.settings = res;
+      state.settings = res?.settings || res;
       toast("Risk ayarları kaydedildi", "success");
     } catch (err) {
       toast(`Ayarlar kaydedilemedi: ${err.message}`, "error");
@@ -1769,7 +2043,15 @@
     }, 120);
     window.addEventListener("resize", debouncedResize);
 
-    // Navigation & Global switches
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        clearTimeout(state.liveTimer);
+      } else {
+        runLivePollCycle();
+        scheduleLivePolling();
+      }
+    });
+
     document.addEventListener("click", (e) => {
       const navBtn = e.target.closest("[data-view]");
       if (navBtn) {
@@ -1783,11 +2065,24 @@
       }
     });
 
+    $("#btn-live-toggle")?.addEventListener("click", () => {
+      state.liveEnabled = !state.liveEnabled;
+      localStorage.setItem("bistq_live", state.liveEnabled ? "1" : "0");
+      updateLivePill();
+      if (state.liveEnabled) {
+        toast("Canlı akış açıldı (12 sn aralıkla otomatik güncellenecek)", "success");
+        runLivePollCycle();
+        scheduleLivePolling();
+      } else {
+        clearTimeout(state.liveTimer);
+        toast("Canlı akış duraklatıldı", "info");
+      }
+    });
+
     $("#theme-toggle")?.addEventListener("click", () => {
       applyTheme(state.theme === "dark" ? "light" : "dark");
     });
 
-    // Search + instant suggest + debounced list filter
     const qInput = $("#q-search");
     const debouncedFilter = debounce(() => applyFiltersAndRender(true), 90);
     qInput?.addEventListener("input", () => {
@@ -1821,12 +2116,11 @@
       }
     });
 
-    // Filter controls
     $("#btn-toggle-filters")?.addEventListener("click", () => {
       state.filtersOpen = !state.filtersOpen;
       setVisible($("#filter-drawer"), state.filtersOpen);
     });
-    $("#btn-refresh")?.addEventListener("click", () => loadMarketData(true));
+    $("#btn-refresh")?.addEventListener("click", () => loadMarketData(true, false));
     $$("[data-qf]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.qf = btn.dataset.qf || "ALL";
@@ -1851,13 +2145,12 @@
       try {
         toast("BIST sembol kataloğu güncelleniyor...", "info");
         await api("/api/universe/sync", { method: "POST" });
-        await loadMarketData(true);
+        await loadMarketData(true, false);
       } catch (err) {
         toast(`Katalog hatası: ${err.message}`, "error");
       }
     });
 
-    // List & Highlights delegation
     $("#hl-strip")?.addEventListener("click", (e) => {
       const card = e.target.closest("[data-sym]");
       if (card) openAnalyze(card.dataset.sym);
@@ -1868,16 +2161,15 @@
     });
     $("#btn-load-more")?.addEventListener("click", () => renderStockList(false));
 
-    // Analyze view events
     $("#btn-an-go")?.addEventListener("click", () => {
-      loadAnalysis($("#an-sym-input")?.value || state.activeSymbol, state.activeTf);
+      loadAnalysis($("#an-sym-input")?.value || state.activeSymbol, state.activeTf, true);
     });
     $("#an-sym-input")?.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") loadAnalysis($("#an-sym-input").value, state.activeTf);
+      if (e.key === "Enter") loadAnalysis($("#an-sym-input").value, state.activeTf, true);
     });
     $$(".an-tf").forEach((btn) => {
       btn.addEventListener("click", () => {
-        loadAnalysis(state.activeSymbol, btn.dataset.tf || "1d");
+        loadAnalysis(state.activeSymbol, btn.dataset.tf || "1d", true);
       });
     });
     $("#cap-pills")?.addEventListener("click", (e) => {
@@ -1894,7 +2186,15 @@
       try {
         await api("/api/portfolio/buy", {
           method: "POST",
-          body: JSON.stringify({ symbol: state.activeReport.symbol, shares })
+          body: JSON.stringify({
+            symbol: state.activeReport.symbol,
+            shares,
+            price: Number(sz.entry),
+            stop_loss: Number(sz.stop),
+            tp1: Number(sz.tp1),
+            tp2: Number(sz.tp2),
+            note: "WEB_UI"
+          })
         });
         toast(`${state.activeReport.symbol} (${shares} lot) sanal portföye eklendi`, "success");
       } catch (err) {
@@ -1910,7 +2210,6 @@
       runSingleBacktest(sym);
     });
 
-    // Pointer scrubbing on price chart
     const pChart = $("#price-chart");
     pChart?.addEventListener("pointerdown", (e) => {
       pChart.setPointerCapture?.(e.pointerId);
@@ -1921,17 +2220,21 @@
     });
     pChart?.addEventListener("pointerleave", () => {
       state.scrubIdx = -1;
-      if ($("#chart-tip")) $("#chart-tip").textContent = "Dokun/sürükle: OHLCV";
+      setVisible($("#chart-tip"), false);
       drawAnalyzeCharts();
     });
 
-    // Portfolio events
     $("#btn-pf-refresh")?.addEventListener("click", async () => {
       try {
         const res = await api("/api/portfolio/refresh?auto_execute=true", { method: "POST" });
-        state.portfolio = res;
-        renderPortfolio(res);
-        toast("Portföy fiyatları ve stop/TP kontrolleri güncellendi", "success");
+        const summary = res?.summary || res;
+        state.portfolio = summary;
+        renderPortfolio(summary);
+        if (Array.isArray(res?.events) && res.events.length) {
+          res.events.forEach((ev) => toast(ev, "info"));
+        } else {
+          toast("Portföy canlı fiyatları ve SL/TP kontrolleri güncellendi", "success");
+        }
       } catch (err) {
         toast(`Güncelleme hatası: ${err.message}`, "error");
       }
@@ -1939,7 +2242,10 @@
     $("#btn-pf-reset")?.addEventListener("click", async () => {
       if (!window.confirm("Sanal portföy sıfırlansın mı?")) return;
       try {
-        const res = await api("/api/portfolio/reset", { method: "POST" });
+        const res = await api("/api/portfolio/reset", {
+          method: "POST",
+          body: JSON.stringify({ initial_capital: 250000 })
+        });
         state.portfolio = res;
         renderPortfolio(res);
         toast("Sanal portföy sıfırlandı", "info");
@@ -1956,11 +2262,14 @@
       const sellBtn = e.target.closest("[data-sell-sym]");
       if (sellBtn) {
         try {
+          const px = Number(sellBtn.dataset.sellPx || 0);
           const res = await api("/api/portfolio/sell", {
             method: "POST",
             body: JSON.stringify({
               symbol: sellBtn.dataset.sellSym,
-              shares: Number(sellBtn.dataset.sellSh || 0) || undefined
+              price: px > 0 ? px : 1,
+              shares: Number(sellBtn.dataset.sellSh || 0) || undefined,
+              reason: "MANUAL_SELL"
             })
           });
           state.portfolio = res;
@@ -1972,7 +2281,6 @@
       }
     });
 
-    // Tools events
     $$(".tool-tab").forEach((b) => b.addEventListener("click", () => switchTool(b.dataset.tool)));
     $$(".bt-mode").forEach((b) => b.addEventListener("click", () => switchBtMode(b.dataset.bt)));
     $("#sector-grid")?.addEventListener("click", (e) => {
@@ -1995,7 +2303,7 @@
     $("#btn-eod-now")?.addEventListener("click", async () => {
       try {
         const res = await api("/api/report/eod?universe=bist30");
-        if ($("#tg-out")) $("#tg-out").textContent = res.report || res.text || JSON.stringify(res, null, 2);
+        if ($("#tg-out")) $("#tg-out").innerHTML = safeTelegramHtml(res.telegram_html || res.report || res.text || JSON.stringify(res, null, 2));
         toast("Gün sonu özeti hazırlandı", "success");
       } catch (err) {
         toast(`Özet hatası: ${err.message}`, "error");
@@ -2011,7 +2319,8 @@
           method: "POST",
           body: JSON.stringify({ command: cmd })
         });
-        $("#tg-out").textContent = res.reply || res.text || res.output || res.message || JSON.stringify(res, null, 2);
+        const raw = res.reply_html || res.reply || res.text || res.output || res.message || JSON.stringify(res, null, 2);
+        $("#tg-out").innerHTML = safeTelegramHtml(raw);
       } catch (err) {
         $("#tg-out").textContent = `Hata: ${err.message}`;
       }
@@ -2031,14 +2340,13 @@
     switchBtMode("single");
     bindEvents();
 
-    // Instant SWR cache paint (<5ms)
     const cached = readMarketCache();
     if (cached) {
       hydrateMarketData(cached.data);
-      const age = Date.now() - (cached.ts || 0);
-      loadMarketData(age > CACHE_TTL_MS && false);
+      // Immediately fetch fresh live snapshot on launch so cached prices never linger
+      loadMarketData(true, true);
     } else {
-      loadMarketData(false);
+      loadMarketData(false, true);
     }
   }
 

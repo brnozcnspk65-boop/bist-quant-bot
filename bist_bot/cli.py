@@ -11,7 +11,7 @@ from bist_bot.backtest.engine import run_backtest
 from bist_bot.backtest.portfolio_engine import run_portfolio_backtest, run_walk_forward
 from bist_bot.brokers import list_broker_statuses
 from bist_bot.config import DEFAULT_CONFIG
-from bist_bot.data.bist_screener import AllBistScreener
+from bist_bot.data.bist_screener import AllBistScreener, LivePatchedMarketProvider
 from bist_bot.data.demo_provider import DemoMarketDataProvider
 from bist_bot.data.fundamentals import FundamentalProvider
 from bist_bot.data.kap_news import KAPNewsMonitor
@@ -31,7 +31,11 @@ from bist_bot.universe import BIST_STOCKS, get_universe, normalize_symbol, sync_
 
 
 def _provider(demo: bool):
-    return DemoMarketDataProvider() if demo else YahooFinanceProvider(allow_demo_fallback=True)
+    return (
+        DemoMarketDataProvider()
+        if demo
+        else LivePatchedMarketProvider(YahooFinanceProvider(allow_demo_fallback=True), AllBistScreener())
+    )
 
 
 def cmd_scan(args: argparse.Namespace) -> None:

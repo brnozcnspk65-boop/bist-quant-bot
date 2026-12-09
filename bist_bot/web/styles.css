@@ -1298,3 +1298,61 @@ input:focus { border-color: var(--primary); }
   border: 1px dashed rgba(148, 163, 184, 0.25);
   opacity: 0.9;
 }
+
+/* === v3.9 Real-Time Live Stream Pill & Tick Flash Animations === */
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.live-pill .live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+.live-pill.is-live {
+  background: var(--buy-soft);
+  border-color: rgba(16, 185, 129, 0.45);
+  color: var(--buy);
+}
+.live-pill.is-live .live-dot {
+  background: var(--buy);
+  animation: livePulse 1.8s ease-in-out infinite;
+}
+.live-pill.is-paused {
+  background: var(--hold-soft);
+  border-color: rgba(245, 158, 11, 0.35);
+  color: var(--hold);
+}
+.live-pill.is-paused .live-dot {
+  background: var(--hold);
+}
+@keyframes livePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.8); }
+}
+
+.tick-up {
+  animation: tickUpFlash 0.65s ease-out;
+}
+.tick-down {
+  animation: tickDownFlash 0.65s ease-out;
+}
+@keyframes tickUpFlash {
+  0% { background-color: rgba(16, 185, 129, 0.24); }
+  100% { background-color: transparent; }
+}
+@keyframes tickDownFlash {
+  0% { background-color: rgba(244, 63, 94, 0.24); }
+  100% { background-color: transparent; }
+}

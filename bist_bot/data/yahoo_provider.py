@@ -7,6 +7,10 @@ import sqlite3
 import time
 from pathlib import Path
 
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import httpx
 import pandas as pd
 import yfinance as yf
 
@@ -14,6 +18,22 @@ from bist_bot.config import BotConfig, DEFAULT_CONFIG
 from bist_bot.universe import normalize_symbol, to_yahoo_symbol
 from .base import MarketDataProvider, OHLCVResult
 from .demo_provider import DemoMarketDataProvider
+
+_HTTP_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json",
+}
+
+
+def _is_bist_session_open() -> bool:
+    now_trt = datetime.now(ZoneInfo("Europe/Istanbul"))
+    if now_trt.weekday() >= 5:
+        return False
+    mins = now_trt.hour * 60 + now_trt.minute
+    return (9 * 60 + 50) <= mins <= (18 * 60 + 15)
 
 
 def _default_period_for_timeframe(timeframe: str) -> str:
@@ -37,7 +57,6 @@ def _flatten_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
     if isinstance(out.columns, pd.MultiIndex):
         out.columns = [c[0] for c in out.columns]
 
-    # Standardize capitalization
     col_map = {c.lower(): c for c in out.columns}
     needed = ["open", "high", "low", "close", "volume"]
     if not all(k in col_map for k in needed):
@@ -48,7 +67,6 @@ def _flatten_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
     out = out.dropna(subset=["Open", "High", "Low", "Close"])
     out = out[out["Close"] > 0]
 
-    # Normalize timezone to tz-naive Istanbul local wall time for clean serialization
     if isinstance(out.index, pd.DatetimeIndex) and out.index.tz is not None:
         out.index = out.index.tz_convert("Europe/Istanbul").tz_localize(None)
 
@@ -80,8 +98,82 @@ def _resample_to_4h(df_1h: pd.DataFrame) -> pd.DataFrame:
     return resampled
 
 
+def _fetch_yahoo_v8_http(yahoo_sym: str, timeframe: str, period: str) -> tuple[pd.DataFrame, bool]:
+    """Fetch OHLCV directly from Yahoo v8 JSON chart API; returns (df, definitive_404)."""
+    yf_interval = "60m" if timeframe in ("4h", "1h") else timeframe
+    valid_ranges = {"1d", "5d", "1mo", "3mo", "6mo", "1y", "2y", "5y", "10y", "ytd", "max"}
+    eff_range = period if period in valid_ranges else "2y"
+    saw_404 = False
+
+    for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+        try:
+            url = (
+                f"https://{host}/v8/finance/chart/{yahoo_sym}"
+                f"?range={eff_range}&interval={yf_interval}&includePrePost=false"
+            )
+            resp = httpx.get(url, headers=_HTTP_HEADERS, timeout=5.0)
+            if resp.status_code == 404:
+                saw_404 = True
+                break
+            if resp.status_code != 200:
+                continue
+            payload = resp.json()
+            result = (payload.get("chart") or {}).get("result") or []
+            if not result:
+                continue
+            item = result[0]
+            ts_list = item.get("timestamp") or []
+            quotes = (item.get("indicators") or {}).get("quote") or []
+            if not ts_list or not quotes:
+                continue
+            q = quotes[0]
+            opens = q.get("open") or []
+            highs = q.get("high") or []
+            lows = q.get("low") or []
+            closes = q.get("close") or []
+            vols = q.get("volume") or []
+            adj_list = ((item.get("indicators") or {}).get("adjclose") or [{}])[0].get("adjclose")
+
+            rows: list[dict] = []
+            for idx, ts in enumerate(ts_list):
+                c = closes[idx] if idx < len(closes) else None
+                if c is None or c <= 0:
+                    continue
+                c = float(c)
+                o = float(opens[idx]) if idx < len(opens) and opens[idx] is not None else c
+                h = float(highs[idx]) if idx < len(highs) and highs[idx] is not None else max(o, c)
+                l = float(lows[idx]) if idx < len(lows) and lows[idx] is not None else min(o, c)
+                v = int(vols[idx] or 0) if idx < len(vols) else 0
+
+                if adj_list and timeframe in ("1d", "1wk") and idx < len(adj_list) and adj_list[idx] is not None:
+                    adj_c = float(adj_list[idx])
+                    if adj_c > 0 and abs(adj_c - c) / c > 1e-6:
+                        ratio = adj_c / c
+                        o *= ratio
+                        h *= ratio
+                        l *= ratio
+                        c = adj_c
+
+                dt = pd.to_datetime(ts, unit="s", utc=True).tz_convert("Europe/Istanbul").tz_localize(None)
+                if timeframe == "1d":
+                    dt = dt.normalize() + pd.Timedelta(hours=9, minutes=30)
+                rows.append({"Date": dt, "Open": o, "High": h, "Low": l, "Close": c, "Volume": v})
+
+            if not rows:
+                continue
+            df = pd.DataFrame(rows).set_index("Date")
+            df = df[~df.index.duplicated(keep="last")].sort_index()
+            if timeframe == "4h" and not df.empty:
+                df = _resample_to_4h(df)
+            if not df.empty:
+                return df, False
+        except Exception:
+            continue
+    return pd.DataFrame(columns=["Open", "High", "Low", "Close", "Volume"]), saw_404
+
+
 class YahooFinanceProvider(MarketDataProvider):
-    """Fetches BIST (.IS) data from Yahoo Finance with local SQLite caching."""
+    """Fetches BIST (.IS) data from Yahoo Finance with live-aware SQLite caching."""
 
     def __init__(
         self,
@@ -109,6 +201,10 @@ class YahooFinanceProvider(MarketDataProvider):
             conn.commit()
 
     def _ttl_seconds(self, timeframe: str) -> int:
+        if _is_bist_session_open():
+            if timeframe in ("1d", "1wk"):
+                return min(self.config.cache_ttl_daily_min * 60, 120)
+            return min(self.config.cache_ttl_intraday_min * 60, 60)
         if timeframe in ("1d", "1wk"):
             return self.config.cache_ttl_daily_min * 60
         return self.config.cache_ttl_intraday_min * 60
@@ -169,31 +265,45 @@ class YahooFinanceProvider(MarketDataProvider):
                     from_cache=True,
                 )
 
-        try:
-            yf_interval = "60m" if timeframe in ("4h", "1h") else timeframe
-            raw = yf.download(
-                yahoo_sym,
-                period=eff_period,
-                interval=yf_interval,
-                progress=False,
-                auto_adjust=True,
-                threads=False,
-                timeout=6,
+        # Primary: Direct Yahoo Finance v8 HTTP JSON Chart API (immune to yfinance delisted glitches)
+        df, is_404 = _fetch_yahoo_v8_http(yahoo_sym, timeframe=timeframe, period=eff_period)
+        if not df.empty:
+            self._write_cache(cache_key, df)
+            return OHLCVResult(
+                symbol=clean,
+                timeframe=timeframe,
+                df=df,
+                source="yahoo",
+                from_cache=False,
             )
-            df = _flatten_ohlcv(raw)
-            if timeframe == "4h" and not df.empty:
-                df = _resample_to_4h(df)
-            if not df.empty:
-                self._write_cache(cache_key, df)
-                return OHLCVResult(
-                    symbol=clean,
-                    timeframe=timeframe,
-                    df=df,
-                    source="yahoo",
-                    from_cache=False,
+
+        # Secondary fallback: yfinance library (skip when Yahoo HTTP already confirmed 404)
+        if not is_404:
+            try:
+                yf_interval = "60m" if timeframe in ("4h", "1h") else timeframe
+                raw = yf.download(
+                    yahoo_sym,
+                    period=eff_period,
+                    interval=yf_interval,
+                    progress=False,
+                    auto_adjust=True,
+                    threads=False,
+                    timeout=5,
                 )
-        except Exception:
-            pass
+                df = _flatten_ohlcv(raw)
+                if timeframe == "4h" and not df.empty:
+                    df = _resample_to_4h(df)
+                if not df.empty:
+                    self._write_cache(cache_key, df)
+                    return OHLCVResult(
+                        symbol=clean,
+                        timeframe=timeframe,
+                        df=df,
+                        source="yahoo",
+                        from_cache=False,
+                    )
+            except Exception:
+                pass
 
         # If live fetch failed, check stale cache before falling back to demo
         stale = self._read_cache(cache_key, ttl_sec=60 * 60 * 24 * 30)
@@ -224,11 +334,13 @@ class YahooFinanceProvider(MarketDataProvider):
         period: str | None = None,
         force_refresh: bool = False,
     ) -> dict[str, OHLCVResult]:
-        """Batch-optimized fetcher using cache first, then a single yfinance batch call."""
+        """Batch-optimized fetcher using cache first, then concurrent HTTP chart requests."""
+        from concurrent.futures import ThreadPoolExecutor
+
         eff_period = period or _default_period_for_timeframe(timeframe)
         ttl = self._ttl_seconds(timeframe)
         results: dict[str, OHLCVResult] = {}
-        to_fetch: list[tuple[str, str]] = []
+        to_fetch: list[str] = []
 
         for sym in symbols:
             clean = normalize_symbol(sym)
@@ -244,52 +356,22 @@ class YahooFinanceProvider(MarketDataProvider):
                         from_cache=True,
                     )
                     continue
-            to_fetch.append((clean, to_yahoo_symbol(sym)))
+            to_fetch.append(clean)
 
         if to_fetch:
-            yf_interval = "60m" if timeframe in ("4h", "1h") else timeframe
-            chunk_size = 10
-            for start in range(0, len(to_fetch), chunk_size):
-                chunk = to_fetch[start : start + chunk_size]
-                tickers = [y for _, y in chunk]
-                try:
-                    raw = yf.download(
-                        tickers=tickers,
-                        period=eff_period,
-                        interval=yf_interval,
-                        group_by="ticker",
-                        progress=False,
-                        auto_adjust=True,
-                        threads=4,
-                        timeout=12,
+            with ThreadPoolExecutor(max_workers=min(8, len(to_fetch))) as pool:
+                futs = {
+                    clean: pool.submit(
+                        self.get_ohlcv, clean, timeframe=timeframe, period=eff_period, force_refresh=True
                     )
-                    for clean, ysym in chunk:
-                        sub = pd.DataFrame()
-                        if raw is not None and not raw.empty:
-                            if len(tickers) == 1:
-                                sub = _flatten_ohlcv(raw)
-                            elif isinstance(raw.columns, pd.MultiIndex):
-                                if ysym in raw.columns.get_level_values(0):
-                                    sub = _flatten_ohlcv(raw[ysym])
-                        if timeframe == "4h" and not sub.empty:
-                            sub = _resample_to_4h(sub)
-                        if not sub.empty:
-                            self._write_cache(f"{clean}:{timeframe}:{eff_period}", sub)
-                            results[clean] = OHLCVResult(
-                                symbol=clean,
-                                timeframe=timeframe,
-                                df=sub,
-                                source="yahoo",
-                                from_cache=False,
-                            )
-                except Exception:
-                    continue
-
-        # Fallback per missing symbol
-        for clean, _ in to_fetch:
-            if clean not in results:
-                res = self.get_ohlcv(clean, timeframe=timeframe, period=eff_period, force_refresh=False)
-                if not res.df.empty:
-                    results[clean] = res
+                    for clean in to_fetch
+                }
+                for clean, fut in futs.items():
+                    try:
+                        res = fut.result()
+                        if not res.df.empty:
+                            results[clean] = res
+                    except Exception:
+                        continue
 
         return results

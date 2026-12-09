@@ -21,11 +21,11 @@ from bist_bot.backtest.engine import run_backtest
 from bist_bot.backtest.portfolio_engine import run_portfolio_backtest, run_walk_forward
 from bist_bot.brokers import list_broker_statuses
 from bist_bot.config import BotConfig, DEFAULT_CONFIG
-from bist_bot.data.bist_screener import AllBistScreener
+from bist_bot.data.bist_screener import AllBistScreener, LivePatchedMarketProvider
 from bist_bot.data.demo_provider import DemoMarketDataProvider
-from bist_bot.data.fundamentals import FundamentalProvider
+from bist_bot.data.fundamentals import FundamentalProfile, FundamentalProvider
 from bist_bot.data.kap_news import KAPNewsMonitor
-from bist_bot.data.yahoo_provider import YahooFinanceProvider
+from bist_bot.data.yahoo_provider import YahooFinanceProvider, _is_bist_session_open
 from bist_bot.indicators.technical import compute_indicators
 from bist_bot.ml.meta_labeler import evaluate_meta_probability
 from bist_bot.notifications.telegram import TelegramNotifier
@@ -172,6 +172,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     fund_provider = FundamentalProvider(config=cfg)
     kap_monitor = KAPNewsMonitor(config=cfg)
     bist_screener = AllBistScreener(config=cfg)
+    live_provider = LivePatchedMarketProvider(yahoo_provider, bist_screener)
 
     @asynccontextmanager
     async def _lifespan(_app: FastAPI):
@@ -180,7 +181,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         if public_url.startswith("https://") and bot_tok and os.getenv("AUTO_REGISTER_WEBHOOK", "true").lower() == "true":
             try:
                 bot = InteractiveTelegramBot(
-                    provider=yahoo_provider,
+                    provider=live_provider,
                     portfolio=portfolio,
                     settings_store=settings_store,
                     bot_token=bot_tok,
@@ -208,7 +209,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     _analyze_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
     def _get_provider(demo: bool = False):
-        return demo_provider if demo else yahoo_provider
+        return demo_provider if demo else live_provider
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
@@ -217,6 +218,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "status": "ok",
             "version": __version__,
             "universe_size": len(BIST_STOCKS),
+            "market_open": _is_bist_session_open(),
             "telegram_webhook_ready": bool(pub.startswith("https://") and (os.getenv("TELEGRAM_BOT_TOKEN") or cfg.telegram_bot_token)),
         }
 
@@ -420,6 +422,9 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "total_count": data["total_count"],
             "returned": len(items),
             "as_of": data["as_of"],
+            "as_of_epoch": data.get("as_of_epoch", int(time.time())),
+            "market_open": data.get("market_open", _is_bist_session_open()),
+            "refresh_interval_sec": data.get("refresh_interval_sec", 12),
             "source": data["source"],
             "usdtry_rate": data["usdtry_rate"],
             "usdtry_1y_change_pct": data["usdtry_1y_change_pct"],
@@ -429,6 +434,78 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "counts": data["counts"],
             "sectors": data["sectors"],
             "items": items,
+        }
+
+    @app.get("/api/screener/ticks")
+    def api_screener_ticks(
+        equity: float | None = Query(None, ge=1000),
+        risk_pct: float | None = Query(None, ge=0.2, le=5.0),
+        refresh: bool = Query(True),
+        demo: bool = Query(False),
+    ) -> dict[str, Any]:
+        rt = settings_store.load()
+        pf_eq = equity if equity is not None else portfolio.get_summary()["total_equity"]
+        rk = risk_pct if risk_pct is not None else rt.risk_per_trade_pct
+        return bist_screener.screen_ticks(
+            equity_try=pf_eq,
+            risk_per_trade_pct=rk,
+            force_refresh=refresh,
+            demo=demo,
+        )
+
+    @app.get("/api/quote/{symbol}")
+    def api_quote(
+        symbol: str,
+        refresh: bool = Query(True),
+        demo: bool = Query(False),
+    ) -> dict[str, Any]:
+        clean = normalize_symbol(symbol)
+        rt = settings_store.load()
+        pf_eq = portfolio.get_summary()["total_equity"]
+        if not demo:
+            q = bist_screener.get_live_quote_summary(
+                clean,
+                equity_try=pf_eq,
+                risk_per_trade_pct=rt.risk_per_trade_pct,
+                force_refresh=refresh,
+            )
+            if q is not None:
+                return q
+        prov = _get_provider(demo)
+        res = prov.get_ohlcv(clean, timeframe="1d", force_refresh=refresh)
+        if res.df.empty:
+            raise HTTPException(status_code=404, detail=f"{clean} için anlık fiyat bulunamadı.")
+        bench = prov.get_benchmark(timeframe="1d", force_refresh=False)
+        regime = evaluate_market_regime(bench.df)
+        rep = score_symbol(
+            clean,
+            res.df,
+            source=res.source,
+            timeframe="1d",
+            benchmark_df=bench.df,
+            regime=regime,
+            equity_try=pf_eq,
+            config=cfg,
+            settings=rt,
+        )
+        return {
+            "symbol": clean,
+            "price": rep.price,
+            "price_usd": None,
+            "open": round(float(res.df["Open"].iloc[-1]), 2),
+            "high": round(float(res.df["High"].iloc[-1]), 2),
+            "low": round(float(res.df["Low"].iloc[-1]), 2),
+            "volume": int(res.df["Volume"].iloc[-1]),
+            "change_pct": rep.change_pct,
+            "signal": rep.signal,
+            "signal_tr": rep.signal_tr,
+            "composite_score": rep.composite_score,
+            "rsi": rep.indicators.get("rsi", 50.0),
+            "trade_plan": rep.trade_plan.to_dict(),
+            "market_open": _is_bist_session_open(),
+            "as_of": rep.as_of,
+            "as_of_epoch": int(time.time()),
+            "source": res.source,
         }
 
     @app.get("/api/export/signals.csv")
@@ -463,46 +540,94 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         demo: bool = Query(False),
     ) -> dict[str, Any]:
         clean = normalize_symbol(symbol)
+        market_open = _is_bist_session_open()
+        analyze_ttl = 12 if market_open else 60
         cache_key = f"{clean}:{timeframe}:{bars}:{include_ml}:{include_kap}:{demo}"
         now_ts = time.time()
         if not refresh and cache_key in _analyze_cache:
             cached_at, cached_payload = _analyze_cache[cache_key]
-            if now_ts - cached_at < 90:
+            if now_ts - cached_at < analyze_ttl:
                 return cached_payload
 
-        prov = _get_provider(demo)
+        prov = demo_provider if demo else yahoo_provider
         rt = settings_store.load()
         equity = portfolio.get_summary()["total_equity"]
+        live_bar = None if demo else bist_screener.get_live_bar(clean, force_refresh=refresh)
 
-        with ThreadPoolExecutor(max_workers=5) as pool:
+        tv_fund_prof = None
+        if live_bar and any(live_bar.get(k) is not None for k in ("pe_ratio", "pb_ratio", "roe_pct")):
+            tv_fund_prof = fund_provider._score_profile(
+                FundamentalProfile(
+                    symbol=clean,
+                    pe_ratio=live_bar.get("pe_ratio"),
+                    pb_ratio=live_bar.get("pb_ratio"),
+                    roe_pct=live_bar.get("roe_pct"),
+                    market_cap_try=live_bar.get("market_cap"),
+                    source="tv_live",
+                )
+            )
+
+        pool = ThreadPoolExecutor(max_workers=5)
+        try:
             f_ohlcv = pool.submit(prov.get_ohlcv, clean, timeframe=timeframe, force_refresh=refresh)
             f_bench = pool.submit(prov.get_benchmark, timeframe="1d", force_refresh=refresh)
             f_4h = pool.submit(prov.get_ohlcv, clean, timeframe="4h", force_refresh=refresh) if timeframe == "1d" else None
-            f_fund = pool.submit(fund_provider.get_fundamentals, clean, force_refresh=refresh) if not demo else None
+            f_fund = (
+                pool.submit(fund_provider.get_fundamentals, clean, force_refresh=refresh)
+                if (not demo and tv_fund_prof is None)
+                else None
+            )
             f_kap = pool.submit(kap_monitor.fetch_catalysts, clean, force_refresh=refresh) if (include_kap and not demo) else None
-            f_usd = pool.submit(fetch_usdtry, prov, period="2y") if (timeframe == "1d" and not demo) else None
+            f_usd = pool.submit(fetch_usdtry, prov, period="2y", force_refresh=refresh) if (timeframe == "1d" and not demo) else None
 
-            res = f_ohlcv.result()
+            res = f_ohlcv.result(timeout=12)
             if res.df.empty or len(res.df) < 25:
                 raise HTTPException(status_code=404, detail=f"{clean} için yeterli veri bulunamadı.")
 
-            bench_daily = f_bench.result()
-            res_4h = f_4h.result() if f_4h else None
-            fund_prof = f_fund.result() if f_fund else None
-            kap_res = f_kap.result() if f_kap else None
-            usd_df = f_usd.result() if f_usd else None
+            bench_daily = f_bench.result(timeout=10)
+            res_4h = f_4h.result(timeout=8) if f_4h else None
+            fund_prof = tv_fund_prof
+            if fund_prof is None and f_fund is not None:
+                try:
+                    fund_prof = f_fund.result(timeout=2.5)
+                except Exception:
+                    fund_prof = None
+            kap_res = None
+            if f_kap is not None:
+                try:
+                    kap_res = f_kap.result(timeout=2.5)
+                except Exception:
+                    kap_res = None
+            usd_df = None
+            if f_usd is not None:
+                try:
+                    usd_df = f_usd.result(timeout=6)
+                except Exception:
+                    usd_df = None
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
 
-        analysis_df, analysis_source = (
-            (res.df, res.source)
-            if demo
-            else bist_screener.patch_df_with_live_bar(
-                clean, res.df, res.source, timeframe=timeframe, force_refresh=refresh
+        if demo:
+            analysis_df, analysis_source = res.df, res.source
+            bench_df = bench_daily.df
+            df_4h = res_4h.df if (res_4h is not None and not res_4h.df.empty) else None
+        else:
+            analysis_df, analysis_source = bist_screener.patch_df_with_live_bar(
+                clean, res.df, res.source, timeframe=timeframe, force_refresh=False
             )
-        )
+            bench_df, _ = bist_screener.patch_benchmark_with_live(
+                bench_daily.df, bench_daily.source, force_refresh=refresh
+            )
+            usd_df = bist_screener.patch_usdtry_with_live(usd_df, force_refresh=False)
+            if res_4h is not None and not res_4h.df.empty:
+                df_4h, _ = bist_screener.patch_df_with_live_bar(
+                    clean, res_4h.df, res_4h.source, timeframe="4h", force_refresh=False
+                )
+            else:
+                df_4h = None
 
-        regime = evaluate_market_regime(bench_daily.df)
-        bench_rs = bench_daily.df if timeframe == "1d" else None
-        df_4h = res_4h.df if (res_4h is not None and not res_4h.df.empty) else None
+        regime = evaluate_market_regime(bench_df)
+        bench_rs = bench_df if timeframe == "1d" else None
 
         report = score_symbol(
             symbol=clean,
@@ -517,6 +642,8 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             settings=rt,
             fundamental_profile=fund_prof,
         )
+        if timeframe == "1d" and live_bar and live_bar.get("change_pct") is not None:
+            report.change_pct = round(float(live_bar["change_pct"]), 2)
 
         if timeframe == "1d" and usd_df is not None:
             usd_res = compute_usd_analysis(analysis_df, usd_df)
@@ -549,7 +676,13 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             }
             for ts, row in ind.iterrows()
         ]
-        payload = {"report": report.to_dict(), "regime": regime.to_dict(), "candles": candles}
+        payload = {
+            "report": report.to_dict(),
+            "regime": regime.to_dict(),
+            "candles": candles,
+            "market_open": market_open,
+            "as_of_epoch": int(now_ts),
+        }
         _analyze_cache[cache_key] = (now_ts, payload)
         return payload
 
@@ -684,8 +817,47 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return eod
 
     @app.get("/api/portfolio")
-    def api_portfolio() -> dict[str, Any]:
-        return portfolio.get_summary()
+    def api_portfolio(live: bool = Query(False)) -> dict[str, Any]:
+        summary = portfolio.get_summary()
+        summary["market_open"] = _is_bist_session_open()
+        if not live or not summary.get("positions"):
+            return summary
+
+        invested_cost = 0.0
+        market_value = 0.0
+        sector_alloc: dict[str, float] = {}
+        first = True
+        for p in summary["positions"]:
+            bar = bist_screener.get_live_bar(p["symbol"], force_refresh=first)
+            first = False
+            live_px = float(bar["close"]) if bar and bar.get("close") else float(p["last_price"])
+            live_px = round(live_px, 2)
+            cost = p["shares"] * p["avg_entry"]
+            val = p["shares"] * live_px
+            upnl = val - cost
+            upnl_pct = (live_px / p["avg_entry"] - 1.0) * 100.0 if p["avg_entry"] > 0 else 0.0
+            p["last_price"] = live_px
+            p["market_value"] = round(val, 2)
+            p["unrealized_pnl"] = round(upnl, 2)
+            p["unrealized_pnl_pct"] = round(upnl_pct, 2)
+            invested_cost += cost
+            market_value += val
+            sector_alloc[p["sector"]] = sector_alloc.get(p["sector"], 0.0) + val
+
+        total_equity = summary["cash"] + market_value
+        total_pnl = total_equity - summary["initial_capital"]
+        summary["market_value"] = round(market_value, 2)
+        summary["total_equity"] = round(total_equity, 2)
+        summary["total_pnl"] = round(total_pnl, 2)
+        summary["total_pnl_pct"] = round(
+            (total_pnl / summary["initial_capital"] * 100.0) if summary["initial_capital"] > 0 else 0.0, 2
+        )
+        summary["unrealized_pnl"] = round(market_value - invested_cost, 2)
+        summary["sector_allocation_pct"] = {
+            sec: round(val / max(total_equity, 1.0) * 100.0, 1)
+            for sec, val in sorted(sector_alloc.items(), key=lambda kv: kv[1], reverse=True)
+        }
+        return summary
 
     @app.post("/api/portfolio/buy")
     def api_portfolio_buy(req: PaperBuyRequest) -> dict[str, Any]:

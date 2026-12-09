@@ -226,6 +226,7 @@ def test_all_bist_649_screener_and_submarkets(tmp_path: Path):
 def test_telegram_webhook_and_notify_scan_cli(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "topsecret123")
     monkeypatch.setenv("TELEGRAM_CHAT_ID", "2017203106")
+    monkeypatch.setenv("TELEGRAM_PUBLIC_MODE", "false")
     cfg = BotConfig(
         db_path=tmp_path / "wh.db",
         cache_db_path=tmp_path / "wh_cache.db",
@@ -246,7 +247,7 @@ def test_telegram_webhook_and_notify_scan_cli(tmp_path: Path, monkeypatch):
     )
     assert bad.status_code == 403
 
-    # Unauthorized chat_id -> rejected safely
+    # Private mode: unauthorized chat_id -> rejected safely
     unauth = client.post(
         "/api/webhooks/telegram?demo=true&sync=true",
         json={"update_id": 1002, "message": {"chat": {"id": 999999}, "text": "/tum"}},
@@ -267,7 +268,70 @@ def test_telegram_webhook_and_notify_scan_cli(tmp_path: Path, monkeypatch):
     assert body["handled"] is True
     assert "TÜM BIST CANLI TARAMA" in body["reply_html"]
 
+    # Public mode: friends can use /tum, but /al is locked to admin only!
+    monkeypatch.setenv("TELEGRAM_PUBLIC_MODE", "true")
+    pub_ok = client.post(
+        "/api/webhooks/telegram?demo=true&sync=true",
+        json={"update_id": 1003, "message": {"chat": {"id": 999999}, "text": "/tum"}},
+        headers={"X-Telegram-Bot-Api-Secret-Token": "topsecret123"},
+    )
+    assert pub_ok.status_code == 200
+    assert pub_ok.json()["handled"] is True
+    assert "TÜM BIST CANLI TARAMA" in pub_ok.json()["reply_html"]
+
+    pub_buy_blocked = client.post(
+        "/api/webhooks/telegram?demo=true&sync=true",
+        json={"update_id": 1004, "message": {"chat": {"id": 999999}, "text": "/al THYAO 10"}},
+        headers={"X-Telegram-Bot-Api-Secret-Token": "topsecret123"},
+    )
+    assert pub_buy_blocked.status_code == 200
+    assert "yalnızca bot yöneticisine açıktır" in pub_buy_blocked.json()["reply_html"]
+
     # CLI notify-scan dry-run test
     from bist_bot.cli import main as cli_main
     assert cli_main(["notify-scan", "--mode", "intraday", "--demo", "--dry-run"]) == 0
     assert cli_main(["notify-scan", "--mode", "eod", "--demo", "--dry-run"]) == 0
+
+
+def test_live_ticks_quote_and_mtf_patching(tmp_path: Path, monkeypatch):
+    from bist_bot.data.bist_screener import AllBistScreener
+
+    cfg = BotConfig(db_path=tmp_path / "live.db", cache_db_path=tmp_path / "live_cache.db")
+    client = TestClient(create_app(config=cfg))
+
+    ticks = client.get("/api/screener/ticks?demo=true").json()
+    assert ticks["total_count"] >= 640
+    assert "THYAO" in ticks["ticks"] and len(ticks["ticks"]["THYAO"]) == 8
+    assert "market_open" in ticks
+
+    q = client.get("/api/quote/THYAO?demo=true").json()
+    assert q["symbol"] == "THYAO" and q["price"] > 0 and "trade_plan" in q
+
+    # Unit check live bar patching across 1d, 4h, 1wk and macro patching
+    scr = AllBistScreener(config=cfg)
+    monkeypatch.setattr(
+        scr,
+        "get_live_bar",
+        lambda sym, force_refresh=False: {
+            "symbol": sym, "open": 310.0, "high": 315.0, "low": 308.0, "close": 314.5, "volume": 5_000_000
+        },
+    )
+    monkeypatch.setattr(
+        scr,
+        "get_live_macro",
+        lambda force_refresh=False: {
+            "xu100": {"open": 10650.0, "high": 10720.0, "low": 10640.0, "close": 10710.0, "volume": 900_000_000},
+            "usdtry": {"open": 51.0, "high": 51.1, "low": 50.95, "close": 51.08},
+        },
+    )
+    df = _make_trend_df(direction=0.002, bars=60, start_price=250.0)
+    for tf in ("1d", "4h", "1wk"):
+        patched, src = scr.patch_df_with_live_bar("THYAO", df, "yahoo", timeframe=tf)
+        assert float(patched["Close"].iloc[-1]) == pytest.approx(314.5)
+        assert "bist_live" in src
+
+    bench_patched, b_src = scr.patch_benchmark_with_live(df, "yahoo")
+    assert float(bench_patched["Close"].iloc[-1]) == pytest.approx(10710.0)
+    assert "bist_live" in b_src
+    usd_patched = scr.patch_usdtry_with_live(df)
+    assert float(usd_patched["Close"].iloc[-1]) == pytest.approx(51.08)
