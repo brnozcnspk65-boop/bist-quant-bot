@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "architecture_version": "7.0",
+  "auto_replenish": true,
   "strategic_epics": [
     {
       "id": "EPIC-1",
@@ -63,6 +64,71 @@
       ],
       "status": "PENDING",
       "priority": 5
+    },
+    {
+      "id": "EPIC-6",
+      "title": "Küresel Makro & Risk İştahı Motoru (S&P 500, VIX, DXY, Altın, Brent)",
+      "description": "Yahoo Finance üzerinden S&P 500 (^GSPC), VIX (^VIX), DXY (DX-Y.NYB), Ons Altın (GC=F) ve Brent (BZ=F) verilerini önbellekli olarak çekip küresel risk-on/risk-off skoru hesapla; piyasa rejimi, /api/health, Telegram /rejim ve web özetine ekle.",
+      "target_files": [
+        "bist_bot/strategy/regime.py",
+        "bist_bot/api/app.py",
+        "bist_bot/notifications/telegram_bot.py",
+        "tests/test_bist_bot.py"
+      ],
+      "status": "PENDING",
+      "priority": 6
+    },
+    {
+      "id": "EPIC-7",
+      "title": "Çoklu Zaman Dilimi (1s / 4s / 1g) Gün İçi Kırılım & Açılış Boşluğu (Gap) Radarı",
+      "description": "BIST 100 lider hisselerinde 4s/1g trend uyumu (MTF confluence), açılış boşluğu (gap-up/gap-down) kalitesi ve hacimli kırılım tespiti ekleyip API ve Alpha motoruna entegre et.",
+      "target_files": [
+        "bist_bot/indicators/technical.py",
+        "bist_bot/strategy/scoring.py",
+        "bist_bot/alpha_engine.py",
+        "tests/test_bist_bot.py"
+      ],
+      "status": "PENDING",
+      "priority": 7
+    },
+    {
+      "id": "EPIC-8",
+      "title": "Derin Finansal Kalite & Bilanço Sağlık Puanı (Piotroski-Benzeri Skor)",
+      "description": "Temel analiz katmanına kârlılık kalitesi, borçluluk dayanıklılığı, temettü verimi ve değerleme cazibesini 0-100 ölçeğinde birleştiren Bilanço Kalite Skoru ve enflasyon-düzeltilmiş değer tuzağı uyarısı ekle.",
+      "target_files": [
+        "bist_bot/data/fundamentals.py",
+        "bist_bot/ai_analyst.py",
+        "bist_bot/api/app.py",
+        "tests/test_bist_bot.py"
+      ],
+      "status": "PENDING",
+      "priority": 8
+    },
+    {
+      "id": "EPIC-9",
+      "title": "Kesitsel (Cross-Sectional) 649 Hisse ML Faktör Sıralama Motoru",
+      "description": "Tüm 649 BIST hissesini momentum, rölatif güç, hacim akışı, oynaklık ve temel kalite z-skorlarına göre kesitsel olarak sıralayan (rank-ensemble) kurumsal Alpha Faktör puanı ekle.",
+      "target_files": [
+        "bist_bot/ml/meta_labeler.py",
+        "bist_bot/data/bist_screener.py",
+        "bist_bot/alpha_engine.py",
+        "tests/test_bist_bot.py"
+      ],
+      "status": "PENDING",
+      "priority": 9
+    },
+    {
+      "id": "EPIC-10",
+      "title": "Kurumsal Web & Mobil Terminal Pro Deneyimi (Makro Şeridi + Gelişmiş Filtreler)",
+      "description": "Web/Mobil arayüze canlı küresel makro şeridi, tek tıkla kurumsal tarama presetleri (Akıllı Para, Düşük Riskli Liderler, Temettü+Değer) ve tüm DOM ID'leriyle %100 uyumlu gelişmiş görünüm ekle.",
+      "target_files": [
+        "bist_bot/web/index.html",
+        "bist_bot/web/styles.css",
+        "bist_bot/web/app.js",
+        "tests/test_bist_bot.py"
+      ],
+      "status": "PENDING",
+      "priority": 10
     }
   ],
   "history": [

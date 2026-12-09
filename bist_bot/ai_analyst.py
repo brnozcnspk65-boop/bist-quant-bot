@@ -175,6 +175,8 @@ def generate_ai_stock_brief(report: dict[str, Any], regime: dict[str, Any] | Non
     try:
         resp = None
         used_model = pref_model
+        web_grounded = False
+        use_search = os.getenv("GEMINI_ENABLE_WEB_SEARCH", "true").strip().lower() != "false"
         for model in models_to_try:
             is_g4 = model.lower().startswith("gemini-4")
             gen_cfg: dict[str, Any] = (
@@ -183,22 +185,38 @@ def generate_ai_stock_brief(report: dict[str, Any], regime: dict[str, Any] | Non
                 else {"temperature": 0.35, "maxOutputTokens": 420}
             )
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-            resp = httpx.post(
-                url,
-                json={
-                    "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": gen_cfg,
-                },
-                timeout=35.0 if is_g4 else 12.0,
-            )
+            body: dict[str, Any] = {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": gen_cfg,
+            }
+            if use_search:
+                body["tools"] = [{"google_search": {}}]
+            resp = httpx.post(url, json=body, timeout=38.0 if is_g4 else 14.0)
             if resp.status_code == 200:
                 used_model = model
+                web_grounded = use_search
                 break
+            # If search grounding failed (e.g. 400/429), retry same model cleanly without tools
+            if use_search and resp.status_code in (400, 403, 429):
+                body.pop("tools", None)
+                resp = httpx.post(url, json=body, timeout=35.0 if is_g4 else 12.0)
+                if resp.status_code == 200:
+                    used_model = model
+                    web_grounded = False
+                    break
         if resp is not None and resp.status_code == 200:
-            cands = resp.json().get("candidates") or []
-            parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
+            rj = resp.json()
+            cands = rj.get("candidates") or []
+            cand0 = cands[0] if cands else {}
+            parts = ((cand0.get("content") or {}).get("parts") or []) if cand0 else []
             text_parts = [str(p.get("text") or "") for p in parts if not p.get("thought") and p.get("text")]
             text = "".join(text_parts).strip() if text_parts else (str(parts[-1].get("text") or "").strip() if parts else "")
+            web_sources: list[dict[str, str]] = []
+            gm = cand0.get("groundingMetadata") or {}
+            for ch in (gm.get("groundingChunks") or [])[:4]:
+                w = ch.get("web") or {}
+                if w.get("uri"):
+                    web_sources.append({"title": str(w.get("title") or "Kaynak")[:80], "url": str(w.get("uri"))})
             if text:
                 lines = [ln.strip().lstrip("*-• ").strip() for ln in text.splitlines() if ln.strip()]
                 verdict = fallback["verdict_tr"]
@@ -213,7 +231,9 @@ def generate_ai_stock_brief(report: dict[str, Any], regime: dict[str, Any] | Non
                         **fallback,
                         "mode": "gemini_llm",
                         "model": used_model,
-                        "mode_label_tr": f"Gemini AI ({model})",
+                        "web_grounded": web_grounded and bool(web_sources),
+                        "web_sources": web_sources,
+                        "mode_label_tr": f"Gemini AI ({used_model}{' · Canlı Web' if web_sources else ''})",
                         "verdict_tr": verdict,
                         "summary_bullets": bullets[:5],
                     }

@@ -1182,6 +1182,103 @@ def test_v70_autonomous_architect_walkforward_and_self_audit(tmp_path: Path):
     assert updated_rm["history"][-1]["version"] == "7.1"
 
 
+def test_v72_web_research_grounding_and_infinite_roadmap_replenishment(tmp_path: Path):
+    import json
+    import sys
+
+    repo_root = str(Path(__file__).resolve().parent.parent)
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
+
+    from scripts.self_evolve_agent import (
+        MAX_CONTEXT_FILES,
+        MAX_PATCH_OPS,
+        _load_roadmap,
+        _replenish_roadmap_if_needed,
+        _run_web_research,
+    )
+
+    # 1. Expanded capacity for Gemini 4 Hydrogen 1M-context multi-file architecture
+    assert MAX_CONTEXT_FILES >= 8
+    assert MAX_PATCH_OPS >= 24
+
+    # 2. Expanded 10-epic institutional roadmap with auto_replenish enabled
+    rm = _load_roadmap()
+    assert rm.get("auto_replenish") is True
+    assert len(rm["strategic_epics"]) >= 10
+    ids = {e["id"] for e in rm["strategic_epics"]}
+    assert {"EPIC-6", "EPIC-7", "EPIC-8", "EPIC-9", "EPIC-10"} <= ids
+
+    # 3. Stage 0 Live Google Search Grounding (mocked HTTP) filters thought parts & extracts web sources
+    class _MockWebResp:
+        status_code = 200
+
+        def json(self):
+            return {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {"text": "internal thought", "thought": True},
+                                {"text": "Use VIX > 25 risk-off scaling and 20-day realized volatility for BIST regime."},
+                            ]
+                        },
+                        "groundingMetadata": {
+                            "groundingChunks": [
+                                {"web": {"title": "BIST Quant Regime Guide", "uri": "https://example.org/bist-regime"}},
+                                {"web": {"title": "Volatility Targeting Paper", "uri": "https://example.org/vol-target"}},
+                            ]
+                        },
+                    }
+                ]
+            }
+
+    captured_payload: dict = {}
+
+    def _fake_post(url: str, json: dict, timeout: float = 90.0):
+        captured_payload["url"] = url
+        captured_payload["body"] = json
+        return _MockWebResp()
+
+    wr = _run_web_research("Küresel VIX ve makro rejim motoru", {"scorecard_summary": {"total_signals": 12}}, http_post=_fake_post)
+    assert "VIX > 25" in wr["brief"] and "internal thought" not in wr["brief"]
+    assert len(wr["sources"]) == 2
+    assert captured_payload["body"]["tools"] == [{"google_search": {}}]
+    assert captured_payload["body"]["generationConfig"]["thinkingConfig"]["thinkingLevel"] == "MEDIUM"
+
+    # 4. Infinite Roadmap Auto-Replenisher triggers when pending count <= 1 and appends safe epics
+    low_rm_path = tmp_path / "EVOLUTION_ROADMAP.json"
+    low_rm = {
+        "schema_version": 1,
+        "architecture_version": "7.0",
+        "auto_replenish": True,
+        "strategic_epics": [
+            {"id": "EPIC-10", "title": "Tamamlanan", "description": "Done", "target_files": ["bist_bot/alpha_engine.py"], "status": "COMPLETED", "priority": 10},
+        ],
+        "history": [],
+    }
+    low_rm_path.write_text(json.dumps(low_rm), encoding="utf-8")
+
+    def _fake_llm(prompt: str):
+        return {
+            "new_epics": [
+                {
+                    "title": "Makro Korelasyon & Döviz Riski Kalkanı",
+                    "description": "USD/TRY ve VIX şoklarına karşı portföy risk çarpanını otomatik düşüren katman ekle.",
+                    "target_files": ["bist_bot/strategy/regime.py", ".env"],
+                }
+            ]
+        }
+
+    added = _replenish_roadmap_if_needed("repo map", low_rm, {}, "", path=low_rm_path, call_llm=_fake_llm)
+    assert len(added) == 1
+    assert added[0]["id"] == "EPIC-11"
+    assert ".env" not in added[0]["target_files"]
+    reloaded = _load_roadmap(low_rm_path)
+    assert any(e["id"] == "EPIC-11" and e["status"] == "PENDING" for e in reloaded["strategic_epics"])
+
+
+
 
 
 

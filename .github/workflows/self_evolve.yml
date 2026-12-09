@@ -2,12 +2,12 @@ name: 🤖 Otonom AI Kod Geliştirme & Sürüm Yükseltme (Seviye 2)
 
 on:
   schedule:
-    # Her gün 02:30 TRT (23:30 UTC) — Tam Otonom Patron Modu (onaysız kendi kendini geliştirir)
-    - cron: "30 23 * * *"
+    # Günde 3 kez (02:30, 10:30, 18:30 TRT -> 23:30, 07:30, 15:30 UTC) — Durmaksızın Otonom Evrim
+    - cron: "30 23,7,15 * * *"
   workflow_dispatch:
     inputs:
       idea:
-        description: "İsteğe bağlı geliştirme fikri (boşsa bekleyen /fikir veya günün otonom hedefi seçilir)"
+        description: "İsteğe bağlı geliştirme fikri (boşsa canlı anomali / bekleyen fikir / yol haritası seçilir)"
         required: false
         default: ""
         type: string
@@ -21,10 +21,14 @@ permissions:
   contents: write
   pull-requests: write
 
+concurrency:
+  group: self-evolve-main
+  cancel-in-progress: false
+
 jobs:
   self-evolve:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - name: Depoyu indir
         uses: actions/checkout@v4
@@ -45,13 +49,14 @@ jobs:
       - name: Bağımlılıkları yükle
         run: pip install -r requirements.txt
 
-      - name: v7.0 3 Aşamalı Otonom Mimar AI Ajanını ve 5 Kalite Kapısını Çalıştır
+      - name: v7.0 4 Aşamalı (Canlı Web Araştırma + Mimar + Kodlayıcı + Denetçi) Otonom AI Ajanını Çalıştır
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_ARCHITECT_MODEL: ${{ secrets.GEMINI_ARCHITECT_MODEL || 'gemini-4-hydrogen' }}
           GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || 'gemini-4-hydrogen' }}
           GEMINI_REVIEWER_MODEL: ${{ secrets.GEMINI_REVIEWER_MODEL || 'gemini-4-hydrogen' }}
           GEMINI_THINKING_LEVEL: "HIGH"
+          GEMINI_ENABLE_WEB_SEARCH: "true"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -62,11 +67,11 @@ jobs:
         run: |
           python3 - << 'PY'
           import os, subprocess, sys
-          cmd = [sys.executable, "scripts/self_evolve_agent.py", "--max-attempts", "3"]
+          cmd = [sys.executable, "scripts/self_evolve_agent.py", "--max-attempts", "4"]
           idea = os.getenv("INPUT_IDEA", "").strip()
           if idea:
               cmd.extend(["--idea", idea])
-          # Scheduled daily runs ALWAYS run in full Autonomous Boss Mode (--auto-merge).
+          # Scheduled runs ALWAYS run in full Autonomous Boss Mode (--auto-merge).
           # Manual dispatches also default to auto_merge=true unless explicitly set to "false".
           auto_merge_in = os.getenv("INPUT_AUTO_MERGE", "").strip().lower()
           if os.getenv("EVENT_NAME") == "schedule" or auto_merge_in != "false":

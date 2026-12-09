@@ -70,9 +70,9 @@ CORE_STRATEGY_PREFIXES = (
 )
 
 ROADMAP_PATH = ROOT / "EVOLUTION_ROADMAP.json"
-MAX_CONTEXT_FILES = 6
-MAX_FILE_CONTEXT_CHARS = 42_000
-MAX_PATCH_OPS = 16
+MAX_CONTEXT_FILES = 8
+MAX_FILE_CONTEXT_CHARS = 56_000
+MAX_PATCH_OPS = 24
 
 # 7-day rotating Autonomous CEO Engineering Roadmap (fallback when no anomaly, /fikir, or pending epic)
 DAILY_AUTONOMOUS_GOALS: dict[int, tuple[str, list[str]]] = {
@@ -805,6 +805,175 @@ def _reviewer_models() -> list[str]:
     return list(dict.fromkeys([rev, "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
 
 
+def _call_gemini_web_search(
+    prompt: str,
+    models: list[str] | None = None,
+    timeout: float = 90.0,
+    http_post: Any = None,
+) -> tuple[str, list[dict[str, str]], str]:
+    """Call Gemini with live Google Search Grounding (tools: google_search) to research real-time web knowledge."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key and http_post is None:
+        return "", [], "disabled"
+    poster = http_post or httpx.post
+    candidates = list(dict.fromkeys(models or ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash"]))
+
+    for model in candidates:
+        if model in _DEAD_MODELS:
+            continue
+        is_g4 = _is_gemini4_model(model)
+        gen_cfg: dict[str, Any] = (
+            {"maxOutputTokens": 8192, "thinkingConfig": {"thinkingLevel": "MEDIUM"}}
+            if is_g4
+            else {"temperature": 0.25, "maxOutputTokens": 2048}
+        )
+        try:
+            resp = poster(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}",
+                json={
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "tools": [{"google_search": {}}],
+                    "generationConfig": gen_cfg,
+                },
+                timeout=timeout,
+            )
+            if getattr(resp, "status_code", 0) == 200:
+                rj = resp.json()
+                cands = rj.get("candidates") or []
+                cand0 = cands[0] if cands else {}
+                parts = ((cand0.get("content") or {}).get("parts") or []) if cand0 else []
+                text_parts = [str(p.get("text") or "") for p in parts if not p.get("thought") and p.get("text")]
+                txt = "".join(text_parts).strip() if text_parts else (str(parts[-1].get("text") or "").strip() if parts else "")
+                sources: list[dict[str, str]] = []
+                gm = cand0.get("groundingMetadata") or {}
+                for ch in (gm.get("groundingChunks") or [])[:6]:
+                    w = ch.get("web") or {}
+                    if w.get("uri"):
+                        sources.append({"title": str(w.get("title") or "Web Source")[:90], "url": str(w.get("uri"))})
+                if txt:
+                    return txt, sources, model
+        except Exception as exc:
+            print(f"[SELF-EVOLVE] Web search grounding attempt ({model}) skipped: {exc}")
+            continue
+    return "", [], "fallback"
+
+
+def _run_web_research(
+    idea: str,
+    telemetry: dict[str, Any],
+    http_post: Any = None,
+) -> dict[str, Any]:
+    """Stage 0: Live Internet Quant R&D Researcher using Gemini Google Search Grounding."""
+    if os.getenv("GEMINI_ENABLE_WEB_SEARCH", "true").strip().lower() == "false":
+        return {"brief": "", "sources": [], "model": "disabled"}
+
+    sc = telemetry.get("scorecard_summary") or {}
+    prompt = (
+        "You are a Principal Quantitative Research Scientist & Financial Software Engineer.\n"
+        f"Research the live internet to gather state-of-the-art institutional formulas, best practices, "
+        f"Yahoo Finance / Borsa Istanbul (BIST) edge cases, and implementation pitfalls for this mission:\n"
+        f"MISSION: {idea}\n"
+        f"Current Live Scorecard: signals={sc.get('total_signals', 0)}, win_rate={sc.get('win_rate_pct', 0)}%\n\n"
+        "Return a concise, technical engineering brief (max 900 chars) with:\n"
+        "1. Proven mathematical formulas / thresholds used by institutional quant systems\n"
+        "2. Borsa Istanbul (BIST) specific nuances (e.g. ±10% daily limit, TRY inflation, Yahoo .IS tickers, liquidity)\n"
+        "3. Concrete edge cases to unit-test.\n"
+        "Be dense, factual, and immediately actionable for a Python/FastAPI/JS engineer."
+    )
+    txt, sources, used_model = _call_gemini_web_search(prompt, timeout=90.0, http_post=http_post)
+    return {"brief": txt[:1800], "sources": sources, "model": used_model}
+
+
+def _replenish_roadmap_if_needed(
+    repo_map: str,
+    roadmap: dict[str, Any],
+    telemetry: dict[str, Any],
+    recent_commits: str,
+    path: Path | None = None,
+    call_llm: Any = None,
+) -> list[dict[str, Any]]:
+    """Infinite Roadmap Auto-Replenisher: invents next-generation institutional epics when queue <= 1."""
+    if not roadmap.get("auto_replenish", True):
+        return []
+    epics = roadmap.setdefault("strategic_epics", [])
+    pending = [
+        e for e in epics
+        if isinstance(e, dict) and str(e.get("status", "PENDING")).upper() in ("PENDING", "IN_PROGRESS")
+    ]
+    if len(pending) > 1:
+        return []
+
+    existing_nums = []
+    for e in epics:
+        m = re.search(r"(\d+)", str(e.get("id") or ""))
+        if m:
+            existing_nums.append(int(m.group(1)))
+    next_num = (max(existing_nums) if existing_nums else 0) + 1
+    existing_titles = [str(e.get("title") or "") for e in epics]
+
+    web_brief = ""
+    if call_llm is None:
+        wr = _run_web_research(
+            "Next-generation institutional quantitative stock trading platform features for Borsa Istanbul (BIST), "
+            "macro regime modeling, portfolio optimization, factor investing, and real-time analytics",
+            telemetry,
+        )
+        web_brief = wr.get("brief") or ""
+
+    prompt = (
+        "You are the Autonomous Chief Product & Quant Strategist for BIST Quant.\n"
+        "The strategic roadmap queue is nearly empty! Invent 4 ambitious, concrete, non-overlapping, institutional-grade "
+        "next-generation engineering epics to push BIST Quant toward hedge-fund quality.\n"
+        f"Already completed/existing epic titles (DO NOT repeat):\n{json.dumps(existing_titles, ensure_ascii=False)}\n"
+        f"Recent commits:\n{recent_commits[:600]}\n"
+        f"Live Web Quant Research:\n{web_brief[:1000]}\n\n"
+        f"{repo_map[:5000]}\n\n"
+        "Return ONLY valid JSON:\n"
+        '{"new_epics": [{"title": "Turkish title", "description": "concrete technical Turkish spec", '
+        '"target_files": ["existing relative paths under bist_bot/ or tests/"]}]}\n'
+    )
+    try:
+        if call_llm is not None:
+            parsed = call_llm(prompt)
+        else:
+            raw_txt, _ = _call_gemini(prompt, models=_architect_models(), max_tokens=4096, timeout=120.0, prefer_pro=True)
+            parsed = _parse_json_response(raw_txt)
+        added: list[dict[str, Any]] = []
+        for item in (parsed.get("new_epics") or [])[:4]:
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title") or "").strip()
+            desc = str(item.get("description") or "").strip()
+            if len(title) < 6 or len(desc) < 12:
+                continue
+            tfiles = [
+                _normalize_rel_path(str(f))
+                for f in (item.get("target_files") or [])
+                if _is_safe_path(str(f), allow_create=False)
+            ]
+            if not tfiles:
+                tfiles = ["bist_bot/alpha_engine.py", "tests/test_bist_bot.py"]
+            ep = {
+                "id": f"EPIC-{next_num}",
+                "title": title[:110],
+                "description": desc[:340],
+                "target_files": tfiles[:4],
+                "status": "PENDING",
+                "priority": next_num,
+                "auto_generated": True,
+            }
+            epics.append(ep)
+            added.append(ep)
+            next_num += 1
+        if added:
+            target = path or ROADMAP_PATH
+            target.write_text(json.dumps(roadmap, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return added
+    except Exception as exc:
+        print(f"[SELF-EVOLVE] Roadmap auto-replenish skipped: {exc}")
+        return []
+
+
 def _ask_architect_plan(
     idea: str,
     current_ver: str,
@@ -814,8 +983,9 @@ def _ask_architect_plan(
     recent_commits: str,
     telemetry: dict[str, Any],
     preferred_files: list[str] | None = None,
+    web_research: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Stage 1: Chief Architect analyzes entire codebase & live telemetry and designs a multi-file plan."""
+    """Stage 1: Chief Architect analyzes entire codebase, live web research & telemetry and designs a multi-file plan."""
     sc = telemetry.get("scorecard_summary") or {}
     audit = telemetry.get("self_audit") or {}
     audit_txt = json.dumps(
@@ -826,6 +996,8 @@ def _ask_architect_plan(
         {"id": e.get("id"), "title": e.get("title"), "status": e.get("status"), "target_files": e.get("target_files")}
         for e in (roadmap.get("strategic_epics") or [])
     ]
+    wr_brief = str((web_research or {}).get("brief") or "").strip()
+    wr_section = f"Live Internet Research Insights (Google Search Grounded):\n{wr_brief}\n\n" if wr_brief else ""
 
     prompt = (
         f"You are the Autonomous Chief Software Architect & Quant Lead for BIST Quant (evolving v{current_ver} -> v{next_ver}).\n"
@@ -833,9 +1005,10 @@ def _ask_architect_plan(
         f"Live Scorecard: signals={sc.get('total_signals', 0)}, win_rate={sc.get('win_rate_pct', 0)}%, avg_return={sc.get('avg_return_pct', 0)}%\n"
         f"Live Production Self-Audit: {audit_txt}\n"
         f"Strategic Roadmap Epics: {json.dumps(epics_summary, ensure_ascii=False)}\n"
+        f"{wr_section}"
         f"Recent Commits (DO NOT duplicate):\n{recent_commits[:800]}\n\n"
         f"{repo_map}\n\n"
-        "Design a bold, high-impact, architecturally sound engineering plan. You MAY span up to 6 existing files "
+        f"Design a bold, institutional-grade, architecturally sound engineering plan. You MAY span up to {MAX_CONTEXT_FILES} existing files "
         "and optionally create new helper/module/test files under bist_bot/ or tests/ when it cleanly improves architecture.\n"
         "NEVER select .env, .github/, scripts/, or any secrets/credentials paths.\n"
         "Return ONLY valid JSON with this exact schema:\n"
@@ -843,19 +1016,19 @@ def _ask_architect_plan(
         '  "mission": "clear concrete engineering mission in Turkish",\n'
         '  "decision_tier": "STANDARD or MAJOR",\n'
         '  "epic_id": "matching EPIC-X id if advancing a roadmap epic else empty string",\n'
-        '  "files_to_read": ["up to 6 existing relative paths under bist_bot/ or tests/"],\n'
+        f'  "files_to_read": ["up to {MAX_CONTEXT_FILES} existing relative paths under bist_bot/ or tests/"],\n'
         '  "new_files_to_create": ["optional new relative paths under bist_bot/ or tests/"],\n'
-        '  "search_terms": ["up to 10 exact function/class/route names to locate in large files like app.py or app.js"],\n'
-        '  "architecture_plan": "concise step-by-step implementation + unit test plan (max 900 chars)"\n'
+        '  "search_terms": ["up to 12 exact function/class/route names to locate in large files like app.py or app.js"],\n'
+        '  "architecture_plan": "concise step-by-step implementation + unit test plan (max 1100 chars)"\n'
         "}\n"
     )
     try:
         raw_txt, used_model = _call_gemini(
             prompt,
             models=_architect_models(),
-            max_tokens=4096,
+            max_tokens=8192,
             temperature=0.25,
-            timeout=75.0,
+            timeout=120.0,
             prefer_pro=True,
         )
         plan = _parse_json_response(raw_txt)
@@ -884,9 +1057,9 @@ def _ask_architect_plan(
             "decision_tier": tier,
             "epic_id": str(plan.get("epic_id") or "").strip(),
             "files_to_read": list(dict.fromkeys(files))[:MAX_CONTEXT_FILES],
-            "new_files_to_create": list(dict.fromkeys(new_files))[:4],
-            "search_terms": [str(t).strip() for t in (plan.get("search_terms") or []) if str(t).strip()][:12],
-            "architecture_plan": str(plan.get("architecture_plan") or "").strip()[:1200],
+            "new_files_to_create": list(dict.fromkeys(new_files))[:5],
+            "search_terms": [str(t).strip() for t in (plan.get("search_terms") or []) if str(t).strip()][:14],
+            "architecture_plan": str(plan.get("architecture_plan") or "").strip()[:1400],
             "architect_model": used_model,
         }
     except Exception as exc:
@@ -912,6 +1085,7 @@ def _ask_coder_for_patch(
     recent_commits: str,
     telemetry: dict[str, Any],
     previous_error: str = "",
+    web_research: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Stage 2: Senior Coder implements the Architect's multi-file plan with full/targeted file contexts."""
     ctx_files = arch_plan.get("files_to_read") or []
@@ -924,6 +1098,8 @@ def _ask_coder_for_patch(
         f"avg_return={sc.get('avg_return_pct', 0)}%. "
         f"Learning: {telemetry.get('learning_summary_tr', '')}"
     )
+    wr_brief = str((web_research or {}).get("brief") or "").strip()
+    wr_note = f"\nLive Web R&D Brief:\n{wr_brief[:1200]}\n" if wr_brief else ""
     retry_note = (
         f"\nPREVIOUS ATTEMPT FAILED (GATE OR REVIEWER FEEDBACK) — FIX EVERY ISSUE CAREFULLY:\n{previous_error[:1400]}\n"
         if previous_error
@@ -938,6 +1114,7 @@ def _ask_coder_for_patch(
         f"Architect Plan: {arch_plan.get('architecture_plan', '')}\n"
         f"Suggested New Files (optional): {json.dumps(new_files_hint, ensure_ascii=False)}\n"
         f"{telem_txt}\n"
+        f"{wr_note}"
         f"Recent commits (DO NOT repeat):\n{recent_commits[:700]}\n"
         f"{retry_note}\n"
         "Return ONLY valid JSON (no markdown fences, no commentary) with this exact schema:\n"
@@ -1304,12 +1481,12 @@ def _auto_merge_and_release(
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="BIST Quant v7.0 Autonomous Chief Architect & Self-Evolving CEO Agent")
+    ap = argparse.ArgumentParser(description="BIST Quant Autonomous Web-Researching Chief Architect & Self-Evolving CEO Agent")
     ap.add_argument("--idea", default="", help="Optional specific improvement idea")
     ap.add_argument("--auto-merge", action="store_true", help="Auto-merge PR & tag release if all 5 quality gates + Reviewer pass")
     ap.add_argument("--require-approval-for-major", action="store_true", help="Require manual PR approval for MAJOR tier decisions")
     ap.add_argument("--dry-run", action="store_true", help="Run full pipeline & gates without pushing or opening PR")
-    ap.add_argument("--max-attempts", type=int, default=3, help="Self-healing retry attempts on patch/gate/review error")
+    ap.add_argument("--max-attempts", type=int, default=4, help="Self-healing retry attempts on patch/gate/review error")
     args = ap.parse_args()
 
     cur_ver = read_current_version()
@@ -1317,15 +1494,29 @@ def main() -> int:
     recent_commits = _recent_git_log(15)
     roadmap = _load_roadmap()
     telemetry = _fetch_live_telemetry()
-    telemetry["roadmap"] = roadmap
     repo_map = _build_repo_map()
 
-    idea, preferred_files = _pick_daily_goal(args.idea, telemetry, recent_commits)
-    print(f"[SELF-EVOLVE v7.0] Current v{cur_ver} -> Candidate v{next_ver} | Goal: {idea}")
-    if (telemetry.get("self_audit") or {}).get("anomalies"):
-        print(f"[SELF-EVOLVE v7.0] LIVE ANOMALIES DETECTED: {telemetry['self_audit']['anomalies']}")
+    # Infinite Roadmap Auto-Replenisher: invent next-gen institutional epics whenever queue <= 1
+    added_epics = _replenish_roadmap_if_needed(repo_map, roadmap, telemetry, recent_commits)
+    if added_epics:
+        print(f"[SELF-EVOLVE] Auto-replenished roadmap with {len(added_epics)} new epics: {[e['id'] for e in added_epics]}")
+        roadmap = _load_roadmap()
 
-    # Stage 1: Chief Architect plans multi-file changes with complete repository awareness
+    telemetry["roadmap"] = roadmap
+    idea, preferred_files = _pick_daily_goal(args.idea, telemetry, recent_commits)
+    print(f"[SELF-EVOLVE] Current v{cur_ver} -> Candidate v{next_ver} | Goal: {idea}")
+    if (telemetry.get("self_audit") or {}).get("anomalies"):
+        print(f"[SELF-EVOLVE] LIVE ANOMALIES DETECTED: {telemetry['self_audit']['anomalies']}")
+
+    # Stage 0: Live Internet Quant R&D Researcher (Google Search Grounding on Gemini 4 Hydrogen)
+    web_research = _run_web_research(idea=idea, telemetry=telemetry)
+    if web_research.get("brief"):
+        print(
+            f"[SELF-EVOLVE] Stage 0 Web Research ({web_research.get('model')}): "
+            f"{len(web_research.get('brief', ''))} chars, {len(web_research.get('sources') or [])} live web sources"
+        )
+
+    # Stage 1: Chief Architect plans multi-file changes with complete repository & web research awareness
     arch_plan = _ask_architect_plan(
         idea=idea,
         current_ver=cur_ver,
@@ -1335,10 +1526,11 @@ def main() -> int:
         recent_commits=recent_commits,
         telemetry=telemetry,
         preferred_files=preferred_files,
+        web_research=web_research,
     )
     decision_tier = arch_plan["decision_tier"]
     print(
-        f"[SELF-EVOLVE v7.0] Architect ({arch_plan['architect_model']}) | Tier={decision_tier} "
+        f"[SELF-EVOLVE] Architect ({arch_plan['architect_model']}) | Tier={decision_tier} "
         f"| Files={arch_plan['files_to_read']} | NewFiles={arch_plan['new_files_to_create']}"
     )
 
@@ -1348,9 +1540,9 @@ def main() -> int:
     if will_touch_core or decision_tier == "MAJOR":
         try:
             baseline_bench = _run_backtest_benchmark()
-            print(f"[SELF-EVOLVE v7.0] Gate 5 Baseline Benchmark: {baseline_bench}")
+            print(f"[SELF-EVOLVE] Gate 5 Baseline Benchmark: {baseline_bench}")
         except Exception as exc:
-            print(f"[SELF-EVOLVE v7.0] Baseline benchmark skipped: {exc}")
+            print(f"[SELF-EVOLVE] Baseline benchmark skipped: {exc}")
 
     plan: dict[str, Any] = {}
     touched: list[str] = []
@@ -1362,7 +1554,7 @@ def main() -> int:
     succeeded = False
 
     for attempt in range(1, max(1, args.max_attempts) + 1):
-        print(f"[SELF-EVOLVE v7.0] Attempt {attempt}/{args.max_attempts}...")
+        print(f"[SELF-EVOLVE] Attempt {attempt}/{args.max_attempts}...")
         created_files = []
         try:
             # Stage 2: Senior Coder produces multi-file patch / new modules
@@ -1374,6 +1566,7 @@ def main() -> int:
                 recent_commits=recent_commits,
                 telemetry=telemetry,
                 previous_error=last_error,
+                web_research=web_research,
             )
             touched = _apply_patch(plan, created_tracker=created_files)
 
@@ -1388,7 +1581,7 @@ def main() -> int:
             ok, gate_report = run_quality_gates(touched, baseline_bench=baseline_bench)
             if not ok:
                 last_error = f"Quality gate failed: {gate_report}"
-                print(f"[SELF-EVOLVE v7.0] Attempt {attempt} failed gate: {gate_report}")
+                print(f"[SELF-EVOLVE] Attempt {attempt} failed gate: {gate_report}")
                 _cleanup_workspace(created_files)
                 continue
 
@@ -1401,7 +1594,7 @@ def main() -> int:
                 arch_plan=arch_plan,
                 gate_report=gate_report,
             )
-            print(f"[SELF-EVOLVE v7.0] Reviewer ({review_res.get('reviewer_model')}): approved={review_res['approved']} | {review_res['verdict_tr']}")
+            print(f"[SELF-EVOLVE] Reviewer ({review_res.get('reviewer_model')}): approved={review_res['approved']} | {review_res['verdict_tr']}")
             if not review_res.get("approved"):
                 issues_txt = "; ".join(review_res.get("issues") or [review_res.get("verdict_tr", "Rejected")])
                 last_error = f"AI Reviewer rejected patch: {issues_txt}"
@@ -1412,13 +1605,13 @@ def main() -> int:
             break
         except Exception as exc:
             last_error = str(exc)
-            print(f"[SELF-EVOLVE v7.0] Attempt {attempt} raised: {last_error}")
+            print(f"[SELF-EVOLVE] Attempt {attempt} raised: {last_error}")
             _cleanup_workspace(created_files)
 
     if not succeeded:
         _cleanup_workspace(created_files)
         msg = (
-            f"🛡️ <b>v7.0 Otonom Evrim Koruması (v{next_ver} Atlandı)</b>\n"
+            f"🛡️ <b>Otonom Evrim Koruması (v{next_ver} Atlandı)</b>\n"
             f"• Hedef: <i>{idea[:160]}</i>\n"
             f"• Karar Seviyesi: <code>{decision_tier}</code>\n"
             f"• {args.max_attempts} deneme sonunda 5 kalite kapısı / AI Reviewer geçilemediği için canlı sürüm (<code>v{cur_ver}</code>) korundu.\n"
@@ -1434,8 +1627,9 @@ def main() -> int:
     reviewer_verdict = str(review_res.get("verdict_tr") or "Onaylandı")
     epic_id = str(arch_plan.get("epic_id") or "").strip()
     epic_done = bool(plan.get("epic_completed", False))
+    web_sources = web_research.get("sources") or []
 
-    # Persist release outcome into EVOLUTION_ROADMAP.json
+    # Persist release outcome into EVOLUTION_ROADMAP.json (and auto-replenish if queue now <= 1)
     _record_roadmap_release(
         version=next_ver,
         tier=decision_tier,
@@ -1445,12 +1639,14 @@ def main() -> int:
         epic_id=epic_id,
         epic_completed=epic_done,
     )
+    post_rm = _load_roadmap()
+    _replenish_roadmap_if_needed(repo_map, post_rm, telemetry, recent_commits)
 
-    print(f"[SELF-EVOLVE v7.0] ALL 5 GATES + REVIEWER PASSED: {gate_report} | Files: {touched} | Created: {created_files}")
+    print(f"[SELF-EVOLVE] ALL 5 GATES + REVIEWER PASSED: {gate_report} | Files: {touched} | Created: {created_files}")
 
     if args.dry_run:
         _cleanup_workspace(created_files)
-        print("[SELF-EVOLVE v7.0] Dry-run complete; reverted workspace.")
+        print("[SELF-EVOLVE] Dry-run complete; reverted workspace.")
         return 0
 
     branch = f"auto/v{next_ver}-{int(time.time())}"
@@ -1461,11 +1657,16 @@ def main() -> int:
     _run(["git", "commit", "-m", f"{title}\n\nTier: {decision_tier}\n{summary_tr}\nGates: {gate_report}\nReviewer: {reviewer_verdict}"], check=True)
     _run(["git", "push", "-u", "origin", branch], check=True)
 
+    web_md = ""
+    if web_sources:
+        web_md = "**Canlı İnternet Araştırması Kaynakları:** " + " · ".join(f"[{s['title']}]({s['url']})" for s in web_sources[:4]) + "\n"
+
     pr_body = (
-        f"## 👑 BIST Quant v7.0 Tam Otonom Sürüm: `v{next_ver}` (`{decision_tier}`)\n\n"
+        f"## 👑 BIST Quant Tam Otonom Sürüm: `v{next_ver}` (`{decision_tier}`)\n\n"
         f"**Görev:** {arch_plan.get('mission') or idea}\n\n"
         f"**Özet:** {summary_tr}\n\n"
         f"**Mimar Planı ({arch_plan.get('architect_model')}):** {arch_plan.get('architecture_plan')}\n\n"
+        f"{web_md}"
         f"**Değişen Dosyalar:** {', '.join(f'`{f}`' for f in touched)}\n"
         f"{f'**Yeni Oluşturulan Dosyalar:** ' + ', '.join(f'`{f}`' for f in created_files) + chr(10) if created_files else ''}"
         f"**5 Kalite Kapısı:** ✅ `{gate_report}` (`?v={bump_res['cache_code']}`)\n"
@@ -1475,6 +1676,7 @@ def main() -> int:
     pr_num = pr["number"]
     pr_url = pr["html_url"]
 
+    web_tg = f"🌐 <b>Canlı Web Araştırması:</b> {len(web_sources)} kaynak tarandı\n" if web_sources else ""
     should_auto_merge = bool(args.auto_merge) and not (args.require_approval_for_major and decision_tier == "MAJOR")
     if should_auto_merge:
         merged, rel_ok, merge_info = _auto_merge_and_release(
@@ -1484,6 +1686,7 @@ def main() -> int:
             _send_telegram(
                 f"👑 <b>BIST Quant v{next_ver} OTONOM YAYINLANDI!</b> [<code>{decision_tier}</code>]\n\n"
                 f"📌 <b>Ne Geliştirildi:</b> {summary_tr}\n"
+                f"{web_tg}"
                 f"📁 <b>Dosyalar ({len(touched)}):</b> {', '.join(touched)}\n"
                 f"{f'🆕 <b>Yeni Dosyalar:</b> ' + ', '.join(created_files) + chr(10) if created_files else ''}"
                 f"✅ <b>5 Kalite Kapısı:</b> <code>{gate_report}</code>\n"
@@ -1509,6 +1712,7 @@ def main() -> int:
             (
                 f"🧬 <b>YENİ OTONOM SÜRÜM ADAYI HAZIR: v{next_ver}</b> [<code>{decision_tier}</code>]\n\n"
                 f"📌 <b>Özet:</b> {summary_tr}\n"
+                f"{web_tg}"
                 f"📁 <b>Dosyalar ({len(touched)}):</b> {', '.join(touched)}\n"
                 f"✅ <b>5 Kalite Kapısı:</b> <code>{gate_report}</code>\n"
                 f"🔍 <b>AI Denetçi:</b> <i>{reviewer_verdict}</i>\n"
