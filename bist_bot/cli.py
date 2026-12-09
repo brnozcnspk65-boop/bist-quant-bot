@@ -252,6 +252,13 @@ def cmd_notify_scan(args: argparse.Namespace) -> None:
         force_refresh=True,
         demo=args.demo,
     )
+    if not args.demo and "demo" not in str(data.get("source") or "").lower():
+        try:
+            from bist_bot.signal_tracker import SignalTracker
+
+            SignalTracker().sync_with_screener(data["items"])
+        except Exception:
+            pass
     reg = data["regime"]
     fb = data["full_breadth"]
     c = data["counts"]
