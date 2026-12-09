@@ -130,7 +130,7 @@ def _fetch_live_telemetry() -> dict[str, Any]:
     except Exception:
         pass
     try:
-        r2 = httpx.get(f"{base_url}/api/scorecard", timeout=10.0)
+        r2 = httpx.get(f"{base_url}/api/signals/scorecard", timeout=10.0)
         if r2.status_code == 200:
             j2 = r2.json()
             info["scorecard_summary"] = j2.get("summary") or {}
@@ -188,7 +188,11 @@ def _call_gemini(prompt: str) -> str:
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}",
                 json={
                     "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {"temperature": 0.25, "maxOutputTokens": 2800},
+                    "generationConfig": {
+                        "temperature": 0.25,
+                        "maxOutputTokens": 6500,
+                        "responseMimeType": "application/json",
+                    },
                 },
                 timeout=50.0,
             )
