@@ -663,19 +663,29 @@ def _discover_gemini_models(api_key: str, prefer_pro: bool = False) -> list[str]
             print(f"[SELF-EVOLVE] Model discovery warning: {exc}")
         _DISCOVERED_MODELS_CACHE = found
 
-    def _rank(mid: str) -> tuple[int, float, int, int]:
+    def _rank(mid: str) -> tuple[float, int, int, int]:
         low = mid.lower()
         m_ver = re.search(r"gemini-(\d+(?:\.\d+)?)", low)
         ver = float(m_ver.group(1)) if m_ver else 0.0
+        is_neon = "neon" in low
+        is_carbon = "carbon" in low
+        is_hydrogen = "hydrogen" in low
         is_pro = "pro" in low
         is_flash = "flash" in low
         is_lite = "lite" in low
         is_preview = ("preview" in low) or ("exp" in low)
-        role_score = (2 if is_pro else (1 if is_flash else 0)) if prefer_pro else (2 if (is_flash and not is_lite) else (1 if is_pro else 0))
+        if ver >= 4.0:
+            role_score = 4 if is_neon else (3 if is_carbon else (2 if is_hydrogen else 1))
+        else:
+            role_score = (2 if is_pro else (1 if is_flash else 0)) if prefer_pro else (2 if (is_flash and not is_lite) else (1 if is_pro else 0))
         stable_score = 0 if is_preview else 1
-        return (role_score, ver, stable_score, 0 if is_lite else 1)
+        return (ver, role_score, stable_score, 0 if is_lite else 1)
 
     return sorted(list(dict.fromkeys(_DISCOVERED_MODELS_CACHE)), key=_rank, reverse=True)
+
+
+def _is_gemini4_model(model: str) -> bool:
+    return str(model or "").strip().lower().startswith("gemini-4")
 
 
 def _call_gemini(
@@ -686,13 +696,16 @@ def _call_gemini(
     timeout: float = 120.0,
     prefer_pro: bool = False,
 ) -> tuple[str, str]:
-    """Call Gemini REST API with ordered model fallback + automatic live model discovery + dead-model caching."""
+    """Call Gemini REST API with Gemini 4 Neon primary, Gemini 4 API compliance, live discovery, and dead-model cache."""
     global _LAST_WORKING_MODEL
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY GitHub Secrets içinde tanımlı değil.")
-    preferred_flash = os.getenv("GEMINI_MODEL", "gemini-3.6-flash").strip() or "gemini-3.6-flash"
-    raw_initial = list(models or [preferred_flash, "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"])
+    preferred_model = os.getenv("GEMINI_MODEL", "gemini-4-neon").strip() or "gemini-4-neon"
+    raw_initial = list(
+        models
+        or [preferred_model, "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
+    )
     if _LAST_WORKING_MODEL and _LAST_WORKING_MODEL not in raw_initial:
         raw_initial = [_LAST_WORKING_MODEL, *raw_initial]
     elif _LAST_WORKING_MODEL and not prefer_pro:
@@ -708,34 +721,41 @@ def _call_gemini(
             if model in tried or model in _DEAD_MODELS:
                 continue
             tried.add(model)
+            is_g4 = _is_gemini4_model(model)
+            # Gemini 4 (Neon/Hydrogen/Carbon): omit temperature, reserve 64K shared thinking+output budget, allow deeper reasoning time
+            gen_cfg: dict[str, Any] = {
+                "maxOutputTokens": max(int(max_tokens), 65536) if is_g4 else int(max_tokens),
+                "responseMimeType": "application/json",
+            }
+            if not is_g4:
+                gen_cfg["temperature"] = temperature
+            eff_timeout = max(float(timeout), 240.0) if is_g4 else float(timeout)
             try:
                 resp = httpx.post(
                     f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}",
                     json={
                         "contents": [{"parts": [{"text": prompt}]}],
-                        "generationConfig": {
-                            "temperature": temperature,
-                            "maxOutputTokens": max_tokens,
-                            "responseMimeType": "application/json",
-                        },
+                        "generationConfig": gen_cfg,
                     },
-                    timeout=timeout,
+                    timeout=eff_timeout,
                 )
                 if resp.status_code == 200:
                     cands = resp.json().get("candidates") or []
                     parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
-                    raw_txt = str(parts[0].get("text") or "").strip() if parts else ""
+                    # Gemini 4 thinking responses may include thought parts before the final text part
+                    text_parts = [str(p.get("text") or "") for p in parts if not p.get("thought") and p.get("text")]
+                    raw_txt = "".join(text_parts).strip() if text_parts else (str(parts[-1].get("text") or "").strip() if parts else "")
                     if raw_txt:
                         _LAST_WORKING_MODEL = model
                         return raw_txt, model
                     err_s = f"{model}: HTTP 200 empty content"
                 else:
                     try:
-                        err_msg = str((resp.json().get("error") or {}).get("message") or resp.text)[:140]
+                        err_msg = str((resp.json().get("error") or {}).get("message") or resp.text)[:160]
                     except Exception:
-                        err_msg = resp.text[:140]
+                        err_msg = resp.text[:160]
                     err_s = f"{model}: HTTP {resp.status_code} ({err_msg})"
-                    if resp.status_code == 404:
+                    if resp.status_code == 404 or (resp.status_code == 429 and "limit: 0" in err_msg.lower()):
                         _DEAD_MODELS.add(model)
                     elif resp.status_code in (429, 503):
                         time.sleep(2.0)
@@ -762,22 +782,22 @@ def _call_gemini(
 
 
 def _architect_models() -> list[str]:
-    arch = os.getenv("GEMINI_ARCHITECT_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
-    flash = os.getenv("GEMINI_MODEL", "gemini-3.6-flash").strip() or "gemini-3.6-flash"
-    return list(dict.fromkeys([arch, flash, "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
+    arch = os.getenv("GEMINI_ARCHITECT_MODEL", "gemini-4-neon").strip() or "gemini-4-neon"
+    main_m = os.getenv("GEMINI_MODEL", "gemini-4-neon").strip() or "gemini-4-neon"
+    return list(dict.fromkeys([arch, main_m, "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
 
 
 def _coder_models(decision_tier: str) -> list[str]:
-    arch = os.getenv("GEMINI_ARCHITECT_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
-    flash = os.getenv("GEMINI_MODEL", "gemini-3.6-flash").strip() or "gemini-3.6-flash"
+    arch = os.getenv("GEMINI_ARCHITECT_MODEL", "gemini-4-neon").strip() or "gemini-4-neon"
+    main_m = os.getenv("GEMINI_MODEL", "gemini-4-neon").strip() or "gemini-4-neon"
     if str(decision_tier).upper() == "MAJOR":
-        return list(dict.fromkeys([arch, flash, "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
-    return list(dict.fromkeys([flash, "gemini-3.6-flash", "gemini-3.5-flash", arch, "gemini-3.5-flash-lite"]))
+        return list(dict.fromkeys([arch, main_m, "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
+    return list(dict.fromkeys([main_m, arch, "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
 
 
 def _reviewer_models() -> list[str]:
-    rev = os.getenv("GEMINI_REVIEWER_MODEL", "gemini-3.5-flash").strip() or "gemini-3.5-flash"
-    return list(dict.fromkeys([rev, "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]))
+    rev = os.getenv("GEMINI_REVIEWER_MODEL", "gemini-4-neon").strip() or "gemini-4-neon"
+    return list(dict.fromkeys([rev, "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
 
 
 def _ask_architect_plan(

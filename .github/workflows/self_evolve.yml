@@ -48,9 +48,9 @@ jobs:
       - name: v7.0 3 Aşamalı Otonom Mimar AI Ajanını ve 5 Kalite Kapısını Çalıştır
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_ARCHITECT_MODEL: ${{ secrets.GEMINI_ARCHITECT_MODEL || 'gemini-3.8-flash' }}
-          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || 'gemini-3.6-flash' }}
-          GEMINI_REVIEWER_MODEL: ${{ secrets.GEMINI_REVIEWER_MODEL || 'gemini-3.5-flash' }}
+          GEMINI_ARCHITECT_MODEL: ${{ secrets.GEMINI_ARCHITECT_MODEL || 'gemini-4-neon' }}
+          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL || 'gemini-4-neon' }}
+          GEMINI_REVIEWER_MODEL: ${{ secrets.GEMINI_REVIEWER_MODEL || 'gemini-4-neon' }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

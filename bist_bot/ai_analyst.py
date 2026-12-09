@@ -16,7 +16,10 @@ def is_gemini_configured() -> bool:
 
 
 def get_ai_engine_label() -> str:
-    return "Gemini AI + Quant Engine" if is_gemini_configured() else "Quant AI Analist Motoru"
+    if not is_gemini_configured():
+        return "Quant AI Analist Motoru"
+    m = os.getenv("GEMINI_MODEL", "gemini-4-neon").strip() or "gemini-4-neon"
+    return "Gemini 4 Neon + Quant Engine" if m == "gemini-4-neon" else f"Gemini ({m}) + Quant Engine"
 
 
 def _build_quant_narrative(report: dict[str, Any], regime: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -145,8 +148,10 @@ def generate_ai_stock_brief(report: dict[str, Any], regime: dict[str, Any] | Non
     if not api_key:
         return fallback
 
-    pref_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash").strip() or "gemini-3.5-flash"
-    models_to_try = list(dict.fromkeys([pref_model, "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-flash-latest"]))
+    pref_model = os.getenv("GEMINI_MODEL", "gemini-4-neon").strip() or "gemini-4-neon"
+    models_to_try = list(
+        dict.fromkeys([pref_model, "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"])
+    )
     prompt = (
         "Sen deneyimli bir Borsa İstanbul (BIST) kantitatif hisse analistisin. "
         "Aşağıdaki gerçek verilere dayanarak yatırımcının 15 saniyede anlayacağı sade, objektif ve net Türkçe bir özet yaz.\n"
@@ -166,22 +171,27 @@ def generate_ai_stock_brief(report: dict[str, Any], regime: dict[str, Any] | Non
 
     try:
         resp = None
+        used_model = pref_model
         for model in models_to_try:
+            is_g4 = model.lower().startswith("gemini-4")
+            gen_cfg: dict[str, Any] = {"maxOutputTokens": 4096} if is_g4 else {"temperature": 0.35, "maxOutputTokens": 420}
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
             resp = httpx.post(
                 url,
                 json={
                     "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {"temperature": 0.35, "maxOutputTokens": 420},
+                    "generationConfig": gen_cfg,
                 },
-                timeout=10.0,
+                timeout=25.0 if is_g4 else 12.0,
             )
             if resp.status_code == 200:
+                used_model = model
                 break
         if resp is not None and resp.status_code == 200:
             cands = resp.json().get("candidates") or []
             parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
-            text = str(parts[0].get("text") or "").strip() if parts else ""
+            text_parts = [str(p.get("text") or "") for p in parts if not p.get("thought") and p.get("text")]
+            text = "".join(text_parts).strip() if text_parts else (str(parts[-1].get("text") or "").strip() if parts else "")
             if text:
                 lines = [ln.strip().lstrip("*-• ").strip() for ln in text.splitlines() if ln.strip()]
                 verdict = fallback["verdict_tr"]
@@ -195,6 +205,7 @@ def generate_ai_stock_brief(report: dict[str, Any], regime: dict[str, Any] | Non
                     return {
                         **fallback,
                         "mode": "gemini_llm",
+                        "model": used_model,
                         "mode_label_tr": f"Gemini AI ({model})",
                         "verdict_tr": verdict,
                         "summary_bullets": bullets[:5],
