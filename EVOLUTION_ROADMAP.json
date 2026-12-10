@@ -201,6 +201,20 @@
         "tests/test_bist_bot.py"
       ],
       "outcome": "MERGED"
+    },
+    {
+      "version": "7.6",
+      "date": "2026-12-10",
+      "tier": "STANDARD",
+      "goal": "Fast-Boot Mimari & Başlatma Gecikmesi Optimizasyonu — JSON sembol evreni lru_cache singleton ile önbelleklendi, veritabanı ısınması ve screener snapshot işlemleri non-blocking background task'lara taşınarak bot başlatma ",
+      "files": [
+        "bist_bot/api/app.py",
+        "bist_bot/data/bist_screener.py",
+        "bist_bot/db.py",
+        "bist_bot/universe.py",
+        "tests/test_bist_bot.py"
+      ],
+      "outcome": "MERGED"
     }
   ]
 }
