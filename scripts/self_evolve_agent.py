@@ -497,8 +497,35 @@ def _fetch_live_telemetry() -> dict[str, Any]:
     return info
 
 
+def _mark_idea_status_in_db(
+    idea_id: int | None,
+    status: str,
+    pr_number: int | None = None,
+    target_version: str = "",
+) -> bool:
+    """Persist completed/PR-opened user idea status back to Neon PostgreSQL (or local DB) so ideas never loop."""
+    if not idea_id or not os.getenv("DATABASE_URL", "").strip():
+        return False
+    try:
+        from bist_bot.evolution import EvolutionEngine
+
+        eng = EvolutionEngine()
+        return bool(
+            eng.update_idea_status(
+                int(idea_id),
+                status=status,
+                pr_number=pr_number,
+                target_version=target_version,
+            )
+        )
+    except Exception as exc:
+        print(f"[SELF-EVOLVE] Warning: could not update idea #{idea_id} status to {status}: {exc}")
+        return False
+
+
 def _pick_daily_goal(explicit_idea: str, telemetry: dict[str, Any], recent_commits: str) -> tuple[str, list[str] | None]:
     """Select highest-priority mission: explicit > live anomaly > pending /fikir > strategic epic > daily focus."""
+    telemetry.pop("selected_idea_id", None)
     if explicit_idea.strip():
         return explicit_idea.strip(), None
 
@@ -510,6 +537,11 @@ def _pick_daily_goal(explicit_idea: str, telemetry: dict[str, Any], recent_commi
     for item in telemetry.get("pending_ideas") or []:
         txt = str(item.get("idea_text") or "").strip()
         if len(txt) >= 4 and txt[:28].lower() not in low_commits:
+            if item.get("id") is not None:
+                try:
+                    telemetry["selected_idea_id"] = int(item["id"])
+                except Exception:
+                    pass
             return txt, None
 
     roadmap = telemetry.get("roadmap")
@@ -618,17 +650,66 @@ def _extract_file_context(rel_path: str, search_terms: list[str] | None = None, 
 # ---------------- Multi-Model Gemini Client & 3-Stage Pipeline ----------------
 
 
+def _escape_raw_ctrl_in_json_strings(src: str) -> str:
+    """Escape raw unescaped newlines/tabs/control chars inside JSON string literals."""
+    out: list[str] = []
+    in_str = False
+    esc = False
+    for ch in src:
+        if in_str:
+            if esc:
+                out.append(ch)
+                esc = False
+            elif ch == "\\":
+                out.append(ch)
+                esc = True
+            elif ch == '"':
+                out.append(ch)
+                in_str = False
+            elif ch == "\n":
+                out.append("\\n")
+            elif ch == "\r":
+                out.append("\\r")
+            elif ch == "\t":
+                out.append("\\t")
+            elif ord(ch) < 32:
+                out.append(f"\\u{ord(ch):04x}")
+            else:
+                out.append(ch)
+        else:
+            out.append(ch)
+            if ch == '"':
+                in_str = True
+    return "".join(out)
+
+
 def _parse_json_response(raw_txt: str) -> dict[str, Any]:
     txt = str(raw_txt or "").strip()
     txt = re.sub(r"^```(?:json)?\s*", "", txt)
     txt = re.sub(r"\s*```$", "", txt)
-    try:
-        return json.loads(txt)
-    except Exception:
-        m = re.search(r"\{.*\}", txt, flags=re.DOTALL)
-        if m:
-            return json.loads(m.group(0))
-        raise
+
+    candidates = [txt]
+    m = re.search(r"\{.*\}", txt, flags=re.DOTALL)
+    if m and m.group(0) != txt:
+        candidates.append(m.group(0))
+
+    last_exc: Exception | None = None
+    for cand in candidates:
+        for variant in (
+            cand,
+            _escape_raw_ctrl_in_json_strings(cand),
+            re.sub(r",\s*([}\]])", r"\1", _escape_raw_ctrl_in_json_strings(cand)),
+        ):
+            for strict in (True, False):
+                try:
+                    parsed = json.loads(variant, strict=strict)
+                    if isinstance(parsed, dict):
+                        return parsed
+                except Exception as exc:
+                    last_exc = exc
+    if last_exc is not None:
+        raise last_exc
+    raise ValueError("LLM JSON yanıtı ayrıştırılamadı.")
 
 
 _DISCOVERED_MODELS_CACHE: list[str] | None = None
@@ -726,50 +807,57 @@ def _call_gemini(
             tried.add(model)
             is_g4 = _is_gemini4_model(model)
             # Gemini 4 (Hydrogen/Neon/Carbon): omit temperature, set thinkingConfig.thinkingLevel=HIGH, reserve 64K shared budget
+            non_g4_budget = max(int(max_tokens), 32768) if int(max_tokens) >= 8192 else int(max_tokens)
             gen_cfg: dict[str, Any] = {
-                "maxOutputTokens": max(int(max_tokens), 65536) if is_g4 else int(max_tokens),
+                "maxOutputTokens": max(int(max_tokens), 65536) if is_g4 else non_g4_budget,
                 "responseMimeType": "application/json",
             }
             if is_g4:
                 gen_cfg["thinkingConfig"] = {"thinkingLevel": thinking_level}
             else:
                 gen_cfg["temperature"] = temperature
-            eff_timeout = max(float(timeout), 240.0) if is_g4 else float(timeout)
-            try:
-                resp = httpx.post(
-                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}",
-                    json={
-                        "contents": [{"parts": [{"text": prompt}]}],
-                        "generationConfig": gen_cfg,
-                    },
-                    timeout=eff_timeout,
-                )
-                if resp.status_code == 200:
-                    cands = resp.json().get("candidates") or []
-                    parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
-                    # Gemini 4 thinking responses may include thought parts before the final text part
-                    text_parts = [str(p.get("text") or "") for p in parts if not p.get("thought") and p.get("text")]
-                    raw_txt = "".join(text_parts).strip() if text_parts else (str(parts[-1].get("text") or "").strip() if parts else "")
-                    if raw_txt:
-                        _LAST_WORKING_MODEL = model
-                        return raw_txt, model
-                    err_s = f"{model}: HTTP 200 empty content"
-                else:
-                    try:
-                        err_msg = str((resp.json().get("error") or {}).get("message") or resp.text)[:160]
-                    except Exception:
-                        err_msg = resp.text[:160]
-                    err_s = f"{model}: HTTP {resp.status_code} ({err_msg})"
-                    if resp.status_code == 404 or (resp.status_code == 429 and "limit: 0" in err_msg.lower()):
-                        _DEAD_MODELS.add(model)
-                    elif resp.status_code in (429, 503):
-                        time.sleep(2.0)
-                print(f"[SELF-EVOLVE] Gemini attempt failed -> {err_s}")
-                errors.append(err_s)
-            except Exception as exc:
-                err_s = f"{model}: {str(exc)[:140]}"
-                print(f"[SELF-EVOLVE] Gemini attempt error -> {err_s}")
-                errors.append(err_s)
+            eff_timeout = max(float(timeout), 240.0) if is_g4 else max(float(timeout), 140.0)
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            req_body = {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": gen_cfg,
+            }
+            for sub_try in range(2):
+                try:
+                    resp = httpx.post(url, json=req_body, timeout=eff_timeout)
+                    if resp.status_code == 200:
+                        cands = resp.json().get("candidates") or []
+                        parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
+                        # Gemini 4 thinking responses may include thought parts before the final text part
+                        text_parts = [str(p.get("text") or "") for p in parts if not p.get("thought") and p.get("text")]
+                        raw_txt = "".join(text_parts).strip() if text_parts else (str(parts[-1].get("text") or "").strip() if parts else "")
+                        if raw_txt:
+                            _LAST_WORKING_MODEL = model
+                            return raw_txt, model
+                        err_s = f"{model}: HTTP 200 empty content"
+                    else:
+                        try:
+                            err_msg = str((resp.json().get("error") or {}).get("message") or resp.text)[:160]
+                        except Exception:
+                            err_msg = resp.text[:160]
+                        err_s = f"{model}: HTTP {resp.status_code} ({err_msg})"
+                        if resp.status_code == 404 or (resp.status_code == 429 and "limit: 0" in err_msg.lower()):
+                            _DEAD_MODELS.add(model)
+                            print(f"[SELF-EVOLVE] Gemini attempt failed -> {err_s}")
+                            errors.append(err_s)
+                            break
+                        if resp.status_code in (429, 503) and sub_try == 0:
+                            print(f"[SELF-EVOLVE] Gemini temporary {resp.status_code} on {model}, retrying in 4s...")
+                            time.sleep(4.0)
+                            continue
+                    print(f"[SELF-EVOLVE] Gemini attempt failed -> {err_s}")
+                    errors.append(err_s)
+                    break
+                except Exception as exc:
+                    err_s = f"{model}: {str(exc)[:140]}"
+                    print(f"[SELF-EVOLVE] Gemini attempt error -> {err_s}")
+                    errors.append(err_s)
+                    break
         return None
 
     res = _try_list(initial_models)
@@ -1417,14 +1505,43 @@ def _create_github_pr(branch: str, title: str, body: str) -> dict[str, Any]:
     repo = os.getenv("GITHUB_REPOSITORY", "").strip() or os.getenv("GITHUB_REPO", "").strip()
     if not token or not repo:
         raise RuntimeError("GITHUB_TOKEN veya GITHUB_REPOSITORY tanımlı değil.")
-    r = httpx.post(
-        f"https://api.github.com/repos/{repo}/pulls",
-        json={"title": title, "head": branch, "base": "main", "body": body},
-        headers=_gh_headers(token),
-        timeout=20.0,
-    )
-    r.raise_for_status()
-    return r.json()
+    headers = _gh_headers(token)
+    url = f"https://api.github.com/repos/{repo}/pulls"
+    last_exc: Exception | None = None
+    for attempt in range(4):
+        try:
+            r = httpx.post(
+                url,
+                json={"title": title, "head": branch, "base": "main", "body": body},
+                headers=headers,
+                timeout=25.0,
+            )
+            if r.status_code in (200, 201):
+                return r.json()
+            if r.status_code == 422:
+                # PR may already have been created on a previous attempt before a 500 response
+                owner = repo.split("/", 1)[0]
+                r_chk = httpx.get(url, params={"head": f"{owner}:{branch}", "state": "open"}, headers=headers, timeout=15.0)
+                if r_chk.status_code == 200 and r_chk.json():
+                    return r_chk.json()[0]
+            if r.status_code >= 500 or r.status_code == 429:
+                wait_s = 2 ** (attempt + 1)
+                print(f"[SELF-EVOLVE] GitHub PR create HTTP {r.status_code}, retrying in {wait_s}s...")
+                time.sleep(wait_s)
+                last_exc = httpx.HTTPStatusError(f"HTTP {r.status_code}", request=r.request, response=r)
+                continue
+            r.raise_for_status()
+        except httpx.HTTPError as exc:
+            last_exc = exc
+            if attempt < 3:
+                wait_s = 2 ** (attempt + 1)
+                print(f"[SELF-EVOLVE] GitHub PR create error ({exc}), retrying in {wait_s}s...")
+                time.sleep(wait_s)
+                continue
+            raise
+    if last_exc is not None:
+        raise last_exc
+    raise RuntimeError("GitHub PR oluşturulamadı.")
 
 
 def _auto_merge_and_release(
@@ -1440,14 +1557,31 @@ def _auto_merge_and_release(
     repo = os.getenv("GITHUB_REPOSITORY", "").strip() or os.getenv("GITHUB_REPO", "").strip()
     headers = _gh_headers(token)
 
-    r_merge = httpx.put(
-        f"https://api.github.com/repos/{repo}/pulls/{pr_num}/merge",
-        json={"merge_method": "squash", "commit_title": f"🤖 Auto-Release v{next_ver}: {title[:60]}"},
-        headers=headers,
-        timeout=25.0,
-    )
-    if r_merge.status_code not in (200, 201):
-        return False, False, f"HTTP {r_merge.status_code}: {r_merge.text[:180]}"
+    r_merge = None
+    for attempt in range(4):
+        try:
+            r_merge = httpx.put(
+                f"https://api.github.com/repos/{repo}/pulls/{pr_num}/merge",
+                json={"merge_method": "squash", "commit_title": f"🤖 Auto-Release v{next_ver}: {title[:60]}"},
+                headers=headers,
+                timeout=25.0,
+            )
+            if r_merge.status_code in (200, 201):
+                break
+            if r_merge.status_code in (405, 409, 429) or r_merge.status_code >= 500:
+                wait_s = 3 * (attempt + 1)
+                print(f"[SELF-EVOLVE] GitHub PR merge HTTP {r_merge.status_code}, retrying in {wait_s}s...")
+                time.sleep(wait_s)
+                continue
+            break
+        except httpx.HTTPError as exc:
+            if attempt < 3:
+                time.sleep(3 * (attempt + 1))
+                continue
+            return False, False, str(exc)[:180]
+    if r_merge is None or r_merge.status_code not in (200, 201):
+        detail = f"HTTP {r_merge.status_code}: {r_merge.text[:180]}" if r_merge is not None else "no response"
+        return False, False, detail
 
     rel_ok = False
     try:
@@ -1675,6 +1809,7 @@ def main() -> int:
     pr = _create_github_pr(branch, title, pr_body)
     pr_num = pr["number"]
     pr_url = pr["html_url"]
+    selected_idea_id = telemetry.get("selected_idea_id")
 
     web_tg = f"🌐 <b>Canlı Web Araştırması:</b> {len(web_sources)} kaynak tarandı\n" if web_sources else ""
     should_auto_merge = bool(args.auto_merge) and not (args.require_approval_for_major and decision_tier == "MAJOR")
@@ -1683,6 +1818,9 @@ def main() -> int:
             pr_num, branch, next_ver, clean_title, summary_tr, tier=decision_tier, reviewer_verdict=reviewer_verdict
         )
         if merged:
+            if selected_idea_id:
+                updated = _mark_idea_status_in_db(selected_idea_id, status="MERGED", pr_number=pr_num, target_version=next_ver)
+                print(f"[SELF-EVOLVE] Marked idea #{selected_idea_id} as MERGED in DB: {updated}")
             _send_telegram(
                 f"👑 <b>BIST Quant v{next_ver} OTONOM YAYINLANDI!</b> [<code>{decision_tier}</code>]\n\n"
                 f"📌 <b>Ne Geliştirildi:</b> {summary_tr}\n"
@@ -1695,6 +1833,8 @@ def main() -> int:
                 f"🛡️ <i>Render yeni sürümü ~2 dk içinde canlıya alacak; Sağlık & Tarayıcı Kalkanı otomatik doğrulayacak.</i>"
             )
         else:
+            if selected_idea_id:
+                _mark_idea_status_in_db(selected_idea_id, status="PR_OPEN", pr_number=pr_num, target_version=next_ver)
             _send_telegram(
                 f"⚠️ <b>v{next_ver} PR #{pr_num} Hazır Ama Otomatik Merge Edilemedi</b>\n"
                 f"Sebep: <code>{merge_info}</code>\n🔗 {pr_url}",
@@ -1708,6 +1848,8 @@ def main() -> int:
                 },
             )
     else:
+        if selected_idea_id:
+            _mark_idea_status_in_db(selected_idea_id, status="PR_OPEN", pr_number=pr_num, target_version=next_ver)
         _send_telegram(
             (
                 f"🧬 <b>YENİ OTONOM SÜRÜM ADAYI HAZIR: v{next_ver}</b> [<code>{decision_tier}</code>]\n\n"
