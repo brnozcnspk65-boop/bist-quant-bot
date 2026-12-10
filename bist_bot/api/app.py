@@ -39,7 +39,7 @@ from bist_bot.data.demo_provider import DemoMarketDataProvider
 from bist_bot.data.fundamentals import FundamentalProfile, FundamentalProvider
 from bist_bot.data.kap_news import KAPNewsMonitor
 from bist_bot.data.yahoo_provider import YahooFinanceProvider, _is_bist_session_open
-from bist_bot.db import get_db_backend_label, is_postgres_active
+from bist_bot.db import get_db_backend_label, is_postgres_active, warmup_db_connection
 from bist_bot.indicators.technical import compute_indicators, detect_chart_markers
 from bist_bot.ml.meta_labeler import evaluate_meta_probability
 from bist_bot.notifications.telegram import TelegramNotifier
@@ -373,6 +373,8 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def _lifespan(_app: FastAPI):
+        asyncio.create_task(asyncio.to_thread(warmup_db_connection, cfg.db_path))
+
         public_url = _detect_public_base_url()
         bot_tok = os.getenv("TELEGRAM_BOT_TOKEN", "").strip() or cfg.telegram_bot_token
         if public_url.startswith("https://") and bot_tok and os.getenv("AUTO_REGISTER_WEBHOOK", "true").lower() == "true":
@@ -471,7 +473,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.5",
+            "ui_version": "7.6",
             "genome_version": champ.get("genome_version", "6.3.0"),
             "universe_size": len(BIST_STOCKS),
             "market_open": _is_bist_session_open(),

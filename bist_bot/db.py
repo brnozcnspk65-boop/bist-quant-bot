@@ -45,6 +45,24 @@ def get_db_backend_label() -> str:
     return "PostgreSQL (Kalıcı Bulut)" if is_postgres_active() else "SQLite (Yerel)"
 
 
+def warmup_db_connection(sqlite_path: Path | None = None) -> bool:
+    """Perform fast background database ping and connection pool warmup."""
+    try:
+        if is_postgres_active():
+            import psycopg
+            conn = psycopg.connect(get_database_url(), timeout=3)
+            conn.close()
+            return True
+        elif sqlite_path:
+            sqlite_path.parent.mkdir(parents=True, exist_ok=True)
+            with sqlite3.connect(sqlite_path) as conn:
+                conn.execute("SELECT 1")
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def _translate_sql_to_pg(sql: str) -> str:
     """Translate simple SQLite DDL/DML syntax to PostgreSQL syntax."""
     out = sql.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")

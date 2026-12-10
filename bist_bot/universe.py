@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -111,6 +112,7 @@ def _map_submarket(raw_submarket: str, raw_type: str, symbol: str) -> tuple[str,
     return ("MAIN", "Ana Pazar")
 
 
+@functools.lru_cache(maxsize=1)
 def _load_all_stocks() -> list[StockInfo]:
     stocks: list[StockInfo] = []
     seen: set[str] = set()
@@ -205,6 +207,7 @@ def __getattr__(name: str) -> Any:
 def reload_universe() -> int:
     """Reload in-memory BIST catalog from disk."""
     global _BIST_STOCKS_CACHE, _STOCK_MAP_CACHE
+    _load_all_stocks.cache_clear()
     _BIST_STOCKS_CACHE = _load_all_stocks()
     _STOCK_MAP_CACHE = {s.symbol: s for s in _BIST_STOCKS_CACHE}
     return len(_BIST_STOCKS_CACHE)

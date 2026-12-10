@@ -692,7 +692,13 @@ class AllBistScreener:
         self._macro_lock = threading.Lock()
         self._tv_backoff_until: float = 0.0
         self._last_live_rows: tuple[float, list[dict[str, Any]], str] | None = None
+        self._snapshot_store_initialized = False
+
+    def _ensure_snapshot_store(self) -> None:
+        if self._snapshot_store_initialized:
+            return
         self._init_snapshot_store()
+        self._snapshot_store_initialized = True
 
     def _init_snapshot_store(self) -> None:
         try:
@@ -715,6 +721,7 @@ class AllBistScreener:
     def _save_live_snapshot(self, rows: list[dict[str, Any]], source: str) -> None:
         if len(rows) < 50:
             return
+        self._ensure_snapshot_store()
         now = time.time()
         self._last_live_rows = (now, rows, source)
         try:
