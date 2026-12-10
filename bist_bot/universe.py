@@ -174,16 +174,40 @@ def _load_all_stocks() -> list[StockInfo]:
     return stocks
 
 
-BIST_STOCKS: list[StockInfo] = _load_all_stocks()
-STOCK_MAP: dict[str, StockInfo] = {s.symbol: s for s in BIST_STOCKS}
+_BIST_STOCKS_CACHE: list[StockInfo] | None = None
+_STOCK_MAP_CACHE: dict[str, StockInfo] | None = None
+
+
+def get_bist_stocks() -> list[StockInfo]:
+    """Lazy load and cache BIST stocks catalog."""
+    global _BIST_STOCKS_CACHE
+    if _BIST_STOCKS_CACHE is None:
+        _BIST_STOCKS_CACHE = _load_all_stocks()
+    return _BIST_STOCKS_CACHE
+
+
+def get_stock_map() -> dict[str, StockInfo]:
+    """Lazy load and cache BIST stock lookup map."""
+    global _STOCK_MAP_CACHE
+    if _STOCK_MAP_CACHE is None:
+        _STOCK_MAP_CACHE = {s.symbol: s for s in get_bist_stocks()}
+    return _STOCK_MAP_CACHE
+
+
+def __getattr__(name: str) -> Any:
+    if name == "BIST_STOCKS":
+        return get_bist_stocks()
+    if name == "STOCK_MAP":
+        return get_stock_map()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def reload_universe() -> int:
     """Reload in-memory BIST catalog from disk."""
-    global BIST_STOCKS, STOCK_MAP
-    BIST_STOCKS = _load_all_stocks()
-    STOCK_MAP = {s.symbol: s for s in BIST_STOCKS}
-    return len(BIST_STOCKS)
+    global _BIST_STOCKS_CACHE, _STOCK_MAP_CACHE
+    _BIST_STOCKS_CACHE = _load_all_stocks()
+    _STOCK_MAP_CACHE = {s.symbol: s for s in _BIST_STOCKS_CACHE}
+    return len(_BIST_STOCKS_CACHE)
 
 
 def sync_bist_universe() -> dict[str, Any]:
@@ -256,8 +280,9 @@ def to_yahoo_symbol(symbol: str) -> str:
 def get_stock_info(symbol: str) -> StockInfo:
     """Return metadata for ANY BIST symbol."""
     clean = normalize_symbol(symbol)
-    if clean in STOCK_MAP:
-        return STOCK_MAP[clean]
+    s_map = get_stock_map()
+    if clean in s_map:
+        return s_map[clean]
     return StockInfo(symbol=clean, name=clean, sector="Diğer", is_bist30=False, is_bist100=False)
 
 
@@ -271,7 +296,7 @@ def search_stocks(
     q = query.strip().lower()
     sub = submarket.strip().upper()
     out: list[StockInfo] = []
-    for s in BIST_STOCKS:
+    for s in get_bist_stocks():
         if sector != "ALL" and s.sector != sector:
             continue
         if sub != "ALL":
@@ -295,27 +320,28 @@ def get_universe(
 ) -> list[StockInfo]:
     """Return stock list by universe: 'bist30', 'bist100', 'bist_tum' (all ~649), 'quick', market segment, or sector."""
     key = name.strip().lower()
+    stocks = get_bist_stocks()
     if key in ("bist30", "xu030", "30"):
-        pool = [s for s in BIST_STOCKS if s.is_bist30]
+        pool = [s for s in stocks if s.is_bist30]
     elif key in ("bist100", "xu100", "100"):
-        pool = [s for s in BIST_STOCKS if s.is_bist100][:100]
+        pool = [s for s in stocks if s.is_bist100][:100]
     elif key in ("bist_tum", "bist500", "all", "tum", "tümü"):
-        pool = list(BIST_STOCKS)
+        pool = list(stocks)
     elif key in ("quick", "top10"):
-        pool = BIST_STOCKS[:10]
+        pool = stocks[:10]
     elif key in ("yildiz", "stars"):
-        pool = [s for s in BIST_STOCKS if s.submarket == "STARS"]
+        pool = [s for s in stocks if s.submarket == "STARS"]
     elif key in ("ana", "main"):
-        pool = [s for s in BIST_STOCKS if s.submarket == "MAIN"]
+        pool = [s for s in stocks if s.submarket == "MAIN"]
     elif key in ("alt", "submarket"):
-        pool = [s for s in BIST_STOCKS if s.submarket == "SUBMARKET"]
+        pool = [s for s in stocks if s.submarket == "SUBMARKET"]
     elif key in ("yip", "poip", "wl", "pmtp", "yip_poip"):
-        pool = [s for s in BIST_STOCKS if s.submarket in ("WL", "PMTP")]
+        pool = [s for s in stocks if s.submarket in ("WL", "PMTP")]
     elif key in ("byf", "etf", "spfm"):
-        pool = [s for s in BIST_STOCKS if s.submarket == "BYF"]
+        pool = [s for s in stocks if s.submarket == "BYF"]
     else:
-        matched = [s for s in BIST_STOCKS if key in s.sector.lower()]
-        pool = matched if matched else [s for s in BIST_STOCKS if s.is_bist30]
+        matched = [s for s in stocks if key in s.sector.lower()]
+        pool = matched if matched else [s for s in stocks if s.is_bist30]
 
     if offset > 0:
         pool = pool[offset:]

@@ -21,14 +21,23 @@ def get_database_url() -> str:
     return url
 
 
+_PG_ACTIVE_CACHE: bool | None = None
+
+
 def is_postgres_active() -> bool:
+    global _PG_ACTIVE_CACHE
+    if _PG_ACTIVE_CACHE is not None:
+        return _PG_ACTIVE_CACHE
     url = get_database_url()
     if not url.startswith("postgresql://"):
+        _PG_ACTIVE_CACHE = False
         return False
     try:
         import psycopg  # noqa: F401
+        _PG_ACTIVE_CACHE = True
         return True
     except Exception:
+        _PG_ACTIVE_CACHE = False
         return False
 
 
@@ -76,6 +85,11 @@ class UnifiedDB:
                 conn.close()
         else:
             conn = sqlite3.connect(self.sqlite_path)
+            try:
+                conn.execute("PRAGMA journal_mode=WAL")
+                conn.execute("PRAGMA synchronous=NORMAL")
+            except Exception:
+                pass
             conn.row_factory = sqlite3.Row
             try:
                 yield conn
