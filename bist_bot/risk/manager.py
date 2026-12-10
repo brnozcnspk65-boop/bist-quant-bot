@@ -31,6 +31,9 @@ class TradePlan:
         return asdict(self)
 
 
+from typing import Any
+
+
 def build_trade_plan(
     entry_price: float,
     atr_value: float,
@@ -39,14 +42,36 @@ def build_trade_plan(
     equity_try: float = 250_000.0,
     regime_multiplier: float = 1.0,
     config: RiskConfig | None = None,
+    regime: Any | None = None,
 ) -> TradePlan:
     """Compute ATR + structure-aware Stop-Loss, TP1/TP2, and fixed-fractional BIST lot size."""
     cfg = config or RiskConfig()
     entry = max(float(entry_price), 0.01)
     atr_v = max(float(atr_value), entry * 0.01)
 
-    # ATR-based stop loss
-    atr_stop = entry - cfg.atr_stop_multiplier * atr_v
+    # Dynamic regime parameters
+    atr_stop_m = cfg.atr_stop_multiplier
+    tp1_r_m = cfg.tp1_r_multiple
+    eff_regime_mult = regime_multiplier
+
+    if regime is not None:
+        if hasattr(regime, "stop_atr_mult"):
+            atr_stop_m = float(getattr(regime, "stop_atr_mult"))
+        elif isinstance(regime, dict) and "stop_atr_mult" in regime:
+            atr_stop_m = float(regime["stop_atr_mult"])
+
+        if hasattr(regime, "target_atr_mult"):
+            tp1_r_m = float(getattr(regime, "target_atr_mult"))
+        elif isinstance(regime, dict) and "target_atr_mult" in regime:
+            tp1_r_m = float(regime["target_atr_mult"])
+
+        if hasattr(regime, "position_size_mult"):
+            eff_regime_mult = float(getattr(regime, "position_size_mult"))
+        elif isinstance(regime, dict) and "position_size_mult" in regime:
+            eff_regime_mult = float(regime["position_size_mult"])
+
+    # Dynamic ATR-based stop loss
+    atr_stop = entry - atr_stop_m * atr_v
 
     # Blend with nearest swing support if close enough to provide structural protection
     stop = atr_stop
@@ -66,7 +91,7 @@ def build_trade_plan(
     risk_per_share = max(entry - stop, 0.01)
     stop_pct = (risk_per_share / entry) * 100.0
 
-    tp1 = round(entry + cfg.tp1_r_multiple * risk_per_share, 2)
+    tp1 = round(entry + tp1_r_m * risk_per_share, 2)
     tp2 = round(entry + cfg.tp2_r_multiple * risk_per_share, 2)
 
     # If heavy resistance sits slightly below TP1, note it without breaking R/R floor
@@ -76,8 +101,9 @@ def build_trade_plan(
     rr1 = (tp1 - entry) / risk_per_share
     rr2 = (tp2 - entry) / risk_per_share
 
-    # Fixed fractional risk sizing adjusted by XU100 market regime
-    eff_risk_pct = cfg.risk_per_trade_pct * regime_multiplier
+    # Dynamic Volatility Targeting scaling factor
+    vol_target_scale = min(1.0, 0.035 / (atr_v / entry)) if entry > 0 else 1.0
+    eff_risk_pct = cfg.risk_per_trade_pct * eff_regime_mult * vol_target_scale
     risk_budget_try = equity_try * (eff_risk_pct / 100.0)
     shares_by_risk = int(risk_budget_try // risk_per_share)
 

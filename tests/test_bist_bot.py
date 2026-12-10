@@ -510,7 +510,7 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     # Health reports v6.2 UI + DB + AI engine
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "7.3"
+    assert h["ui_version"] == "7.4"
     assert "db_backend" in h and "ai_engine" in h
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -753,7 +753,7 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
 
     # 1. Health exposes ui_version 6.3 and active genome_version
     h = client.get("/api/health").json()
-    assert h["ui_version"] == "7.3"
+    assert h["ui_version"] == "7.4"
     assert h["genome_version"].startswith("6.3.")
 
     # 2. Level 1 — Strategy Genome Tournament API (Champion vs Challengers)
@@ -1338,6 +1338,45 @@ def test_ai_analyst_completeness_guard_and_token_budget(monkeypatch):
     # Verify non-G4 fallback requests use >= 2048 maxOutputTokens so thinking models never truncate
     non_g4_calls = [body for url, body in calls if "gemini-4" not in url]
     assert non_g4_calls and all(b["generationConfig"]["maxOutputTokens"] >= 2048 for b in non_g4_calls)
+
+
+def test_volatility_adaptive_regime_and_risk_engine():
+    from bist_bot.risk.manager import build_trade_plan
+    from bist_bot.strategy.breadth import MarketBreadth
+    from bist_bot.strategy.regime import evaluate_market_regime
+
+    # 1. Low Volatility Bull Market Test
+    low_vol_df = _make_trend_df(direction=0.002, bars=120, start_price=100.0)
+    breadth_strong = MarketBreadth(
+        universe_size=30, advancing=20, declining=8, unchanged=2,
+        advancing_pct=66.7, pct_above_ema21=70.0, pct_above_ema50=75.0,
+        pct_above_ema200=80.0, pct_supertrend_bull=70.0, pct_above_cloud=65.0,
+        avg_rsi=58.0, avg_score=35.0, breadth_state="STRONG_EXPANSION",
+        breadth_label_tr="Güçlü", summary_tr="",
+    )
+    regime_low = evaluate_market_regime(low_vol_df, breadth=breadth_strong)
+    assert regime_low.vol_regime in ("LOW_VOL", "NORMAL_VOL")
+    assert regime_low.detailed_regime.startswith("BULL")
+    assert regime_low.position_size_mult >= 0.8
+    assert regime_low.stop_atr_mult > 0
+    assert regime_low.target_atr_mult > 0
+
+    # 2. High Volatility / Crisis Market Test
+    high_vol_df = _make_trend_df(direction=-0.01, bars=120, start_price=100.0)
+    regime_high = evaluate_market_regime(high_vol_df, breadth=30.0)
+    assert regime_high.realized_vol_20g >= 0.0
+    assert regime_high.detailed_regime in ("BEAR_VOLATILE", "CRISIS_DEFENSIVE", "SIDEWAYS_CHOP", "BULL_HIGH_VOL")
+
+    # 3. Dynamic Trade Plan Sizing & Volatility Targeting Test
+    tp = build_trade_plan(entry_price=100.0, atr_value=2.0, equity_try=250000.0, regime=regime_low)
+    assert tp.entry_price == 100.0
+    assert tp.stop_loss < 100.0
+    assert tp.take_profit_1 > 100.0
+    assert tp.suggested_shares > 0
+
+    # High ATR triggers volatility targeting scaling
+    tp_high_vol = build_trade_plan(entry_price=100.0, atr_value=8.0, equity_try=250000.0, regime=regime_high)
+    assert tp_high_vol.suggested_shares < tp.suggested_shares
 
 
 

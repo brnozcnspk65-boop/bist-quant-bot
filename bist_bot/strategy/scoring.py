@@ -455,6 +455,7 @@ def score_symbol(
         equity_try=equity_try or risk_cfg.initial_capital_try,
         regime_multiplier=regime_mult,
         config=risk_cfg,
+        regime=regime,
     )
 
     sig, sig_tr = classify_signal(
@@ -597,6 +598,7 @@ def scan_universe_full(
 
     reports.sort(key=lambda r: r.composite_score, reverse=True)
     breadth = compute_market_breadth(reports)
+    regime = evaluate_market_regime(bench_daily.df, breadth=breadth)
     return regime, breadth, reports
 
 
