@@ -376,20 +376,26 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         public_url = _detect_public_base_url()
         bot_tok = os.getenv("TELEGRAM_BOT_TOKEN", "").strip() or cfg.telegram_bot_token
         if public_url.startswith("https://") and bot_tok and os.getenv("AUTO_REGISTER_WEBHOOK", "true").lower() == "true":
-            try:
-                bot = InteractiveTelegramBot(
-                    provider=live_provider,
-                    portfolio=portfolio,
-                    settings_store=settings_store,
-                    alerts_store=alerts_store,
-                    signal_tracker=signal_tracker,
-                    alpha_engine=alpha_engine,
-                    bot_token=bot_tok,
-                    config=cfg,
-                )
-                bot.register_webhook(public_url, secret_token=os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip())
-            except Exception as exc:
-                print(f"[BIST-BOT] Otomatik Telegram Webhook kaydı atlandı: {exc}")
+            async def _async_register_webhook():
+                try:
+                    await asyncio.to_thread(
+                        InteractiveTelegramBot(
+                            provider=live_provider,
+                            portfolio=portfolio,
+                            settings_store=settings_store,
+                            alerts_store=alerts_store,
+                            signal_tracker=signal_tracker,
+                            alpha_engine=alpha_engine,
+                            bot_token=bot_tok,
+                            config=cfg,
+                        ).register_webhook,
+                        public_url,
+                        secret_token=os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip(),
+                    )
+                except Exception as exc:
+                    print(f"[BIST-BOT] Otomatik Telegram Webhook kaydı atlandı: {exc}")
+
+            asyncio.create_task(_async_register_webhook())
 
         monitor_task: asyncio.Task | None = None
         if bot_tok and os.getenv("AUTO_ALERT_MONITOR", "true").lower() == "true":
@@ -465,7 +471,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.4",
+            "ui_version": "7.5",
             "genome_version": champ.get("genome_version", "6.3.0"),
             "universe_size": len(BIST_STOCKS),
             "market_open": _is_bist_session_open(),

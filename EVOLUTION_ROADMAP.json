@@ -188,6 +188,19 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-2"
+    },
+    {
+      "version": "7.5",
+      "date": "2026-12-10",
+      "tier": "STANDARD",
+      "goal": "v7.5 Bot Açılış Süresi & Bellek/Veritabanı Optimizasyonu — Bot açılış süresi (startup latency) optimize edildi: Evren kataloğu lazy-loading singleton ve önbellekleme ile hızlandırıldı, API lifespan başlatma görevleri non",
+      "files": [
+        "bist_bot/api/app.py",
+        "bist_bot/db.py",
+        "bist_bot/universe.py",
+        "tests/test_bist_bot.py"
+      ],
+      "outcome": "MERGED"
     }
   ]
 }
