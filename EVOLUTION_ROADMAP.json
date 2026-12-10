@@ -25,8 +25,9 @@
         "bist_bot/risk/manager.py",
         "tests/test_bist_bot.py"
       ],
-      "status": "PENDING",
-      "priority": 2
+      "status": "COMPLETED",
+      "priority": 2,
+      "last_version": "7.4"
     },
     {
       "id": "EPIC-3",
@@ -173,6 +174,20 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-1"
+    },
+    {
+      "version": "7.4",
+      "date": "2026-12-10",
+      "tier": "MAJOR",
+      "goal": "v7.4: Volatilite Adaptif Risk Motoru & Çoklu Piyasa Rejimi — EPIC-2 kapsamında XU100 gerçekleşen volatilite (20g/60g std dev) ve piyasa genişliği (breadth) birleşimiyle çoklu rejim (BULL_LOW_VOL, BULL_HIGH_VOL, SIDEWAYS_",
+      "files": [
+        "bist_bot/risk/manager.py",
+        "bist_bot/strategy/regime.py",
+        "bist_bot/strategy/scoring.py",
+        "tests/test_bist_bot.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-2"
     }
   ]
 }
