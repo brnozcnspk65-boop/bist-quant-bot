@@ -373,7 +373,9 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def _lifespan(_app: FastAPI):
+        # Non-blocking async background DB warmup & universe pre-cache tasks
         asyncio.create_task(asyncio.to_thread(warmup_db_connection, cfg.db_path))
+        asyncio.create_task(asyncio.to_thread(get_bist_stocks))
 
         public_url = _detect_public_base_url()
         bot_tok = os.getenv("TELEGRAM_BOT_TOKEN", "").strip() or cfg.telegram_bot_token
@@ -473,7 +475,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.6",
+            "ui_version": "7.7",
             "genome_version": champ.get("genome_version", "6.3.0"),
             "universe_size": len(BIST_STOCKS),
             "market_open": _is_bist_session_open(),

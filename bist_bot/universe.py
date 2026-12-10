@@ -180,11 +180,19 @@ _BIST_STOCKS_CACHE: list[StockInfo] | None = None
 _STOCK_MAP_CACHE: dict[str, StockInfo] | None = None
 
 
+@functools.lru_cache(maxsize=1)
+def _get_cached_stock_map_tuple() -> tuple[dict[str, StockInfo], list[StockInfo]]:
+    stocks = _load_all_stocks()
+    s_map = {s.symbol: s for s in stocks}
+    return s_map, stocks
+
+
 def get_bist_stocks() -> list[StockInfo]:
-    """Lazy load and cache BIST stocks catalog."""
+    """Lazy load and cache BIST stocks catalog with LRU pre-indexing."""
     global _BIST_STOCKS_CACHE
     if _BIST_STOCKS_CACHE is None:
-        _BIST_STOCKS_CACHE = _load_all_stocks()
+        _, stocks = _get_cached_stock_map_tuple()
+        _BIST_STOCKS_CACHE = stocks
     return _BIST_STOCKS_CACHE
 
 
@@ -192,7 +200,8 @@ def get_stock_map() -> dict[str, StockInfo]:
     """Lazy load and cache BIST stock lookup map."""
     global _STOCK_MAP_CACHE
     if _STOCK_MAP_CACHE is None:
-        _STOCK_MAP_CACHE = {s.symbol: s for s in get_bist_stocks()}
+        s_map, _ = _get_cached_stock_map_tuple()
+        _STOCK_MAP_CACHE = s_map
     return _STOCK_MAP_CACHE
 
 

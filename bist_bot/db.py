@@ -46,16 +46,16 @@ def get_db_backend_label() -> str:
 
 
 def warmup_db_connection(sqlite_path: Path | None = None) -> bool:
-    """Perform fast background database ping and connection pool warmup."""
+    """Perform fast non-blocking background database ping and connection pool warmup with tight timeout."""
     try:
         if is_postgres_active():
             import psycopg
-            conn = psycopg.connect(get_database_url(), timeout=3)
+            conn = psycopg.connect(get_database_url(), connect_timeout=2)
             conn.close()
             return True
         elif sqlite_path:
             sqlite_path.parent.mkdir(parents=True, exist_ok=True)
-            with sqlite3.connect(sqlite_path) as conn:
+            with sqlite3.connect(sqlite_path, timeout=1.0) as conn:
                 conn.execute("SELECT 1")
             return True
     except Exception:

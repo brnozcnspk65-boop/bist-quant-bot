@@ -215,6 +215,19 @@
         "tests/test_bist_bot.py"
       ],
       "outcome": "MERGED"
+    },
+    {
+      "version": "7.7",
+      "date": "2026-12-10",
+      "tier": "STANDARD",
+      "goal": "v7.7 Bot Başlatma Performans Mimarisinin Geliştirilmesi — FastAPI Lifespan mimarisi altındaki veritabanı ısındırma ve evren indeksleme işlemleri non-blocking asenkron arka plan görevlerine devredildi. DB bağlantı zaman a",
+      "files": [
+        "bist_bot/api/app.py",
+        "bist_bot/db.py",
+        "bist_bot/universe.py",
+        "tests/test_bist_bot.py"
+      ],
+      "outcome": "MERGED"
     }
   ]
 }

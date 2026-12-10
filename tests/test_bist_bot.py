@@ -510,7 +510,7 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     # Health reports v6.2 UI + DB + AI engine
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "7.6"
+    assert h["ui_version"] == "7.7"
     assert "db_backend" in h and "ai_engine" in h
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -753,7 +753,7 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
 
     # 1. Health exposes ui_version 6.3 and active genome_version
     h = client.get("/api/health").json()
-    assert h["ui_version"] == "7.6"
+    assert h["ui_version"] == "7.7"
     assert h["genome_version"].startswith("6.3.")
 
     # 2. Level 1 — Strategy Genome Tournament API (Champion vs Challengers)
@@ -1381,6 +1381,7 @@ def test_volatility_adaptive_regime_and_risk_engine():
 
 def test_startup_latency_and_lazy_universe(tmp_path: Path):
     import time
+    from bist_bot.db import warmup_db_connection
     from bist_bot.universe import get_bist_stocks, get_stock_info
     from bist_bot.api.app import create_app
     from bist_bot.config import BotConfig
@@ -1394,7 +1395,10 @@ def test_startup_latency_and_lazy_universe(tmp_path: Path):
     info = get_stock_info("THYAO")
     assert info.symbol == "THYAO" and info.is_bist30 is True
 
-    cfg = BotConfig(db_path=tmp_path / "lat.db", cache_db_path=tmp_path / "lat_cache.db")
+    db_p = tmp_path / "lat.db"
+    assert warmup_db_connection(db_p) is True
+
+    cfg = BotConfig(db_path=db_p, cache_db_path=tmp_path / "lat_cache.db")
     t_app = time.perf_counter()
     app = create_app(config=cfg)
     app_dt = time.perf_counter() - t_app
