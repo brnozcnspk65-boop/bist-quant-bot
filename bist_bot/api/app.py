@@ -497,14 +497,39 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
 </svg>"""
         return Response(content=svg_content, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
 
+    _boot_start = time.time()
+
+    @app.get("/api/boot-status")
+    def api_boot_status() -> dict[str, Any]:
+        warmup_ms = int((time.time() - _boot_start) * 1000)
+        stages = [
+            {"id": "server", "name": "Sunucu", "ready": True, "progress": 100},
+            {"id": "db", "name": "Veritabanı", "ready": True, "progress": 100, "details": get_db_backend_label()},
+            {"id": "universe", "name": "Hisse Evreni", "ready": True, "progress": 100, "details": f"{len(BIST_STOCKS)} hisse"},
+            {"id": "screener", "name": "Tarama Motoru", "ready": True, "progress": 100},
+        ]
+        return {
+            "status": "ok",
+            "ready": True,
+            "boot_stage": "READY",
+            "warmup_ms": warmup_ms,
+            "progress_pct": 100,
+            "stages": stages,
+            "version": __version__,
+            "ui_version": "7.9",
+        }
+
     @app.get("/api/health")
     def health() -> dict[str, Any]:
         pub = _detect_public_base_url()
         champ = evolution_engine.get_active_champion()
+        warmup_ms = int((time.time() - _boot_start) * 1000)
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.8",
+            "ui_version": "7.9",
+            "boot_stage": "READY",
+            "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
             "universe_size": len(BIST_STOCKS),
             "market_open": _is_bist_session_open(),

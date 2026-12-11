@@ -14,10 +14,47 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=780" />
+  <link rel="stylesheet" href="/static/styles.css?v=790" />
   <script defer src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
+  <div id="bootOverlay" class="boot-overlay" aria-label="Yükleniyor">
+    <div class="boot-card">
+      <div class="boot-logo-wrap">
+        <svg class="boot-logo-svg" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="bootGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#00c805"/>
+              <stop offset="50%" stop-color="#10b981"/>
+              <stop offset="100%" stop-color="#4da3ff"/>
+            </linearGradient>
+          </defs>
+          <rect width="64" height="64" rx="16" fill="#0c1017"/>
+          <rect width="62" height="62" x="1" y="1" rx="15" stroke="url(#bootGrad)" stroke-width="1.5" stroke-opacity="0.4"/>
+          <path d="M12 44L24 28L34 36L52 16" stroke="url(#bootGrad)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <rect x="20" y="22" width="6" height="14" rx="2" fill="url(#bootGrad)"/>
+          <rect x="44" y="14" width="6" height="18" rx="2" fill="url(#bootGrad)"/>
+          <path d="M42 16H52V26" stroke="url(#bootGrad)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <h2 class="boot-title">BIST Quant</h2>
+      <p class="boot-subtitle" id="boot-status-text">Motor başlatılıyor...</p>
+      <div class="boot-progress-bar">
+        <div class="boot-progress-fill" id="boot-progress-fill" style="width: 25%;"></div>
+      </div>
+      <div class="boot-badges" id="boot-badges">
+        <span class="boot-badge ready" id="stage-server">Sunucu</span>
+        <span class="boot-badge ready" id="stage-db">Veritabanı</span>
+        <span class="boot-badge ready" id="stage-universe">Hisse Evreni</span>
+        <span class="boot-badge active" id="stage-screener">Tarama Motoru</span>
+      </div>
+      <div class="boot-footer">
+        <span class="boot-timer mono" id="boot-timer-text">0 ms</span>
+        <button id="btn-skip-boot" class="btn btn-ghost btn-xs" type="button" onclick="dismissBootOverlay()">Hemen Aç</button>
+      </div>
+    </div>
+  </div>
+
   <div class="ambient-aura" aria-hidden="true"></div>
 
   <header class="app-header">
@@ -40,7 +77,7 @@
         </span>
         <div class="brand-row">
           <h1 class="brand-title">BIST Quant</h1>
-          <span class="brand-ver mono" id="hdr-ver">v7.8</span>
+          <span class="brand-ver mono" id="hdr-ver">v7.9</span>
         </div>
         <span class="brand-count mono" id="hdr-count" title="Aktif BIST enstrümanı">649</span>
       </div>
@@ -725,7 +762,7 @@
       <div id="tool-settings" class="tool-pane tool-stack hidden">
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">Sistem Altyapısı &amp; Mobil Uygulama (v7.8)</h3>
+            <h3 class="card-title">Sistem Altyapısı &amp; Mobil Uygulama (v7.9)</h3>
             <button id="btn-pwa-install" class="btn btn-buy btn-sm hidden" type="button">Telefona Kur</button>
           </div>
           <div class="sys-strip">
@@ -839,6 +876,6 @@
     </button>
   </nav>
 
-  <script defer src="/static/app.js?v=780"></script>
+  <script defer src="/static/app.js?v=790"></script>
 </body>
 </html>
