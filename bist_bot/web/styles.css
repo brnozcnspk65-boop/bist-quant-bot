@@ -371,6 +371,34 @@ body {
 .flex-1 { flex: 1; min-width: 180px; }
 .preset-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .upper-input { text-transform: uppercase; font-weight: 700; }
+.note-area {
+  width: 100%;
+  min-height: 80px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  padding: 10px;
+  font-family: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+.note-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  background: #fbbf24;
+  color: #000;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  margin-left: 6px;
+  cursor: help;
+  flex-shrink: 0;
+}
+.btn-xs { padding: 3px 8px; font-size: 11px; border-radius: 6px; }
 
 /* ---------------- FRAMELESS MARKET HERO + LIVE RADIAL MOOD GAUGE ---------------- */
 .market-hero {

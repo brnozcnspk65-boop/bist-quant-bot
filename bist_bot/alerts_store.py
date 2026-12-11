@@ -91,6 +91,15 @@ class AlertsStore:
                     sent_at REAL NOT NULL
                 )
                 """,
+                """
+                CREATE TABLE IF NOT EXISTS favorite_notes (
+                    chat_id TEXT NOT NULL,
+                    symbol TEXT NOT NULL,
+                    note TEXT NOT NULL,
+                    updated_at REAL NOT NULL,
+                    PRIMARY KEY (chat_id, symbol)
+                )
+                """,
             ]
         )
         try:
@@ -522,4 +531,34 @@ class AlertsStore:
                 (key, now),
             )
         return True
+
+    def get_favorite_notes(self, chat_id: str | None = None) -> dict[str, str]:
+        cid = self._clean_chat(chat_id)
+        rows = self.db.fetchall("SELECT symbol, note FROM favorite_notes WHERE chat_id = ?", (cid,))
+        return {str(r["symbol"]): str(r["note"]) for r in rows}
+
+    def save_favorite_note(self, symbol: str, note: str, chat_id: str | None = None) -> bool:
+        cid = self._clean_chat(chat_id)
+        sym = normalize_symbol(symbol)
+        now = time.time()
+        if not note.strip():
+            return self.delete_favorite_note(sym, cid)
+        if self.db.use_pg:
+            self.db.execute(
+                "INSERT INTO favorite_notes (chat_id, symbol, note, updated_at) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT (chat_id, symbol) DO UPDATE SET note = EXCLUDED.note, updated_at = EXCLUDED.updated_at",
+                (cid, sym, note, now),
+            )
+        else:
+            self.db.execute(
+                "INSERT OR REPLACE INTO favorite_notes (chat_id, symbol, note, updated_at) VALUES (?, ?, ?, ?)",
+                (cid, sym, note, now),
+            )
+        return True
+
+    def delete_favorite_note(self, symbol: str, chat_id: str | None = None) -> bool:
+        cid = self._clean_chat(chat_id)
+        sym = normalize_symbol(symbol)
+        cnt = self.db.execute("DELETE FROM favorite_notes WHERE chat_id = ? AND symbol = ?", (cid, sym))
+        return cnt > 0
 

@@ -185,6 +185,12 @@ class AlertCreateRequest(BaseModel):
     chat_id: str | None = None
 
 
+class FavoriteNoteRequest(BaseModel):
+    symbol: str = Field(..., examples=["THYAO"])
+    note: str = Field(..., max_length=500)
+    chat_id: str | None = None
+
+
 class CustomScreenerRequest(BaseModel):
     query: str = ""
     market: str = "ALL"
@@ -473,7 +479,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.6",
+            "ui_version": "7.7",
             "genome_version": champ.get("genome_version", "6.3.0"),
             "universe_size": len(BIST_STOCKS),
             "market_open": _is_bist_session_open(),
@@ -813,6 +819,20 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             except Exception:
                 pass
         return card
+
+    @app.get("/api/favorites/notes")
+    def api_get_favorite_notes(chat_id: str | None = None) -> dict[str, Any]:
+        return {"notes": alerts_store.get_favorite_notes(chat_id)}
+
+    @app.post("/api/favorites/notes")
+    def api_save_favorite_note(req: FavoriteNoteRequest) -> dict[str, Any]:
+        ok = alerts_store.save_favorite_note(req.symbol, req.note, req.chat_id)
+        return {"ok": ok, "symbol": req.symbol}
+
+    @app.delete("/api/favorites/notes/{symbol}")
+    def api_delete_favorite_note(symbol: str, chat_id: str | None = None) -> dict[str, Any]:
+        ok = alerts_store.delete_favorite_note(symbol, chat_id)
+        return {"ok": ok, "symbol": symbol}
 
     @app.get("/api/alpha/picks")
     def api_alpha_picks(

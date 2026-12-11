@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=760" />
+  <link rel="stylesheet" href="/static/styles.css?v=770" />
   <script defer src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -31,7 +31,7 @@
         </span>
         <div class="brand-row">
           <h1 class="brand-title">BIST Quant</h1>
-          <span class="brand-ver mono" id="hdr-ver">v7.6</span>
+          <span class="brand-ver mono" id="hdr-ver">v7.7</span>
         </div>
         <span class="brand-count mono" id="hdr-count" title="Aktif BIST enstrümanı">649</span>
       </div>
@@ -716,7 +716,7 @@
       <div id="tool-settings" class="tool-pane tool-stack hidden">
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">Sistem Altyapısı &amp; Mobil Uygulama (v7.6)</h3>
+            <h3 class="card-title">Sistem Altyapısı &amp; Mobil Uygulama (v7.7)</h3>
             <button id="btn-pwa-install" class="btn btn-buy btn-sm hidden" type="button">Telefona Kur</button>
           </div>
           <div class="sys-strip">
@@ -757,6 +757,22 @@
               <input id="sub-evening-chk" type="checkbox" />
               <span><strong>18:15 Kapanış Özeti</strong> — Portföy P&amp;L + Sinyal Karnesi</span>
             </label>
+          </div>
+        </div>
+        <div class="card card-stack" id="an-note-card">
+          <div class="card-header">
+            <h3 class="card-title title-with-ico">
+              <svg class="ico-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+              <span>Kişisel Not</span>
+            </h3>
+            <button id="btn-save-note" class="btn btn-primary btn-sm" type="button">Kaydet</button>
+          </div>
+          <textarea id="an-note-input" class="note-area" placeholder="Hisse hakkında stratejinizi veya notunuzu buraya yazın..."></textarea>
+          <div class="preset-row">
+            <button class="btn btn-ghost btn-xs note-tag" data-tag="Bilanço bekleniyor" type="button">Bilanço</button>
+            <button class="btn btn-ghost btn-xs note-tag" data-tag="Kırılım takip" type="button">Kırılım</button>
+            <button class="btn btn-ghost btn-xs note-tag" data-tag="Kademeli alım" type="button">Kademeli</button>
+            <button id="btn-del-note" class="btn btn-ghost btn-xs neg" type="button">Sil</button>
           </div>
         </div>
         <div class="card">
@@ -814,6 +830,6 @@
     </button>
   </nav>
 
-  <script defer src="/static/app.js?v=760"></script>
+  <script defer src="/static/app.js?v=770"></script>
 </body>
 </html>
