@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -472,6 +472,31 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     def _get_provider(demo: bool = False):
         return demo_provider if demo else live_provider
 
+    @app.get("/api/brand/logo.svg")
+    def api_brand_logo_svg() -> Response:
+        svg_content = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <linearGradient id="bqGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00c805"/>
+      <stop offset="50%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#4da3ff"/>
+    </linearGradient>
+    <filter id="bqGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="2" result="blur"/>
+      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+    </filter>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="#0c1017"/>
+  <rect width="62" height="62" x="1" y="1" rx="15" stroke="url(#bqGrad)" stroke-width="1.5" stroke-opacity="0.4"/>
+  <g filter="url(#bqGlow)">
+    <path d="M12 44L24 28L34 36L52 16" stroke="url(#bqGrad)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="20" y="22" width="6" height="14" rx="2" fill="url(#bqGrad)"/>
+    <rect x="44" y="14" width="6" height="18" rx="2" fill="url(#bqGrad)"/>
+    <path d="M42 16H52V26" stroke="url(#bqGrad)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>"""
+        return Response(content=svg_content, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
+
     @app.get("/api/health")
     def health() -> dict[str, Any]:
         pub = _detect_public_base_url()
@@ -479,7 +504,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.7",
+            "ui_version": "7.8",
             "genome_version": champ.get("genome_version", "6.3.0"),
             "universe_size": len(BIST_STOCKS),
             "market_open": _is_bist_session_open(),

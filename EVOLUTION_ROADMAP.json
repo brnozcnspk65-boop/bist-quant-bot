@@ -130,7 +130,7 @@
       ],
       "status": "IN_PROGRESS",
       "priority": 10,
-      "last_version": "7.7"
+      "last_version": "7.8"
     }
   ],
   "history": [
@@ -226,6 +226,20 @@
         "bist_bot/alerts_store.py",
         "bist_bot/api/app.py",
         "bist_bot/web/app.js",
+        "bist_bot/web/index.html",
+        "bist_bot/web/styles.css",
+        "tests/test_bist_bot.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-10"
+    },
+    {
+      "version": "7.8",
+      "date": "2026-12-11",
+      "tier": "STANDARD",
+      "goal": "Vektörel SVG Logo & Marka Kimliği Entegrasyonu — BIST Quant için modern boğa ve mum grafik harmanından oluşan yüksek çözünürlüklü vektörel SVG logosu web arayüzüne entegre edildi. CSS mikro-animasyonlar ve neon parıltı e",
+      "files": [
+        "bist_bot/api/app.py",
         "bist_bot/web/index.html",
         "bist_bot/web/styles.css",
         "tests/test_bist_bot.py"

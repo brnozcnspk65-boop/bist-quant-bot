@@ -200,17 +200,24 @@ body {
 }
 
 .brand-mark {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border-radius: 10px;
-  background: linear-gradient(145deg, #10b981, #059669);
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.32);
   color: #ffffff;
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.25);
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.2);
+  transition: transform 220ms var(--ease), box-shadow 220ms var(--ease), border-color 220ms var(--ease);
 }
-.brand-mark svg { width: 18px; height: 18px; }
+.brand:hover .brand-mark {
+  transform: scale(1.06) rotate(-2deg);
+  box-shadow: 0 0 20px rgba(16, 185, 129, 0.45);
+  border-color: rgba(77, 163, 255, 0.6);
+}
+.brand-mark svg { width: 22px; height: 22px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.4)); }
 
 .brand-row { display: flex; align-items: center; gap: 6px; }
 .brand-title {

@@ -203,6 +203,21 @@ def test_fastapi_v3_endpoints_demo_mode(tmp_path: Path):
     assert csv_resp.status_code == 200 and "Sembol;Şirket" in csv_resp.text
 
 
+def test_brand_logo_svg_endpoint_and_html(tmp_path: Path):
+    cfg = BotConfig(db_path=tmp_path / "brand.db", cache_db_path=tmp_path / "brand_cache.db")
+    client = TestClient(create_app(config=cfg))
+
+    res = client.get("/api/brand/logo.svg")
+    assert res.status_code == 200
+    assert "image/svg+xml" in res.headers.get("content-type", "")
+    assert "<svg" in res.text and "bqGrad" in res.text
+
+    index_path = Path(__file__).resolve().parent.parent / "bist_bot" / "web" / "index.html"
+    if index_path.exists():
+        html_content = index_path.read_text(encoding="utf-8")
+        assert "bq-logo-svg" in html_content
+
+
 def test_all_bist_649_screener_and_submarkets(tmp_path: Path):
     assert len(BIST_STOCKS) >= 640
     syms = {s.symbol for s in BIST_STOCKS}
@@ -519,7 +534,7 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     # Health reports v6.2 UI + DB + AI engine
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "7.7"
+    assert h["ui_version"] == "7.8"
     assert "db_backend" in h and "ai_engine" in h
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -762,7 +777,7 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
 
     # 1. Health exposes ui_version 6.3 and active genome_version
     h = client.get("/api/health").json()
-    assert h["ui_version"] == "7.7"
+    assert h["ui_version"] == "7.8"
     assert h["genome_version"].startswith("6.3.")
 
     # 2. Level 1 — Strategy Genome Tournament API (Champion vs Challengers)

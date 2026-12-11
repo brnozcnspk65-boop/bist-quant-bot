@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=770" />
+  <link rel="stylesheet" href="/static/styles.css?v=780" />
   <script defer src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -23,15 +23,24 @@
   <header class="app-header">
     <div class="header-inner">
       <div class="brand" onclick="switchView('market')" role="button" tabindex="0">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 16.5L9.5 11L13.5 14L20 7.5" />
-            <path d="M15.5 7.5H20V12" />
+        <span class="brand-mark" aria-hidden="true" title="BIST Quant">
+          <svg class="bq-logo-svg" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="hdrBqGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#00c805"/>
+                <stop offset="50%" stop-color="#10b981"/>
+                <stop offset="100%" stop-color="#4da3ff"/>
+              </linearGradient>
+            </defs>
+            <path d="M4 22L11 14L16 18L26 6" stroke="url(#hdrBqGrad)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <rect x="9.5" y="10" width="3" height="8" rx="1" fill="url(#hdrBqGrad)"/>
+            <rect x="22.5" y="5" width="3" height="10" rx="1" fill="url(#hdrBqGrad)"/>
+            <path d="M22 6L28 6L28 12" stroke="url(#hdrBqGrad)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </span>
         <div class="brand-row">
           <h1 class="brand-title">BIST Quant</h1>
-          <span class="brand-ver mono" id="hdr-ver">v7.7</span>
+          <span class="brand-ver mono" id="hdr-ver">v7.8</span>
         </div>
         <span class="brand-count mono" id="hdr-count" title="Aktif BIST enstrümanı">649</span>
       </div>
@@ -716,7 +725,7 @@
       <div id="tool-settings" class="tool-pane tool-stack hidden">
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">Sistem Altyapısı &amp; Mobil Uygulama (v7.7)</h3>
+            <h3 class="card-title">Sistem Altyapısı &amp; Mobil Uygulama (v7.8)</h3>
             <button id="btn-pwa-install" class="btn btn-buy btn-sm hidden" type="button">Telefona Kur</button>
           </div>
           <div class="sys-strip">
@@ -830,6 +839,6 @@
     </button>
   </nav>
 
-  <script defer src="/static/app.js?v=770"></script>
+  <script defer src="/static/app.js?v=780"></script>
 </body>
 </html>
