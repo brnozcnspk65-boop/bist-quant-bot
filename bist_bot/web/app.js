@@ -5,8 +5,43 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v78";
+  const CACHE_KEY = "bistq_mkt_v79";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
+
+  let _bootDismissed = false;
+  const _bootStartTime = window.performance ? window.performance.now() : Date.now();
+
+  function updateBootTelemetry(pct, text, stageDone = null) {
+    const fill = $("#boot-progress-fill");
+    const stText = $("#boot-status-text");
+    const tmText = $("#boot-timer-text");
+    if (fill) fill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+    if (stText && text) stText.textContent = text;
+    if (tmText) {
+      const elapsed = Math.round((window.performance ? window.performance.now() : Date.now()) - _bootStartTime);
+      tmText.textContent = `${elapsed} ms`;
+    }
+    if (stageDone) {
+      const b = $(`#stage-${stageDone}`);
+      if (b) {
+        b.classList.remove("active");
+        b.classList.add("ready");
+      }
+    }
+  }
+
+  function dismissBootOverlay() {
+    if (_bootDismissed) return;
+    _bootDismissed = true;
+    updateBootTelemetry(100, "Hazır!", "screener");
+    const overlay = $("#bootOverlay");
+    if (overlay) {
+      overlay.classList.add("hidden");
+      setTimeout(() => { try { overlay.remove(); } catch(e) {} }, 350);
+    }
+  }
+  window.dismissBootOverlay = dismissBootOverlay;
+  setTimeout(() => dismissBootOverlay(), 3200);
   const FAV_META_KEY = "bistq_favmeta_v61";
   const FAV_NOTES_KEY = "bistq_favnotes_v77";
   const CACHE_TTL_OPEN_MS = 18 * 1000;
@@ -4295,7 +4330,7 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v7.8";
+    if (hdrVer) hdrVer.textContent = "v7.9";
     const tgScheme = tg?.initData ? tg?.colorScheme : null;
     const savedTheme = localStorage.getItem("bistq_theme") || tgScheme || "dark";
     applyTheme(savedTheme);

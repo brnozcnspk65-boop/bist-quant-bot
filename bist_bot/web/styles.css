@@ -2042,3 +2042,114 @@ input:focus {
   .m-right { min-width: 76px; }
   .m-px { font-size: 13.8px; }
 }
+
+/* ---------------- FAST-BOOT SPLASH & TELEMETRY OVERLAY ---------------- */
+.boot-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: #050608;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  transition: opacity 300ms ease, visibility 300ms ease;
+}
+.boot-overlay.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.boot-card {
+  width: 100%;
+  max-width: 380px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 24px;
+  padding: 28px 24px;
+  box-shadow: 0 24px 60px rgba(0,0,0,0.8), 0 0 0 1px rgba(255,255,255,0.08);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+}
+.boot-logo-wrap {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 2px;
+  animation: bootPulse 2s ease-in-out infinite;
+}
+.boot-logo-svg { width: 64px; height: 64px; }
+@keyframes bootPulse {
+  0%, 100% { transform: scale(1); filter: drop-shadow(0 0 12px rgba(16, 185, 129, 0.3)); }
+  50% { transform: scale(1.05); filter: drop-shadow(0 0 24px rgba(77, 163, 255, 0.5)); }
+}
+.boot-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--text);
+}
+.boot-subtitle {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  min-height: 20px;
+}
+.boot-progress-bar {
+  width: 100%;
+  height: 6px;
+  background: var(--surface-2);
+  border-radius: 999px;
+  overflow: hidden;
+  position: relative;
+}
+.boot-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #00c805, #10b981, #4da3ff);
+  border-radius: 999px;
+  transition: width 250ms ease-out;
+}
+.boot-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  margin-top: 4px;
+}
+.boot-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  border: 1px solid var(--border-hairline);
+  transition: all 200ms ease;
+}
+.boot-badge.ready {
+  background: var(--buy-soft);
+  color: var(--buy-ink);
+  border-color: var(--buy-border);
+}
+.boot-badge.active {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-color: var(--primary-border);
+  animation: livePulse 1.5s infinite;
+}
+.boot-footer {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-hairline);
+}
+.boot-timer {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}

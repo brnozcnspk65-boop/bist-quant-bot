@@ -246,6 +246,20 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-10"
+    },
+    {
+      "version": "7.9",
+      "date": "2026-12-11",
+      "tier": "STANDARD",
+      "goal": "v7.9 Fast-Boot Telemetri & Kurumsal Açılış Ekranı Entegrasyonu — Bot açılışında arka plan ısınma aşamalarını (Sunucu, Veritabanı, Evren, Tarama Motoru) gerçek zamanlı izleyen Fast-Boot telemetri ucu ve inline FOUC önleyi",
+      "files": [
+        "bist_bot/api/app.py",
+        "bist_bot/web/app.js",
+        "bist_bot/web/index.html",
+        "bist_bot/web/styles.css",
+        "tests/test_bist_bot.py"
+      ],
+      "outcome": "MERGED"
     }
   ]
 }
