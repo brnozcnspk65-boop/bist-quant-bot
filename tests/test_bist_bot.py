@@ -386,6 +386,15 @@ def test_watchlist_alerts_and_telegram_alarm_commands(tmp_path: Path):
     d = client.delete(f"/api/alerts/{al_id}?chat_id=u1")
     assert d.status_code == 200 and d.json()["deleted"] is True
 
+    # Favorite Notes REST CRUD
+    n_res = client.post("/api/favorites/notes", json={"symbol": "THYAO", "note": "API Note", "chat_id": "u1"}).json()
+    assert n_res["ok"] is True
+    n_list = client.get("/api/favorites/notes?chat_id=u1").json()
+    assert n_list["notes"]["THYAO"] == "API Note"
+    client.delete("/api/favorites/notes/THYAO?chat_id=u1")
+    n_list2 = client.get("/api/favorites/notes?chat_id=u1").json()
+    assert "THYAO" not in n_list2["notes"]
+
     # Watchlist BUY flip detection
     store = AlertsStore(db_path=tmp_path / "flip.db")
     store.add_watchlist("ASELS", chat_id="12345", added_price=70.0)
@@ -510,7 +519,7 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     # Health reports v6.2 UI + DB + AI engine
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "7.6"
+    assert h["ui_version"] == "7.7"
     assert "db_backend" in h and "ai_engine" in h
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -753,7 +762,7 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
 
     # 1. Health exposes ui_version 6.3 and active genome_version
     h = client.get("/api/health").json()
-    assert h["ui_version"] == "7.6"
+    assert h["ui_version"] == "7.7"
     assert h["genome_version"].startswith("6.3.")
 
     # 2. Level 1 — Strategy Genome Tournament API (Champion vs Challengers)

@@ -128,8 +128,9 @@
         "bist_bot/web/app.js",
         "tests/test_bist_bot.py"
       ],
-      "status": "PENDING",
-      "priority": 10
+      "status": "IN_PROGRESS",
+      "priority": 10,
+      "last_version": "7.7"
     }
   ],
   "history": [
@@ -215,6 +216,22 @@
         "tests/test_bist_bot.py"
       ],
       "outcome": "MERGED"
+    },
+    {
+      "version": "7.7",
+      "date": "2026-12-11",
+      "tier": "STANDARD",
+      "goal": "v7.7: Favori Hisse Notları & Kişisel Strateji Rozeti — Favori hisselere kişisel not ekleme, düzenleme ve silme mimarisi eklendi. Hisse kartlarında ve detay ekranında sarı not rozeti ile görsel zenginleştirme sağlandı.",
+      "files": [
+        "bist_bot/alerts_store.py",
+        "bist_bot/api/app.py",
+        "bist_bot/web/app.js",
+        "bist_bot/web/index.html",
+        "bist_bot/web/styles.css",
+        "tests/test_bist_bot.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-10"
     }
   ]
 }

@@ -5,9 +5,10 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v76";
+  const CACHE_KEY = "bistq_mkt_v77";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
   const FAV_META_KEY = "bistq_favmeta_v61";
+  const FAV_NOTES_KEY = "bistq_favnotes_v77";
   const CACHE_TTL_OPEN_MS = 18 * 1000;
   const CACHE_TTL_CLOSED_MS = 180 * 1000;
   const BATCH_SIZE = 30;
@@ -53,6 +54,44 @@
     return m;
   }
 
+  function loadLocalFavNotes() {
+    try {
+      const obj = JSON.parse(localStorage.getItem(FAV_NOTES_KEY) || "{}");
+      if (obj && typeof obj === "object") {
+        for (const [k, v] of Object.entries(obj)) {
+          state.favNotes.set(String(k).toUpperCase(), String(v));
+        }
+      }
+    } catch { /* ignore */ }
+  }
+
+  function saveLocalFavNotes() {
+    try {
+      const obj = Object.fromEntries(state.favNotes);
+      localStorage.setItem(FAV_NOTES_KEY, JSON.stringify(obj));
+    } catch { /* ignore */ }
+  }
+
+  function updateNoteBadges() {
+    $$("[data-sym]").forEach((el) => {
+      const sym = el.dataset.sym;
+      const hasNote = state.favNotes.has(sym);
+      let badge = el.querySelector(".note-badge");
+      if (hasNote) {
+        if (!badge) {
+          badge = document.createElement("span");
+          badge.className = "note-badge";
+          badge.textContent = "N";
+          const target = el.querySelector(".sym-avatar") || el.querySelector(".brand-row") || el.firstChild;
+          if (target) target.appendChild(badge);
+        }
+        badge.title = state.favNotes.get(sym);
+      } else if (badge) {
+        badge.remove();
+      }
+    });
+  }
+
   const state = {
     view: "market",
     ccy: localStorage.getItem("bistq_ccy") === "USD" ? "USD" : "TRY",
@@ -70,6 +109,7 @@
     itemMap: new Map(),
     favorites: loadLocalFavs(),
     favMeta: loadLocalFavMeta(),
+    favNotes: new Map(),
     alphaOpen: false,
     catTab: "dividends",
     catalystsData: null,
@@ -427,8 +467,15 @@
       if (Array.isArray(res.symbols)) {
         res.symbols.forEach((s) => state.favorites.add(String(s).toUpperCase()));
       }
+      const notesRes = await api(`/api/favorites/notes?chat_id=${encodeURIComponent(state.chatId)}`);
+      if (notesRes.notes) {
+        Object.entries(notesRes.notes).forEach(([s, n]) => state.favNotes.set(s, n));
+        saveLocalFavNotes();
+      }
       saveLocalFavs();
       updateQuickCounts();
+      updateAnalyzeFavButton();
+      updateNoteBadges();
       updateAnalyzeFavButton();
       if (state.hlTab === "FAV") renderHighlights();
       if (state.items.length) renderStockList(true);
@@ -475,6 +522,7 @@
     } else if (state.items.length) {
       renderStockList(true);
     }
+    updateNoteBadges();
 
     const pxNote = !wasFav && curPx && curPx > 0 ? ` (${fmtPx(curPx)})` : "";
     toast(
@@ -3820,6 +3868,7 @@
     $("#f-sort")?.addEventListener("change", (e) => {
       state.fSort = e.target.value;
       applyFiltersAndRender(false);
+      setTimeout(updateNoteBadges, 100);
     });
     $("#btn-clear-filters")?.addEventListener("click", clearAllFilters);
     $("#btn-sync-cat")?.addEventListener("click", async () => {
@@ -3834,7 +3883,11 @@
 
     $("#hl-strip")?.addEventListener("click", (e) => {
       const card = e.target.closest("[data-sym]");
-      if (card) openAnalyze(card.dataset.sym);
+      if (card) {
+        const sym = card.dataset.sym;
+        openAnalyze(sym);
+        if ($("#an-note-input")) $("#an-note-input").value = state.favNotes.get(sym) || "";
+      }
     });
     $("#stock-list-container")?.addEventListener("click", (e) => {
       const favBtn = e.target.closest("[data-fav-sym]");
@@ -3844,18 +3897,63 @@
         return;
       }
       const row = e.target.closest("[data-sym]");
-      if (row) openAnalyze(row.dataset.sym);
+      if (row) {
+        const sym = row.dataset.sym;
+        openAnalyze(sym);
+        if ($("#an-note-input")) $("#an-note-input").value = state.favNotes.get(sym) || "";
+      }
     });
     $("#btn-load-more")?.addEventListener("click", () => renderStockList(false));
 
     // Analyze view events
     $("#btn-an-go")?.addEventListener("click", () => {
-      loadAnalysis($("#an-sym-input")?.value || state.activeSymbol, state.activeTf, false);
+      const sym = ($("#an-sym-input")?.value || state.activeSymbol).toUpperCase();
+      loadAnalysis(sym, state.activeTf, false);
+      if ($("#an-note-input")) $("#an-note-input").value = state.favNotes.get(sym) || "";
     });
     $("#an-sym-input")?.addEventListener("keydown", (e) => {
       if (e.key === "Enter") loadAnalysis($("#an-sym-input").value, state.activeTf, false);
     });
     $("#btn-an-fav")?.addEventListener("click", () => toggleFavorite(state.activeSymbol));
+    $("#btn-save-note")?.addEventListener("click", async () => {
+      const sym = state.activeSymbol;
+      const note = $("#an-note-input")?.value?.trim() || "";
+      try {
+        await api("/api/favorites/notes", {
+          method: "POST",
+          body: JSON.stringify({ symbol: sym, note, chat_id: state.chatId })
+        });
+        if (note) state.favNotes.set(sym, note);
+        else state.favNotes.delete(sym);
+        saveLocalFavNotes();
+        toast("Not kaydedildi", "success");
+        updateNoteBadges();
+      } catch (err) {
+        toast(`Hata: ${err.message}`, "error");
+      }
+    });
+    $("#btn-del-note")?.addEventListener("click", async () => {
+      const sym = state.activeSymbol;
+      try {
+        await api(`/api/favorites/notes/${sym}?chat_id=${encodeURIComponent(state.chatId)}`, { method: "DELETE" });
+        state.favNotes.delete(sym);
+        saveLocalFavNotes();
+        if ($("#an-note-input")) $("#an-note-input").value = "";
+        toast("Not silindi", "info");
+        updateNoteBadges();
+      } catch (err) {
+        toast(`Hata: ${err.message}`, "error");
+      }
+    });
+    $$(".note-tag").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const inp = $("#an-note-input");
+        if (inp) {
+          const tag = btn.dataset.tag;
+          inp.value = inp.value ? inp.value + " " + tag : tag;
+        }
+      });
+    });
     $("#btn-an-alarm-toggle")?.addEventListener("click", () => {
       const box = $("#an-alarm-box");
       if (!box) return;
@@ -4197,7 +4295,7 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v7.6";
+    if (hdrVer) hdrVer.textContent = "v7.7";
     const tgScheme = tg?.initData ? tg?.colorScheme : null;
     const savedTheme = localStorage.getItem("bistq_theme") || tgScheme || "dark";
     applyTheme(savedTheme);
@@ -4215,10 +4313,12 @@
     loadSystemHealth();
     loadSubscriptions();
     loadEvolutionStatus();
+    loadLocalFavNotes();
 
     const cached = readMarketCache();
     if (cached) {
       hydrateMarketData(cached.data);
+      updateNoteBadges();
       loadMarketData(false, true);
     } else {
       loadMarketData(false, true);
