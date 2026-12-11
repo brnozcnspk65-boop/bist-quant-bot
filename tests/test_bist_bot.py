@@ -1457,6 +1457,35 @@ def test_self_evolve_json_repair_idea_tracking_and_pr_retry(monkeypatch):
     assert pr["number"] == 5 and attempts["n"] == 2
 
 
+def test_self_evolve_db_isolation_fuzzy_patch_and_quota_helpers(monkeypatch):
+    import bist_bot.db as db_mod
+    import scripts.self_evolve_agent as sea
+
+    # 1. Isolated test env always strips production DATABASE_URL and disables env Postgres
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@host/db")
+    iso_env = sea._isolated_test_env()
+    assert "DATABASE_URL" not in iso_env
+    assert iso_env.get("BIST_BOT_DISABLE_ENV_POSTGRES") == "1"
+    monkeypatch.setenv("BIST_BOT_DISABLE_ENV_POSTGRES", "1")
+    assert db_mod.get_database_url() == ""
+
+    # 2. Whitespace-tolerant unique block matcher handles trailing/indentation drift cleanly
+    src = "function foo() {\n  const x = 1;  \n  return x;\n}\n"
+    target = "    const x = 1;\n    return x;"
+    out = sea._replace_unique_whitespace_tolerant(src, target, "  const x = 2;\n  return x;")
+    assert out is not None and "const x = 2;" in out
+
+    # Non-unique matches must still be rejected
+    dup_src = "const a = 1;\nconst a = 1;\n"
+    assert sea._replace_unique_whitespace_tolerant(dup_src, "const a = 1;", "const a = 2;") is None
+
+    # 3. Gemini 429 retryDelay & daily-quota classifiers
+    assert sea._extract_retry_delay_seconds('{"retryDelay": "23s"}') == 23.0
+    assert sea._extract_retry_delay_seconds("Please retry in 14.5s.") == 14.5
+    assert sea._is_daily_quota_exhausted("Quota exceeded for GenerateRequestsPerDay, limit: 0") is True
+    assert sea._is_daily_quota_exhausted("Quota exceeded for RequestsPerMinute, retry in 12s") is False
+
+
 
 
 

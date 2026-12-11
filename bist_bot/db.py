@@ -15,6 +15,8 @@ from typing import Any, Iterator
 
 
 def get_database_url() -> str:
+    if os.getenv("BIST_BOT_DISABLE_ENV_POSTGRES", "").strip() == "1":
+        return ""
     url = os.getenv("DATABASE_URL", "").strip()
     if url.startswith("postgres://"):
         url = "postgresql://" + url[len("postgres://") :]

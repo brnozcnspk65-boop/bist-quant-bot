@@ -71,7 +71,8 @@ CORE_STRATEGY_PREFIXES = (
 
 ROADMAP_PATH = ROOT / "EVOLUTION_ROADMAP.json"
 MAX_CONTEXT_FILES = 8
-MAX_FILE_CONTEXT_CHARS = 56_000
+MAX_FILE_CONTEXT_CHARS = 38_000
+MAX_TOTAL_CODER_CONTEXT_CHARS = 135_000
 MAX_PATCH_OPS = 24
 
 # 7-day rotating Autonomous CEO Engineering Roadmap (fallback when no anomaly, /fikir, or pending epic)
@@ -107,8 +108,22 @@ DAILY_AUTONOMOUS_GOALS: dict[int, tuple[str, list[str]]] = {
 }
 
 
-def _run(cmd: list[str], check: bool = False, timeout: int | None = None) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True, check=check, timeout=timeout)
+def _isolated_test_env() -> dict[str, str]:
+    """Return a subprocess env stripped of production DATABASE_URL so pytest/backtests never touch live Neon DB."""
+    env = os.environ.copy()
+    env.pop("DATABASE_URL", None)
+    env.pop("POSTGRES_URL", None)
+    env["BIST_BOT_DISABLE_ENV_POSTGRES"] = "1"
+    return env
+
+
+def _run(
+    cmd: list[str],
+    check: bool = False,
+    timeout: int | None = None,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True, check=check, timeout=timeout, env=env)
 
 
 def _normalize_rel_path(rel_path: str) -> str:
@@ -769,6 +784,99 @@ def _is_gemini4_model(model: str) -> bool:
     return str(model or "").strip().lower().startswith("gemini-4")
 
 
+def _extract_retry_delay_seconds(err_text: str) -> float:
+    """Parse Google API retryDelay ('retryDelay': '28s' or 'retry in 24.5s') if present."""
+    txt = str(err_text or "")
+    for pat in (
+        r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"',
+        r"retry\s+in\s+(\d+(?:\.\d+)?)\s*s",
+        r"retryDelay[^0-9]*(\d+(?:\.\d+)?)",
+    ):
+        m = re.search(pat, txt, flags=re.IGNORECASE)
+        if m:
+            try:
+                return float(m.group(1))
+            except Exception:
+                pass
+    return 0.0
+
+
+def _is_daily_quota_exhausted(err_text: str) -> bool:
+    """Detect non-recoverable per-day or zero-limit 429 quota errors so we don't waste retries on dead models."""
+    low = str(err_text or "").lower()
+    return any(
+        tok in low
+        for tok in (
+            "limit: 0",
+            "perday",
+            "per_day",
+            "per day",
+            "requestsperday",
+            "tokensperday",
+            "daily quota",
+        )
+    )
+
+
+_ARCHITECT_RESPONSE_SCHEMA: dict[str, Any] = {
+    "type": "OBJECT",
+    "properties": {
+        "mission": {"type": "STRING"},
+        "decision_tier": {"type": "STRING"},
+        "epic_id": {"type": "STRING"},
+        "files_to_read": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "new_files_to_create": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "search_terms": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "architecture_plan": {"type": "STRING"},
+    },
+    "required": ["mission", "decision_tier", "files_to_read", "architecture_plan"],
+}
+
+_CODER_RESPONSE_SCHEMA: dict[str, Any] = {
+    "type": "OBJECT",
+    "properties": {
+        "title": {"type": "STRING"},
+        "summary_tr": {"type": "STRING"},
+        "epic_completed": {"type": "BOOLEAN"},
+        "new_files": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "file": {"type": "STRING"},
+                    "content": {"type": "STRING"},
+                },
+                "required": ["file", "content"],
+            },
+        },
+        "changes": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "file": {"type": "STRING"},
+                    "target": {"type": "STRING"},
+                    "replacement": {"type": "STRING"},
+                },
+                "required": ["file", "target", "replacement"],
+            },
+        },
+    },
+    "required": ["title", "summary_tr", "changes"],
+}
+
+_REVIEWER_RESPONSE_SCHEMA: dict[str, Any] = {
+    "type": "OBJECT",
+    "properties": {
+        "approved": {"type": "BOOLEAN"},
+        "risk_level": {"type": "STRING"},
+        "issues": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "verdict_tr": {"type": "STRING"},
+    },
+    "required": ["approved", "risk_level", "issues", "verdict_tr"],
+}
+
+
 def _call_gemini(
     prompt: str,
     models: list[str] | None = None,
@@ -776,8 +884,9 @@ def _call_gemini(
     temperature: float = 0.2,
     timeout: float = 120.0,
     prefer_pro: bool = False,
+    response_schema: dict[str, Any] | None = None,
 ) -> tuple[str, str]:
-    """Call Gemini REST API with Gemini 4 Hydrogen (thinkingLevel=HIGH) primary, live discovery, and dead-model cache."""
+    """Call Gemini REST API with Gemini 4 Hydrogen primary, constrained JSON schema, smart 429 backoff & live discovery."""
     global _LAST_WORKING_MODEL
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
@@ -788,13 +897,27 @@ def _call_gemini(
         thinking_level = "HIGH"
     raw_initial = list(
         models
-        or [preferred_model, "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
+        or [
+            preferred_model,
+            "gemini-4-hydrogen",
+            "gemini-4-neon",
+            "gemini-4-carbon",
+            "gemini-3.8-flash",
+            "gemini-3.6-flash",
+            "gemini-3.5-flash",
+            "gemini-2.5-pro",
+            "gemini-2.5-flash",
+        ]
     )
-    if _LAST_WORKING_MODEL and _LAST_WORKING_MODEL not in raw_initial:
-        raw_initial = [_LAST_WORKING_MODEL, *raw_initial]
-    elif _LAST_WORKING_MODEL and not prefer_pro:
-        raw_initial = [_LAST_WORKING_MODEL, *[m for m in raw_initial if m != _LAST_WORKING_MODEL]]
-    initial_models = list(dict.fromkeys([m for m in raw_initial if m and m not in _DEAD_MODELS]))
+    if _LAST_WORKING_MODEL and "lite" not in _LAST_WORKING_MODEL.lower():
+        if _LAST_WORKING_MODEL not in raw_initial:
+            raw_initial = [_LAST_WORKING_MODEL, *raw_initial]
+        elif not prefer_pro:
+            raw_initial = [_LAST_WORKING_MODEL, *[m for m in raw_initial if m != _LAST_WORKING_MODEL]]
+    # Keep lite models at the very end so stronger models (including live discovered ones) are always tried first
+    non_lite = [m for m in raw_initial if m and m not in _DEAD_MODELS and "lite" not in m.lower()]
+    lite_tail = [m for m in raw_initial if m and m not in _DEAD_MODELS and "lite" in m.lower()]
+    initial_models = list(dict.fromkeys(non_lite))
 
     errors: list[str] = []
     tried: set[str] = set()
@@ -806,12 +929,13 @@ def _call_gemini(
                 continue
             tried.add(model)
             is_g4 = _is_gemini4_model(model)
-            # Gemini 4 (Hydrogen/Neon/Carbon): omit temperature, set thinkingConfig.thinkingLevel=HIGH, reserve 64K shared budget
             non_g4_budget = max(int(max_tokens), 32768) if int(max_tokens) >= 8192 else int(max_tokens)
             gen_cfg: dict[str, Any] = {
                 "maxOutputTokens": max(int(max_tokens), 65536) if is_g4 else non_g4_budget,
                 "responseMimeType": "application/json",
             }
+            if response_schema:
+                gen_cfg["responseSchema"] = response_schema
             if is_g4:
                 gen_cfg["thinkingConfig"] = {"thinkingLevel": thinking_level}
             else:
@@ -836,20 +960,36 @@ def _call_gemini(
                             return raw_txt, model
                         err_s = f"{model}: HTTP 200 empty content"
                     else:
+                        full_err_txt = resp.text or ""
                         try:
-                            err_msg = str((resp.json().get("error") or {}).get("message") or resp.text)[:160]
+                            err_msg = str((resp.json().get("error") or {}).get("message") or full_err_txt)[:200]
                         except Exception:
-                            err_msg = resp.text[:160]
+                            err_msg = full_err_txt[:200]
                         err_s = f"{model}: HTTP {resp.status_code} ({err_msg})"
-                        if resp.status_code == 404 or (resp.status_code == 429 and "limit: 0" in err_msg.lower()):
+                        # If responseSchema caused a 400 rejection, strip schema and retry immediately
+                        if resp.status_code == 400 and "responseSchema" in req_body["generationConfig"] and sub_try == 0:
+                            req_body["generationConfig"] = {
+                                k: v for k, v in req_body["generationConfig"].items() if k != "responseSchema"
+                            }
+                            print(f"[SELF-EVOLVE] {model} rejected responseSchema (400), retrying without schema...")
+                            continue
+                        if resp.status_code == 404 or (resp.status_code == 429 and _is_daily_quota_exhausted(full_err_txt)):
                             _DEAD_MODELS.add(model)
-                            print(f"[SELF-EVOLVE] Gemini attempt failed -> {err_s}")
+                            print(f"[SELF-EVOLVE] Gemini model unavailable/daily-quota exhausted -> {err_s}")
                             errors.append(err_s)
                             break
-                        if resp.status_code in (429, 503) and sub_try == 0:
-                            print(f"[SELF-EVOLVE] Gemini temporary {resp.status_code} on {model}, retrying in 4s...")
-                            time.sleep(4.0)
+                        if resp.status_code == 503 and sub_try == 0:
+                            print(f"[SELF-EVOLVE] Gemini temporary 503 on {model}, retrying in 6s...")
+                            time.sleep(6.0)
                             continue
+                        if resp.status_code == 429 and sub_try == 0:
+                            delay_s = _extract_retry_delay_seconds(full_err_txt)
+                            if 0 < delay_s <= 45.0:
+                                wait_s = min(45.0, max(8.0, delay_s + 1.5))
+                                print(f"[SELF-EVOLVE] Gemini rate-limited (429) on {model}, waiting {wait_s:.1f}s...")
+                                time.sleep(wait_s)
+                                continue
+                            # No short retryDelay -> move quickly to next available model instead of wasting quota
                     print(f"[SELF-EVOLVE] Gemini attempt failed -> {err_s}")
                     errors.append(err_s)
                     break
@@ -864,12 +1004,20 @@ def _call_gemini(
     if res is not None:
         return res
 
-    discovered = [m for m in _discover_gemini_models(api_key, prefer_pro=prefer_pro) if m not in _DEAD_MODELS]
-    if discovered:
-        print(f"[SELF-EVOLVE] Auto-discovered live Gemini models: {discovered[:8]}")
-        res2 = _try_list(discovered[:8])
+    discovered = [m for m in _discover_gemini_models(api_key, prefer_pro=prefer_pro) if m not in _DEAD_MODELS and m not in tried]
+    discovered_non_lite = [m for m in discovered if "lite" not in m.lower()]
+    if discovered_non_lite:
+        print(f"[SELF-EVOLVE] Auto-discovered live Gemini models: {discovered_non_lite[:8]}")
+        res2 = _try_list(discovered_non_lite[:8])
         if res2 is not None:
             return res2
+
+    # Last resort: lite models (constrained by responseSchema so JSON remains valid)
+    last_resort = list(dict.fromkeys([*lite_tail, *[m for m in discovered if "lite" in m.lower()]]))
+    if last_resort:
+        res3 = _try_list(last_resort[:3])
+        if res3 is not None:
+            return res3
 
     raise RuntimeError("Gemini yanıt vermedi -> " + " | ".join(errors[:5]))
 
@@ -877,20 +1025,75 @@ def _call_gemini(
 def _architect_models() -> list[str]:
     arch = os.getenv("GEMINI_ARCHITECT_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen"
     main_m = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen"
-    return list(dict.fromkeys([arch, main_m, "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
+    return list(
+        dict.fromkeys(
+            [
+                arch,
+                main_m,
+                "gemini-4-hydrogen",
+                "gemini-4-neon",
+                "gemini-3.8-flash",
+                "gemini-3.6-flash",
+                "gemini-3.5-flash",
+                "gemini-2.5-pro",
+                "gemini-2.5-flash",
+                "gemini-3.5-flash-lite",
+            ]
+        )
+    )
 
 
 def _coder_models(decision_tier: str) -> list[str]:
     arch = os.getenv("GEMINI_ARCHITECT_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen"
     main_m = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen"
     if str(decision_tier).upper() == "MAJOR":
-        return list(dict.fromkeys([arch, main_m, "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
-    return list(dict.fromkeys([main_m, arch, "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
+        return list(
+            dict.fromkeys(
+                [
+                    arch,
+                    main_m,
+                    "gemini-4-hydrogen",
+                    "gemini-4-neon",
+                    "gemini-3.8-flash",
+                    "gemini-3.6-flash",
+                    "gemini-3.5-flash",
+                    "gemini-2.5-pro",
+                    "gemini-2.5-flash",
+                    "gemini-3.5-flash-lite",
+                ]
+            )
+        )
+    return list(
+        dict.fromkeys(
+            [
+                main_m,
+                arch,
+                "gemini-4-hydrogen",
+                "gemini-4-neon",
+                "gemini-3.6-flash",
+                "gemini-3.5-flash",
+                "gemini-2.5-flash",
+                "gemini-2.5-pro",
+                "gemini-3.5-flash-lite",
+            ]
+        )
+    )
 
 
 def _reviewer_models() -> list[str]:
     rev = os.getenv("GEMINI_REVIEWER_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen"
-    return list(dict.fromkeys([rev, "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]))
+    return list(
+        dict.fromkeys(
+            [
+                rev,
+                "gemini-4-hydrogen",
+                "gemini-3.6-flash",
+                "gemini-3.5-flash",
+                "gemini-2.5-flash",
+                "gemini-3.5-flash-lite",
+            ]
+        )
+    )
 
 
 def _call_gemini_web_search(
@@ -954,6 +1157,14 @@ def _run_web_research(
     """Stage 0: Live Internet Quant R&D Researcher using Gemini Google Search Grounding."""
     if os.getenv("GEMINI_ENABLE_WEB_SEARCH", "true").strip().lower() == "false":
         return {"brief": "", "sources": [], "model": "disabled"}
+
+    # Preserve Gemini RPM/TPM quota on pure UI/UX product tasks that don't require external quant literature
+    if http_post is None:
+        low_idea = str(idea or "").lower()
+        ui_only_hints = ("not ekle", "favori", "logo", "yüklenme ekran", "loading", "buton", "tema", "renk", "ikon", "csv")
+        quant_hints = ("anomali", "quant", "backtest", "volatilite", "rejim", "alpha", "risk", "kap", "bilanço", "makro", "yahoo", "strateji", "epic-")
+        if any(h in low_idea for h in ui_only_hints) and not any(q in low_idea for q in quant_hints):
+            return {"brief": "", "sources": [], "model": "skipped-ui-task"}
 
     sc = telemetry.get("scorecard_summary") or {}
     prompt = (
@@ -1118,6 +1329,7 @@ def _ask_architect_plan(
             temperature=0.25,
             timeout=120.0,
             prefer_pro=True,
+            response_schema=_ARCHITECT_RESPONSE_SCHEMA,
         )
         plan = _parse_json_response(raw_txt)
         files = [
@@ -1176,9 +1388,13 @@ def _ask_coder_for_patch(
     web_research: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Stage 2: Senior Coder implements the Architect's multi-file plan with full/targeted file contexts."""
-    ctx_files = arch_plan.get("files_to_read") or []
+    ctx_files = (arch_plan.get("files_to_read") or [])[:MAX_CONTEXT_FILES]
     search_terms = arch_plan.get("search_terms") or []
-    snippets = [_extract_file_context(rel, search_terms=search_terms) for rel in ctx_files]
+    per_file_budget = max(
+        16_000,
+        min(MAX_FILE_CONTEXT_CHARS, MAX_TOTAL_CODER_CONTEXT_CHARS // max(1, len(ctx_files))),
+    )
+    snippets = [_extract_file_context(rel, search_terms=search_terms, max_chars=per_file_budget) for rel in ctx_files]
 
     sc = telemetry.get("scorecard_summary") or {}
     telem_txt = (
@@ -1232,6 +1448,7 @@ def _ask_coder_for_patch(
         temperature=0.2,
         timeout=110.0,
         prefer_pro=(str(arch_plan.get("decision_tier", "")).upper() == "MAJOR"),
+        response_schema=_CODER_RESPONSE_SCHEMA,
     )
     plan = _parse_json_response(raw_txt)
     plan["_coder_model"] = used_model
@@ -1269,7 +1486,14 @@ def _ask_reviewer_audit(
         + "\n\n".join(new_previews)
     )
     try:
-        raw_txt, used_model = _call_gemini(prompt, models=_reviewer_models(), max_tokens=2048, temperature=0.1, timeout=60.0)
+        raw_txt, used_model = _call_gemini(
+            prompt,
+            models=_reviewer_models(),
+            max_tokens=2048,
+            temperature=0.1,
+            timeout=60.0,
+            response_schema=_REVIEWER_RESPONSE_SCHEMA,
+        )
         rev = _parse_json_response(raw_txt)
         return {
             "approved": bool(rev.get("approved", False)),
@@ -1290,6 +1514,42 @@ def _ask_reviewer_audit(
 
 
 # ---------------- Patch Application & Cleanup ----------------
+
+
+def _replace_unique_whitespace_tolerant(content: str, target: str, repl: str) -> str | None:
+    """Fallback matcher tolerating CRLF or trailing/indentation-only whitespace differences when match is unique."""
+    norm_content = content.replace("\r\n", "\n")
+    norm_target = target.replace("\r\n", "\n")
+    if norm_content.count(norm_target) == 1:
+        return norm_content.replace(norm_target, repl.replace("\r\n", "\n"), 1)
+
+    t_lines = [ln.rstrip() for ln in norm_target.splitlines()]
+    while t_lines and not t_lines[0].strip():
+        t_lines.pop(0)
+    while t_lines and not t_lines[-1].strip():
+        t_lines.pop()
+    if not t_lines:
+        return None
+
+    c_lines = norm_content.splitlines(keepends=True)
+    n = len(t_lines)
+    for mode in ("rstrip", "strip"):
+        matches: list[int] = []
+        norm_t = [ln.strip() if mode == "strip" else ln.rstrip() for ln in t_lines]
+        for i in range(0, len(c_lines) - n + 1):
+            window = [c_lines[i + j].strip() if mode == "strip" else c_lines[i + j].rstrip() for j in range(n)]
+            if window == norm_t:
+                matches.append(i)
+                if len(matches) > 1:
+                    break
+        if len(matches) == 1:
+            idx = matches[0]
+            had_trailing_nl = c_lines[idx + n - 1].endswith("\n")
+            repl_clean = repl.replace("\r\n", "\n")
+            if had_trailing_nl and repl_clean and not repl_clean.endswith("\n"):
+                repl_clean += "\n"
+            return "".join(c_lines[:idx]) + repl_clean + "".join(c_lines[idx + n :])
+    return None
 
 
 def _apply_patch(plan: dict[str, Any], created_tracker: list[str] | None = None) -> list[str]:
@@ -1344,9 +1604,15 @@ def _apply_patch(plan: dict[str, Any], created_tracker: list[str] | None = None)
         p = ROOT / rel
         content = p.read_text(encoding="utf-8")
         cnt = content.count(target)
-        if cnt != 1:
+        if cnt == 1:
+            updated = content.replace(target, repl, 1)
+        elif cnt == 0:
+            updated = _replace_unique_whitespace_tolerant(content, target, repl)
+            if updated is None:
+                raise RuntimeError(f"{rel} içinde hedef blok tekil olarak eşleşmedi (count=0).")
+        else:
             raise RuntimeError(f"{rel} içinde hedef blok tekil olarak eşleşmedi (count={cnt}).")
-        p.write_text(content.replace(target, repl, 1), encoding="utf-8")
+        p.write_text(updated, encoding="utf-8")
         touched.append(rel)
         ops_remaining -= 1
 
@@ -1404,7 +1670,7 @@ def _run_backtest_benchmark() -> dict[str, float]:
         "avg_d = round(sum(dds)/len(dds), 2)\n"
         "print(json.dumps({'avg_return_pct': avg_r, 'avg_sharpe': avg_s, 'avg_max_dd_pct': avg_d, 'avg_fitness': _compute_fitness(avg_r, avg_s, avg_d)}))\n"
     )
-    cp = _run([sys.executable, "-c", code], timeout=120)
+    cp = _run([sys.executable, "-c", code], timeout=120, env=_isolated_test_env())
     if cp.returncode != 0:
         raise RuntimeError(f"Backtest benchmark hatası: {(cp.stderr or cp.stdout)[-400:]}")
     last_line = [ln.strip() for ln in cp.stdout.splitlines() if ln.strip().startswith("{")][-1]
@@ -1466,8 +1732,8 @@ def run_quality_gates(
     if missing:
         return False, f"Gate 3 (DOM ID) eksik ID tespit edildi: {missing}"
 
-    # Gate 4: Full pytest suite
-    cp = _run([sys.executable, "-m", "pytest", "-q"])
+    # Gate 4: Full pytest suite (strictly isolated from live DATABASE_URL)
+    cp = _run([sys.executable, "-m", "pytest", "-q"], env=_isolated_test_env())
     if cp.returncode != 0:
         tail = (cp.stdout + "\n" + cp.stderr)[-600:]
         return False, f"Gate 4 (pytest) başarısız:\n{tail}"
