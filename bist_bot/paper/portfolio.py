@@ -510,6 +510,16 @@ class PaperPortfolio:
         elif len(positions) >= 3:
             strengths.append(f"{len(positions)} hisseyle çeşitlendirme aktif.")
 
+        rebalance_plan = None
+        try:
+            rebalance_plan = self.analyze_rebalance_needs(chat_id=cid)
+            if rebalance_plan.get("rebalance_needed"):
+                recommendations.append(
+                    f"⚖️ Portföy Dengeleme: {len(rebalance_plan.get('actions', []))} pozisyonda lot azaltarak ₺{rebalance_plan.get('total_freed_cash_try', 0):,.0f} nakit serbest bırakabilirsin."
+                )
+        except Exception:
+            pass
+
         if not recommendations:
             recommendations.append("Portföy dengesi ve stop disiplini iyi görünüyor; Fiyatları Güncelle ile İzleyen Stop'u düzenli çalıştır.")
 
@@ -541,9 +551,38 @@ class PaperPortfolio:
             "open_count": len(positions),
             "tp1_secured_count": tp1_secured,
             "trailing_protected_count": trailing_protected,
+            "rebalance_plan": rebalance_plan,
             "risks": risks[:5],
             "strengths": strengths[:4],
             "recommendations": recommendations[:4],
             "verdict_tr": verdict,
+        }
+
+    def analyze_rebalance_needs(
+        self,
+        chat_id: str | None = None,
+        ohlcv_map: dict[str, Any] | None = None,
+        max_sector_pct: float | None = None,
+        correlation_threshold: float = 0.75,
+    ) -> dict[str, Any]:
+        """Evaluate sector concentration and pairwise correlations, producing lot-level rebalance plan."""
+        from bist_bot.risk.portfolio_risk import generate_portfolio_rebalance_plan
+
+        cid = self._clean_chat(chat_id)
+        summary = self.get_summary(chat_id=cid)
+        sec_limit = max_sector_pct if max_sector_pct is not None else float(self.config.risk.max_sector_pct)
+        plan = generate_portfolio_rebalance_plan(
+            positions=summary.get("positions", []),
+            total_equity=float(summary.get("total_equity", 0.0)),
+            cash=float(summary.get("cash", 0.0)),
+            ohlcv_map=ohlcv_map,
+            max_sector_pct=sec_limit,
+            correlation_threshold=correlation_threshold,
+        )
+        return {
+            "chat_id": cid,
+            "max_sector_limit_pct": sec_limit,
+            "correlation_threshold": correlation_threshold,
+            **plan.to_dict(),
         }
 

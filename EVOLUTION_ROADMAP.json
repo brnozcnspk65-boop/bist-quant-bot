@@ -38,8 +38,9 @@
         "bist_bot/risk/portfolio_risk.py",
         "tests/test_bist_bot.py"
       ],
-      "status": "PENDING",
-      "priority": 3
+      "status": "IN_PROGRESS",
+      "priority": 3,
+      "last_version": "7.11"
     },
     {
       "id": "EPIC-4",
@@ -276,6 +277,20 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-10"
+    },
+    {
+      "version": "7.11",
+      "date": "2026-12-14",
+      "tier": "STANDARD",
+      "goal": "Portföy Dengeleme Motoru & Korelasyon/Sektör Risk Planı — Sektör ağırlığı %30'u aşan veya korelasyonu 0.75'in üzerindeki hisseler için somut lot azaltma ve serbest nakit projeksiyonu üreten RebalancePlan motoru eklendi. ",
+      "files": [
+        "bist_bot/api/app.py",
+        "bist_bot/paper/portfolio.py",
+        "bist_bot/risk/portfolio_risk.py",
+        "tests/test_bist_bot.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-3"
     }
   ]
 }
