@@ -49,7 +49,7 @@ from bist_bot.reporting.eod_report import build_eod_report, screener_items_to_cs
 from bist_bot.risk.portfolio_risk import check_correlation_guard, compute_correlation_matrix, run_monte_carlo
 from bist_bot.settings_store import SettingsStore
 from bist_bot.signal_tracker import SignalTracker
-from bist_bot.strategy.regime import evaluate_market_regime
+from bist_bot.strategy.regime import evaluate_market_regime, get_cached_global_macro
 from bist_bot.strategy.scoring import scan_universe_full, score_symbol
 from bist_bot.strategy.usd_analysis import compute_usd_analysis, fetch_usdtry
 from bist_bot.universe import BIST_STOCKS, get_universe, normalize_symbol, search_stocks, sync_bist_universe
@@ -516,7 +516,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.9",
+            "ui_version": "7.10",
         }
 
     @app.get("/api/health")
@@ -527,7 +527,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.9",
+            "ui_version": "7.10",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -636,7 +636,48 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         bench = prov.get_benchmark(timeframe="1d", force_refresh=refresh)
         regime = evaluate_market_regime(bench.df)
         xu_usd = None if demo else compute_usd_analysis(bench.df, fetch_usdtry(prov, period="1y", force_refresh=refresh))
-        return {"regime": regime.to_dict(), "xu100_usd": xu_usd.to_dict() if xu_usd else None, "source": bench.source}
+        global_macro = get_cached_global_macro(
+            demo=demo,
+            force_refresh=refresh,
+            xu100_regime=regime,
+            usdtry_override=(xu_usd.usdtry_rate if xu_usd else None),
+            xu100_override=(regime.xu100_close, regime.xu100_change_pct),
+        )
+        return {
+            "regime": regime.to_dict(),
+            "xu100_usd": xu_usd.to_dict() if xu_usd else None,
+            "global_macro": global_macro,
+            "source": bench.source,
+        }
+
+    @app.get("/api/macro")
+    def get_global_macro(demo: bool = False, refresh: bool = False) -> dict[str, Any]:
+        prov = _get_provider(demo)
+        xu_override = None
+        usd_override = None
+        regime = None
+        try:
+            if demo:
+                bench = prov.get_benchmark(timeframe="1d", force_refresh=False)
+                regime = evaluate_market_regime(bench.df)
+                xu_override = (regime.xu100_close, regime.xu100_change_pct)
+            else:
+                macro_bist = bist_screener.get_live_macro(force_refresh=refresh)
+                xu_d = macro_bist.get("xu100") or {}
+                usd_d = macro_bist.get("usdtry") or {}
+                if xu_d.get("close"):
+                    xu_override = (float(xu_d["close"]), float(xu_d.get("change_pct") or 0.0))
+                if usd_d.get("close"):
+                    usd_override = float(usd_d["close"])
+        except Exception:
+            pass
+        return get_cached_global_macro(
+            demo=demo,
+            force_refresh=refresh,
+            xu100_regime=regime,
+            usdtry_override=usd_override,
+            xu100_override=xu_override,
+        )
 
     @app.get("/api/fundamentals/{symbol}")
     def api_fundamentals(symbol: str, refresh: bool = False) -> dict[str, Any]:

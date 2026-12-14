@@ -218,6 +218,68 @@ def test_brand_logo_svg_endpoint_and_html(tmp_path: Path):
         assert "bq-logo-svg" in html_content
 
 
+def test_global_macro_api_and_regime_enrichment(tmp_path: Path):
+    from bist_bot.strategy.regime import evaluate_global_risk_appetite
+
+    cfg = BotConfig(db_path=tmp_path / "macro.db", cache_db_path=tmp_path / "macro_cache.db")
+    client = TestClient(create_app(config=cfg))
+
+    macro_resp = client.get("/api/macro?demo=true")
+    assert macro_resp.status_code == 200
+    macro = macro_resp.json()
+    assert len(macro["items"]) == 7
+    ids = {x["id"] for x in macro["items"]}
+    assert ids == {"xu100", "usdtry", "sp500", "vix", "dxy", "gold", "brent"}
+    assert macro["risk_appetite"]["state"] in {"RISK_ON", "NEUTRAL", "RISK_OFF"}
+    assert macro["risk_appetite"]["label_tr"]
+
+    reg_resp = client.get("/api/regime?demo=true")
+    assert reg_resp.status_code == 200
+    reg = reg_resp.json()
+    assert "regime" in reg and "global_macro" in reg
+    assert len(reg["global_macro"]["items"]) == 7
+
+    risk_on = evaluate_global_risk_appetite(
+        {"vix": {"price": 14.0, "change_pct": -3.0}, "sp500": {"change_pct": 0.9}, "dxy": {"change_pct": -0.4}}
+    )
+    assert risk_on["state"] == "RISK_ON" and risk_on["tone"] == "bull"
+
+    risk_off = evaluate_global_risk_appetite(
+        {"vix": {"price": 31.0, "change_pct": 8.0}, "sp500": {"change_pct": -1.2}, "dxy": {"change_pct": 0.7}}
+    )
+    assert risk_off["state"] == "RISK_OFF" and risk_off["tone"] == "bear"
+
+
+def test_epic10_dom_ids_and_preset_controls():
+    import re
+
+    web_dir = Path(__file__).resolve().parent.parent / "bist_bot" / "web"
+    html = (web_dir / "index.html").read_text(encoding="utf-8")
+    js = (web_dir / "app.js").read_text(encoding="utf-8")
+
+    found_ids = re.findall(r'id="([^"]+)"', html)
+    assert len(found_ids) == len(set(found_ids)), "Duplicate DOM IDs found in index.html"
+
+    required_ids = [
+        "bootOverlay", "hdr-ver", "hdr-count", "view-market", "m-xu", "m-xu-chg",
+        "m-regime", "m-fx", "m-gauge", "q-search", "filter-drawer", "f-market",
+        "macro-strip", "macro-risk-badge", "macro-xu100", "macro-usdtry",
+        "macro-sp500", "macro-vix", "macro-dxy", "macro-gold", "macro-brent",
+        "terminal-preset-bar", "preset-btn-all", "preset-btn-smart",
+        "preset-btn-leaders", "preset-btn-dividend", "view-mode-switch",
+    ]
+    for rid in required_ids:
+        assert rid in found_ids, f"Missing DOM ID: {rid}"
+
+    for fn_name in (
+        "renderGlobalMacroStrip",
+        "applyInstitutionalPresetItems",
+        "setInstitutionalPreset",
+        "setTerminalViewMode",
+    ):
+        assert fn_name in js
+
+
 def test_all_bist_649_screener_and_submarkets(tmp_path: Path):
     assert len(BIST_STOCKS) >= 640
     syms = {s.symbol for s in BIST_STOCKS}
@@ -534,14 +596,14 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     # Health reports v7.9 UI + DB + AI engine + boot telemetry
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "7.9"
+    assert h["ui_version"] == "7.10"
     assert "db_backend" in h and "ai_engine" in h
 
     # Boot status telemetry endpoint
     bs = client.get("/api/boot-status").json()
     assert bs["status"] == "ok"
     assert bs["ready"] is True
-    assert bs["ui_version"] == "7.9"
+    assert bs["ui_version"] == "7.10"
     assert len(bs["stages"]) >= 4
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -784,7 +846,7 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
 
     # 1. Health exposes ui_version 7.9 and active genome_version
     h = client.get("/api/health").json()
-    assert h["ui_version"] == "7.9"
+    assert h["ui_version"] == "7.10"
     assert h["genome_version"].startswith("6.3.")
 
     # 2. Level 1 — Strategy Genome Tournament API (Champion vs Challengers)

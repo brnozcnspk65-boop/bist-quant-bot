@@ -128,9 +128,9 @@
         "bist_bot/web/app.js",
         "tests/test_bist_bot.py"
       ],
-      "status": "IN_PROGRESS",
+      "status": "COMPLETED",
       "priority": 10,
-      "last_version": "7.8"
+      "last_version": "7.10"
     }
   ],
   "history": [
@@ -260,6 +260,22 @@
         "tests/test_bist_bot.py"
       ],
       "outcome": "MERGED"
+    },
+    {
+      "version": "7.10",
+      "date": "2026-12-14",
+      "tier": "MAJOR",
+      "goal": "v7.10 Küresel Makro Şeridi ve Kurumsal Tarama Presetleri — BIST Quant terminale canlı küresel makro şeridi (BIST100, USD/TRY, S&P500, VIX, DXY, Altın, Brent) ve risk iştahı rozeti eklendi. Tek tıkla Akıllı Para, Düşük Ri",
+      "files": [
+        "bist_bot/api/app.py",
+        "bist_bot/strategy/regime.py",
+        "bist_bot/web/app.js",
+        "bist_bot/web/index.html",
+        "bist_bot/web/styles.css",
+        "tests/test_bist_bot.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-10"
     }
   ]
 }
