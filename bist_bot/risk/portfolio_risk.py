@@ -43,6 +43,46 @@ class MonteCarloResult:
         return asdict(self)
 
 
+@dataclass
+class RebalanceAction:
+    symbol: str
+    sector: str
+    current_shares: int
+    current_price: float
+    current_value: float
+    current_weight_pct: float
+    target_weight_pct: float
+    target_value: float
+    reduce_shares: int
+    freed_cash_try: float
+    reason_tr: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class RebalancePlan:
+    rebalance_needed: bool
+    risk_level: str  # LOW, MEDIUM, HIGH, CRITICAL
+    total_freed_cash_try: float
+    overconcentrated_sectors: list[dict[str, Any]]
+    high_correlation_pairs: list[dict[str, Any]]
+    actions: list[RebalanceAction]
+    summary_tr: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rebalance_needed": self.rebalance_needed,
+            "risk_level": self.risk_level,
+            "total_freed_cash_try": round(float(self.total_freed_cash_try), 2),
+            "overconcentrated_sectors": self.overconcentrated_sectors,
+            "high_correlation_pairs": self.high_correlation_pairs,
+            "actions": [a.to_dict() if hasattr(a, "to_dict") else a for a in self.actions],
+            "summary_tr": self.summary_tr,
+        }
+
+
 def compute_correlation_matrix(
     ohlcv_map: dict[str, pd.DataFrame],
     window: int = 60,
@@ -200,4 +240,164 @@ def run_monte_carlo(
         prob_profit_pct=round(prob_prof, 1),
         prob_ruin_25dd_pct=round(prob_ruin, 1),
         equity_bands=bands,
+    )
+
+
+def generate_portfolio_rebalance_plan(
+    positions: list[dict[str, Any]],
+    total_equity: float,
+    cash: float,
+    ohlcv_map: dict[str, pd.DataFrame] | None = None,
+    max_sector_pct: float = 30.0,
+    correlation_threshold: float = 0.75,
+) -> RebalancePlan:
+    """Generate concrete lot-level rebalancing actions for sector concentration and correlated pairs."""
+    if not positions or total_equity <= 0:
+        return RebalancePlan(
+            rebalance_needed=False,
+            risk_level="LOW",
+            total_freed_cash_try=0.0,
+            overconcentrated_sectors=[],
+            high_correlation_pairs=[],
+            actions=[],
+            summary_tr="Portföyde açık pozisyon bulunmuyor; dengeleme gerekmez.",
+        )
+
+    sector_positions: dict[str, list[dict[str, Any]]] = {}
+    sector_values: dict[str, float] = {}
+
+    for p in positions:
+        sec = str(p.get("sector") or "Diğer")
+        val = float(p.get("market_value", float(p.get("shares", 0)) * float(p.get("last_price", 0.0))))
+        sector_positions.setdefault(sec, []).append(p)
+        sector_values[sec] = sector_values.get(sec, 0.0) + val
+
+    overconcentrated: list[dict[str, Any]] = []
+    actions_map: dict[str, RebalanceAction] = {}
+
+    for sec, s_val in sector_values.items():
+        weight_pct = (s_val / total_equity) * 100.0
+        if weight_pct > max_sector_pct:
+            excess_try = s_val - (total_equity * (max_sector_pct / 100.0))
+            overconcentrated.append({
+                "sector": sec,
+                "current_weight_pct": round(weight_pct, 1),
+                "target_weight_pct": round(max_sector_pct, 1),
+                "excess_value_try": round(excess_try, 2),
+            })
+            sec_pos_sorted = sorted(
+                sector_positions[sec],
+                key=lambda x: float(x.get("market_value", float(x.get("shares", 0)) * float(x.get("last_price", 0.0)))),
+                reverse=True,
+            )
+            for pos in sec_pos_sorted:
+                sym = pos["symbol"]
+                cur_px = max(0.01, float(pos.get("last_price") or 1.0))
+                cur_shares = int(pos.get("shares") or 0)
+                cur_val = cur_shares * cur_px
+                pos_weight = (cur_val / total_equity) * 100.0
+
+                ratio = cur_val / max(s_val, 1.0)
+                trim_target_try = excess_try * ratio
+                trim_shares = int(round(trim_target_try / cur_px))
+                trim_shares = max(1, min(cur_shares, trim_shares))
+                freed = trim_shares * cur_px
+                target_val = max(0.0, cur_val - freed)
+                target_w = round((target_val / total_equity) * 100.0, 1)
+
+                actions_map[sym] = RebalanceAction(
+                    symbol=sym,
+                    sector=sec,
+                    current_shares=cur_shares,
+                    current_price=round(cur_px, 2),
+                    current_value=round(cur_val, 2),
+                    current_weight_pct=round(pos_weight, 1),
+                    target_weight_pct=target_w,
+                    target_value=round(target_val, 2),
+                    reduce_shares=trim_shares,
+                    freed_cash_try=round(freed, 2),
+                    reason_tr=f"Sektör ağırlığı %{weight_pct:.1f} > limit %{max_sector_pct:.0f}. {sec} riskini düşürmek için {trim_shares} lot satış önerilir.",
+                )
+
+    high_corr_pairs: list[dict[str, Any]] = []
+    if ohlcv_map and len(positions) >= 2:
+        mat = compute_correlation_matrix(ohlcv_map, window=60)
+        seen_pairs: set[tuple[str, str]] = set()
+        pos_symbols = [p["symbol"] for p in positions]
+        for i, s1 in enumerate(pos_symbols):
+            for s2 in pos_symbols[i + 1:]:
+                corr = mat.get(s1, {}).get(s2, 0.0)
+                pair_key = tuple(sorted([s1, s2]))
+                if corr >= correlation_threshold and pair_key not in seen_pairs:
+                    seen_pairs.add(pair_key)
+                    high_corr_pairs.append({
+                        "symbol_a": s1,
+                        "symbol_b": s2,
+                        "correlation": round(corr, 2),
+                        "threshold": correlation_threshold,
+                    })
+                    if s1 not in actions_map and s2 not in actions_map:
+                        pos1 = next((p for p in positions if p["symbol"] == s1), None)
+                        pos2 = next((p for p in positions if p["symbol"] == s2), None)
+                        if pos1 and pos2:
+                            val1 = float(pos1.get("market_value", float(pos1.get("shares", 0)) * float(pos1.get("last_price", 0.0))))
+                            val2 = float(pos2.get("market_value", float(pos2.get("shares", 0)) * float(pos2.get("last_price", 0.0))))
+                            target_pos = pos1 if val1 >= val2 else pos2
+                            other_sym = s2 if target_pos == pos1 else s1
+                            sym = target_pos["symbol"]
+                            cur_px = max(0.01, float(target_pos.get("last_price") or 1.0))
+                            cur_shares = int(target_pos.get("shares") or 0)
+                            cur_val = cur_shares * cur_px
+                            pos_weight = (cur_val / total_equity) * 100.0
+
+                            trim_shares = max(1, cur_shares // 3)
+                            freed = trim_shares * cur_px
+                            target_val = max(0.0, cur_val - freed)
+                            target_w = round((target_val / total_equity) * 100.0, 1)
+
+                            actions_map[sym] = RebalanceAction(
+                                symbol=sym,
+                                sector=str(target_pos.get("sector") or "Diğer"),
+                                current_shares=cur_shares,
+                                current_price=round(cur_px, 2),
+                                current_value=round(cur_val, 2),
+                                current_weight_pct=round(pos_weight, 1),
+                                target_weight_pct=target_w,
+                                target_value=round(target_val, 2),
+                                reduce_shares=trim_shares,
+                                freed_cash_try=round(freed, 2),
+                                reason_tr=f"{sym} ile {other_sym} arasında {corr:.2f} yüksek korelasyon var. İkili yoğunlaşmayı dağıtmak için {trim_shares} lot azaltım önerilir.",
+                            )
+
+    actions = list(actions_map.values())
+    total_freed = sum(a.freed_cash_try for a in actions)
+    rebalance_needed = len(actions) > 0
+
+    max_sec_w = max((s["current_weight_pct"] for s in overconcentrated), default=0.0)
+    if max_sec_w >= 45.0 or (len(high_corr_pairs) >= 2 and max_sec_w >= 35.0):
+        risk_level = "CRITICAL"
+    elif max_sec_w > max_sector_pct or len(high_corr_pairs) >= 1:
+        risk_level = "HIGH" if max_sec_w >= 38.0 else "MEDIUM"
+    else:
+        risk_level = "LOW"
+
+    if rebalance_needed:
+        secs_str = ", ".join(f"{o['sector']} (%{o['current_weight_pct']:.0f})" for o in overconcentrated)
+        summary_tr = (
+            f"Dengeleme Gerekli ({risk_level}): "
+            + (f"Aşırı yoğun sektörler: {secs_str}. " if overconcentrated else "")
+            + (f"{len(high_corr_pairs)} yüksek korelasyonlu hisse çifti tespit edildi. " if high_corr_pairs else "")
+            + f"Toplam {len(actions)} pozisyonda lot azaltımı ile ₺{total_freed:,.2f} nakit serbest bırakılabilir."
+        )
+    else:
+        summary_tr = "Portföy sektör ve korelasyon dağılımı dengeli. Acil dengeleme veya lot azaltımı gerekmiyor."
+
+    return RebalancePlan(
+        rebalance_needed=rebalance_needed,
+        risk_level=risk_level,
+        total_freed_cash_try=round(total_freed, 2),
+        overconcentrated_sectors=overconcentrated,
+        high_correlation_pairs=high_corr_pairs,
+        actions=actions,
+        summary_tr=summary_tr,
     )

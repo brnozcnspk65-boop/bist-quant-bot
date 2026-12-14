@@ -516,7 +516,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.10",
+            "ui_version": "7.11",
         }
 
     @app.get("/api/health")
@@ -527,7 +527,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.10",
+            "ui_version": "7.11",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -1699,6 +1699,33 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     @app.post("/api/portfolio/reset")
     def api_portfolio_reset(req: PortfolioResetRequest) -> dict[str, Any]:
         return portfolio.reset(initial_capital=req.initial_capital, chat_id=req.chat_id or "default")
+
+    @app.get("/api/paper/rebalance-plan")
+    @app.get("/api/portfolio/rebalance-plan")
+    def api_portfolio_rebalance_plan(
+        chat_id: str | None = Query(None),
+        demo: bool = Query(False),
+        max_sector_pct: float | None = Query(None),
+        corr_threshold: float = Query(0.75),
+    ) -> dict[str, Any]:
+        cid = chat_id or "default"
+        prov = _get_provider(demo)
+        summary = portfolio.get_summary(chat_id=cid)
+        positions = summary.get("positions", [])
+        symbols = [p["symbol"] for p in positions]
+        df_map = {}
+        if symbols:
+            try:
+                raw = prov.get_many_ohlcv(symbols, timeframe="1d", period="3mo")
+                df_map = {k: v.df for k, v in raw.items() if not v.df.empty}
+            except Exception:
+                df_map = {}
+        return portfolio.analyze_rebalance_needs(
+            chat_id=cid,
+            ohlcv_map=df_map,
+            max_sector_pct=max_sector_pct,
+            correlation_threshold=corr_threshold,
+        )
 
     @app.get("/api/portfolio/doctor")
     def api_portfolio_doctor(

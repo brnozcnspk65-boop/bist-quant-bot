@@ -29,7 +29,14 @@ from bist_bot.ml.meta_labeler import evaluate_meta_probability
 from bist_bot.notifications.telegram_bot import InteractiveTelegramBot
 from bist_bot.paper.portfolio import PaperPortfolio
 from bist_bot.reporting.eod_report import build_eod_report, signals_to_csv
-from bist_bot.risk.portfolio_risk import check_correlation_guard, compute_correlation_matrix, run_monte_carlo
+from bist_bot.risk.portfolio_risk import (
+    RebalanceAction,
+    RebalancePlan,
+    check_correlation_guard,
+    compute_correlation_matrix,
+    generate_portfolio_rebalance_plan,
+    run_monte_carlo,
+)
 from bist_bot.settings_store import SettingsStore
 from bist_bot.strategy.mean_reversion import score_mean_reversion
 from bist_bot.strategy.regime import evaluate_market_regime
@@ -115,6 +122,57 @@ def test_correlation_guard_and_monte_carlo():
     assert mc.simulations == 500
     assert mc.prob_profit_pct > 70.0
     assert mc.p95_worst_max_dd_pct <= 0.0
+
+
+def test_portfolio_rebalancer_sector_and_correlation_plan(tmp_path: Path):
+    base_df = _make_trend_df(direction=0.002, bars=80, start_price=100.0)
+    clone_df = base_df.copy()
+    clone_df["Close"] = base_df["Close"] * 1.05
+
+    positions = [
+        {"symbol": "AKBNK", "sector": "Finans & Bankacılık", "shares": 500, "last_price": 60.0, "market_value": 30000.0},
+        {"symbol": "GARAN", "sector": "Finans & Bankacılık", "shares": 300, "last_price": 100.0, "market_value": 30000.0},
+        {"symbol": "THYAO", "sector": "Havacılık", "shares": 50, "last_price": 300.0, "market_value": 15000.0},
+    ]
+    ohlcv_map = {"AKBNK": base_df, "GARAN": clone_df, "THYAO": base_df}
+
+    plan = generate_portfolio_rebalance_plan(
+        positions=positions,
+        total_equity=100_000.0,
+        cash=25_000.0,
+        ohlcv_map=ohlcv_map,
+        max_sector_pct=30.0,
+        correlation_threshold=0.75,
+    )
+    assert plan.rebalance_needed is True
+    assert plan.risk_level in ("HIGH", "CRITICAL")
+    assert plan.total_freed_cash_try > 0
+    assert len(plan.overconcentrated_sectors) == 1
+    assert plan.overconcentrated_sectors[0]["sector"] == "Finans & Bankacılık"
+    assert len(plan.high_correlation_pairs) >= 1
+    assert any(a.reduce_shares > 0 and a.freed_cash_try > 0 for a in plan.actions)
+
+    pf = PaperPortfolio(db_path=tmp_path / "reb.db")
+    pf.buy("GARAN", shares=100, price=100.0, stop_loss=90.0, tp1=115.0, tp2=130.0, chat_id="reb_u")
+    ana = pf.analyze_rebalance_needs(chat_id="reb_u", ohlcv_map=ohlcv_map, max_sector_pct=1.0)
+    assert "rebalance_needed" in ana
+    assert "actions" in ana
+
+    cfg = BotConfig(db_path=tmp_path / "api_reb.db", cache_db_path=tmp_path / "cache_reb.db")
+    client = TestClient(create_app(config=cfg))
+    client.post(
+        "/api/portfolio/buy",
+        json={"symbol": "GARAN", "shares": 100, "price": 100.0, "stop_loss": 90.0, "tp1": 115.0, "tp2": 130.0, "chat_id": "api_user"},
+    )
+    resp = client.get("/api/paper/rebalance-plan?chat_id=api_user&demo=true&max_sector_pct=1.0")
+    assert resp.status_code == 200
+    res_j = resp.json()
+    assert "rebalance_needed" in res_j
+    assert "total_freed_cash_try" in res_j
+
+    doc_resp = client.get("/api/portfolio/doctor?chat_id=api_user&demo=true")
+    assert doc_resp.status_code == 200
+    assert "rebalance_plan" in doc_resp.json()
 
 
 def test_dual_strategy_ppf_portfolio_backtest_and_walk_forward():
@@ -596,14 +654,14 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     # Health reports v7.9 UI + DB + AI engine + boot telemetry
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "7.10"
+    assert h["ui_version"] == "7.11"
     assert "db_backend" in h and "ai_engine" in h
 
     # Boot status telemetry endpoint
     bs = client.get("/api/boot-status").json()
     assert bs["status"] == "ok"
     assert bs["ready"] is True
-    assert bs["ui_version"] == "7.10"
+    assert bs["ui_version"] == "7.11"
     assert len(bs["stages"]) >= 4
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -846,7 +904,7 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
 
     # 1. Health exposes ui_version 7.9 and active genome_version
     h = client.get("/api/health").json()
-    assert h["ui_version"] == "7.10"
+    assert h["ui_version"] == "7.11"
     assert h["genome_version"].startswith("6.3.")
 
     # 2. Level 1 — Strategy Genome Tournament API (Champion vs Challengers)
