@@ -6,9 +6,15 @@ according to the broader Borsa Istanbul trend.
 
 from __future__ import annotations
 
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
+import httpx
 import numpy as np
 import pandas as pd
 
@@ -230,3 +236,212 @@ def evaluate_market_regime(
         stop_atr_mult=stop_mult,
         target_atr_mult=target_mult,
     )
+
+
+_MACRO_SPECS: tuple[tuple[str, str, str, str, str], ...] = (
+    ("xu100", "BIST 100", "XU100", "XU100.IS", "pts"),
+    ("usdtry", "USD/TRY", "USDTRY", "TRY=X", "₺"),
+    ("sp500", "S&P 500", "SPX", "^GSPC", "pts"),
+    ("vix", "VIX", "VIX", "^VIX", ""),
+    ("dxy", "DXY", "DXY", "DX-Y.NYB", ""),
+    ("gold", "Altın", "XAU", "GC=F", "$"),
+    ("brent", "Brent", "BRENT", "BZ=F", "$"),
+)
+
+_DEMO_MACRO_DEFAULTS: dict[str, tuple[float, float]] = {
+    "xu100": (10485.20, 0.84),
+    "usdtry": (38.42, 0.12),
+    "sp500": (5842.50, 0.46),
+    "vix": (16.45, -2.15),
+    "dxy": (103.80, -0.18),
+    "gold": (2918.40, 0.62),
+    "brent": (74.65, -0.35),
+}
+
+_GLOBAL_MACRO_CACHE: dict[str, Any] = {"ts": 0.0, "payload": None}
+_GLOBAL_MACRO_LOCK = threading.Lock()
+
+
+def _fetch_yahoo_macro_quote(yahoo_sym: str, timeout: float = 2.5) -> tuple[float, float] | None:
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{yahoo_sym}?range=5d&interval=1d"
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        ),
+        "Accept": "application/json",
+    }
+    try:
+        with httpx.Client(timeout=timeout, headers=headers) as client:
+            resp = client.get(url)
+            if resp.status_code != 200:
+                return None
+            data = resp.json()
+        result = ((data or {}).get("chart") or {}).get("result") or []
+        if not result:
+            return None
+        meta = result[0].get("meta") or {}
+        price = meta.get("regularMarketPrice")
+        prev_close = meta.get("chartPreviousClose") or meta.get("previousClose")
+        closes = (((result[0].get("indicators") or {}).get("quote") or [{}])[0].get("close") or [])
+        clean_closes = [float(x) for x in closes if x is not None]
+        if price is None and clean_closes:
+            price = clean_closes[-1]
+        if price is None or float(price) <= 0:
+            return None
+        px = float(price)
+        if (prev_close is None or float(prev_close) <= 0) and len(clean_closes) >= 2:
+            prev_close = clean_closes[-2]
+        if prev_close and float(prev_close) > 0:
+            chg = (px / float(prev_close) - 1.0) * 100.0
+        else:
+            chg = 0.0
+        return round(px, 4 if px < 100 else 2), round(chg, 2)
+    except Exception:
+        return None
+
+
+def evaluate_global_risk_appetite(
+    by_id: dict[str, dict[str, Any]],
+    xu100_regime: MarketRegime | None = None,
+) -> dict[str, Any]:
+    """Compute unified global + BIST risk appetite badge from macro indicators."""
+    score = 0.0
+    vix = by_id.get("vix") or {}
+    spx = by_id.get("sp500") or {}
+    dxy = by_id.get("dxy") or {}
+
+    vix_px = float(vix.get("price") or 18.0)
+    vix_chg = float(vix.get("change_pct") or 0.0)
+    spx_chg = float(spx.get("change_pct") or 0.0)
+    dxy_chg = float(dxy.get("change_pct") or 0.0)
+
+    if vix_px < 16.5:
+        score += 30.0
+    elif vix_px < 22.0:
+        score += 10.0
+    elif vix_px >= 28.0:
+        score -= 35.0
+    else:
+        score -= 15.0
+
+    if vix_chg <= -2.0:
+        score += 10.0
+    elif vix_chg >= 5.0:
+        score -= 15.0
+
+    if spx_chg >= 0.4:
+        score += 20.0
+    elif spx_chg <= -0.6:
+        score -= 20.0
+
+    if dxy_chg <= -0.25:
+        score += 10.0
+    elif dxy_chg >= 0.45:
+        score -= 10.0
+
+    if xu100_regime is not None:
+        if xu100_regime.state == "BULL":
+            score += 25.0
+        elif xu100_regime.state == "BEAR":
+            score -= 25.0
+
+    score = max(-100.0, min(100.0, score))
+    if score >= 25.0:
+        return {
+            "state": "RISK_ON",
+            "label_tr": "Risk İştahı Yüksek",
+            "tone": "bull",
+            "score": round(score, 1),
+            "summary_tr": f"Küresel volatilite düşük (VIX {vix_px:.1f}) ve riskli varlıklara akış pozitif.",
+        }
+    if score <= -20.0:
+        return {
+            "state": "RISK_OFF",
+            "label_tr": "Riskten Kaçış",
+            "tone": "bear",
+            "score": round(score, 1),
+            "summary_tr": f"VIX ({vix_px:.1f}) veya küresel baskı yüksek; savunma ve seçici risk önerilir.",
+        }
+    return {
+        "state": "NEUTRAL",
+        "label_tr": "Dengeli / Seçici",
+        "tone": "caution",
+        "score": round(score, 1),
+        "summary_tr": "Küresel makro göstergeler karışık; seçici lider hisseler öne çıkıyor.",
+    }
+
+
+def get_cached_global_macro(
+    demo: bool = False,
+    force_refresh: bool = False,
+    xu100_regime: MarketRegime | None = None,
+    usdtry_override: float | None = None,
+    xu100_override: tuple[float, float] | None = None,
+    cache_ttl_sec: float = 45.0,
+) -> dict[str, Any]:
+    """Return cached global macro strip payload with safe offline/demo fallback."""
+    now = time.time()
+    if not demo and not force_refresh:
+        with _GLOBAL_MACRO_LOCK:
+            cached = _GLOBAL_MACRO_CACHE.get("payload")
+            if cached and (now - float(_GLOBAL_MACRO_CACHE.get("ts") or 0.0)) < cache_ttl_sec:
+                payload = dict(cached)
+                by_id = {k: dict(v) for k, v in (payload.get("by_id") or {}).items()}
+                if xu100_override and xu100_override[0] > 0:
+                    by_id["xu100"]["price"] = round(float(xu100_override[0]), 2)
+                    by_id["xu100"]["change_pct"] = round(float(xu100_override[1]), 2)
+                if usdtry_override and usdtry_override > 0:
+                    by_id["usdtry"]["price"] = round(float(usdtry_override), 4)
+                payload["by_id"] = by_id
+                payload["items"] = [by_id[s[0]] for s in _MACRO_SPECS if s[0] in by_id]
+                payload["risk_appetite"] = evaluate_global_risk_appetite(by_id, xu100_regime=xu100_regime)
+                return payload
+
+    quotes: dict[str, tuple[float, float]] = {}
+    live_hits = 0
+    if not demo:
+        with ThreadPoolExecutor(max_workers=len(_MACRO_SPECS)) as pool:
+            fut_map = {spec[0]: pool.submit(_fetch_yahoo_macro_quote, spec[3]) for spec in _MACRO_SPECS}
+            for mid, fut in fut_map.items():
+                try:
+                    res = fut.result(timeout=3.0)
+                    if res is not None:
+                        quotes[mid] = res
+                        live_hits += 1
+                except Exception:
+                    pass
+
+    items: list[dict[str, Any]] = []
+    by_id: dict[str, dict[str, Any]] = {}
+    for mid, label, sym, _, unit in _MACRO_SPECS:
+        px, chg = quotes.get(mid, _DEMO_MACRO_DEFAULTS[mid])
+        if mid == "xu100" and xu100_override and xu100_override[0] > 0:
+            px, chg = float(xu100_override[0]), float(xu100_override[1])
+        elif mid == "usdtry" and usdtry_override and usdtry_override > 0:
+            px = float(usdtry_override)
+        entry = {
+            "id": mid,
+            "label": label,
+            "symbol": sym,
+            "price": round(px, 4 if mid == "usdtry" else 2),
+            "change_pct": round(chg, 2),
+            "unit": unit,
+            "is_fallback": mid not in quotes,
+        }
+        items.append(entry)
+        by_id[mid] = entry
+
+    source = "live" if (not demo and live_hits >= 3) else "demo_fallback"
+    payload = {
+        "items": items,
+        "by_id": by_id,
+        "risk_appetite": evaluate_global_risk_appetite(by_id, xu100_regime=xu100_regime),
+        "source": source,
+        "as_of": datetime.now(ZoneInfo("Europe/Istanbul")).strftime("%Y-%m-%d %H:%M:%S TRT"),
+    }
+    if not demo:
+        with _GLOBAL_MACRO_LOCK:
+            _GLOBAL_MACRO_CACHE["ts"] = now
+            _GLOBAL_MACRO_CACHE["payload"] = payload
+    return payload

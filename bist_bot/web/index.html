@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=790" />
+  <link rel="stylesheet" href="/static/styles.css?v=7100" />
   <script defer src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -77,7 +77,7 @@
         </span>
         <div class="brand-row">
           <h1 class="brand-title">BIST Quant</h1>
-          <span class="brand-ver mono" id="hdr-ver">v7.9</span>
+          <span class="brand-ver mono" id="hdr-ver">v7.10</span>
         </div>
         <span class="brand-count mono" id="hdr-count" title="Aktif BIST enstrümanı">649</span>
       </div>
@@ -117,7 +117,21 @@
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
     <!-- ==================== VIEW 1: PİYASA (MIDAS × APPLE STOCKS) ==================== -->
-    <section id="view-market" class="view-panel active">
+    <section id="view-market" class="view-panel active" data-terminal-view="standard">
+      <!-- Live Global Macro Strip -->
+      <div id="macro-strip" class="macro-strip" aria-label="Küresel makro göstergeler">
+        <span id="macro-risk-badge" class="macro-risk-badge tone-caution">Dengeli</span>
+        <div id="macro-strip-track" class="macro-strip-track">
+          <div class="macro-chip"><span class="macro-lbl">BIST 100</span><strong id="macro-xu100" class="macro-val mono">—</strong><span id="macro-xu100-chg" class="macro-chg mono">—</span></div>
+          <div class="macro-chip"><span class="macro-lbl">USD/TRY</span><strong id="macro-usdtry" class="macro-val mono">—</strong><span id="macro-usdtry-chg" class="macro-chg mono">—</span></div>
+          <div class="macro-chip"><span class="macro-lbl">S&amp;P 500</span><strong id="macro-sp500" class="macro-val mono">—</strong><span id="macro-sp500-chg" class="macro-chg mono">—</span></div>
+          <div class="macro-chip"><span class="macro-lbl">VIX</span><strong id="macro-vix" class="macro-val mono">—</strong><span id="macro-vix-chg" class="macro-chg mono">—</span></div>
+          <div class="macro-chip"><span class="macro-lbl">DXY</span><strong id="macro-dxy" class="macro-val mono">—</strong><span id="macro-dxy-chg" class="macro-chg mono">—</span></div>
+          <div class="macro-chip"><span class="macro-lbl">Altın</span><strong id="macro-gold" class="macro-val mono">—</strong><span id="macro-gold-chg" class="macro-chg mono">—</span></div>
+          <div class="macro-chip"><span class="macro-lbl">Brent</span><strong id="macro-brent" class="macro-val mono">—</strong><span id="macro-brent-chg" class="macro-chg mono">—</span></div>
+        </div>
+      </div>
+
       <!-- Frameless Open Hero + Live Radial Mood Gauge -->
       <div class="market-hero">
         <div class="hero-top-row">
@@ -186,6 +200,22 @@
         </div>
         <div id="q-suggest" class="suggest-box hidden"></div>
       </div>
+
+      <!-- One-Click Institutional Presets & Terminal View Switch -->
+      <div id="terminal-preset-bar" class="terminal-preset-bar">
+        <div class="preset-scroll" role="group" aria-label="Kurumsal tarama presetleri">
+          <button id="preset-btn-all" class="preset-chip active" data-preset="ALL" type="button">Tüm BIST</button>
+          <button id="preset-btn-smart" class="preset-chip" data-preset="smart_money" type="button">Akıllı Para</button>
+          <button id="preset-btn-leaders" class="preset-chip" data-preset="low_risk_leaders" type="button">Düşük Riskli Liderler</button>
+          <button id="preset-btn-dividend" class="preset-chip" data-preset="dividend_value" type="button">Temettü + Değer</button>
+        </div>
+        <div id="view-mode-switch" class="view-mode-switch" role="group" aria-label="Terminal görünüm yoğunluğu">
+          <button class="vmode-btn" data-vmode="compact" type="button">Kompakt</button>
+          <button class="vmode-btn active" data-vmode="standard" type="button">Standart</button>
+          <button class="vmode-btn" data-vmode="pro" type="button">Pro</button>
+        </div>
+      </div>
+      <div id="preset-active-info" class="preset-active-info hidden"></div>
 
       <!-- Optional Advanced Drawer -->
       <div id="filter-drawer" class="filter-drawer hidden">
@@ -762,7 +792,7 @@
       <div id="tool-settings" class="tool-pane tool-stack hidden">
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">Sistem Altyapısı &amp; Mobil Uygulama (v7.9)</h3>
+            <h3 class="card-title">Sistem Altyapısı &amp; Mobil Uygulama (v7.10)</h3>
             <button id="btn-pwa-install" class="btn btn-buy btn-sm hidden" type="button">Telefona Kur</button>
           </div>
           <div class="sys-strip">
@@ -876,6 +906,6 @@
     </button>
   </nav>
 
-  <script defer src="/static/app.js?v=790"></script>
+  <script defer src="/static/app.js?v=7100"></script>
 </body>
 </html>

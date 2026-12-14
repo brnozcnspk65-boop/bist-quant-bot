@@ -2153,3 +2153,184 @@ input:focus {
   font-size: 11.5px;
   color: var(--text-muted);
 }
+
+/* ---------------- EPIC-10 LIVE GLOBAL MACRO STRIP & INSTITUTIONAL PRESETS ---------------- */
+.macro-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card), var(--rim);
+  overflow: hidden;
+}
+
+.macro-risk-badge {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  padding: 5px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.macro-risk-badge.tone-bull {
+  background: var(--buy-soft);
+  color: var(--buy-ink);
+  border-color: var(--buy-border);
+}
+.macro-risk-badge.tone-caution {
+  background: var(--hold-soft);
+  color: var(--hold-ink);
+  border-color: var(--hold-border);
+}
+.macro-risk-badge.tone-bear {
+  background: var(--sell-soft);
+  color: var(--sell-ink);
+  border-color: var(--sell-border);
+}
+
+.macro-strip-track {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.macro-strip-track::-webkit-scrollbar { display: none; }
+
+.macro-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-hairline);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.macro-lbl {
+  color: var(--text-muted);
+  font-weight: 700;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.macro-val {
+  color: var(--text);
+  font-weight: 700;
+}
+.macro-chg {
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.terminal-preset-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.preset-scroll {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
+.preset-scroll::-webkit-scrollbar { display: none; }
+
+.preset-chip {
+  flex: 0 0 auto;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
+}
+.preset-chip:hover {
+  background: var(--surface-2);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+.preset-chip.active {
+  background: var(--pill-active-bg);
+  color: var(--pill-active-ink);
+  border-color: transparent;
+}
+
+.view-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.vmode-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+.vmode-btn.active {
+  background: var(--pill-active-bg);
+  color: var(--pill-active-ink);
+}
+
+.preset-active-info {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--primary);
+  background: var(--primary-soft);
+  border: 1px solid var(--primary-border);
+  border-radius: 10px;
+  padding: 6px 11px;
+}
+
+[data-terminal-view="compact"] .m-spark-wrap {
+  display: none;
+}
+[data-terminal-view="compact"] .m-row {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+[data-terminal-view="pro"] .m-row,
+[data-terminal-view="pro"] .tbl-row {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+@media (max-width: 640px) {
+  .macro-strip { padding: 5px 6px; border-radius: 12px; }
+  .macro-chip { padding: 4px 8px; font-size: 11px; }
+  .terminal-preset-bar { gap: 8px; }
+  .view-mode-switch { width: 100%; justify-content: space-between; }
+  .vmode-btn { flex: 1; text-align: center; }
+}

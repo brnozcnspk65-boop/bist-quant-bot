@@ -5,7 +5,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v79";
+  const CACHE_KEY = "bistq_mkt_v710";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
 
   let _bootDismissed = false;
@@ -159,6 +159,10 @@
     fSort: "score_desc",
     search: "",
     filtersOpen: false,
+    activePreset: "ALL",
+    terminalViewMode: localStorage.getItem("bistq_vmode") || "standard",
+    macroData: null,
+    allItems: [],
     activeSymbol: "THYAO",
     activeTf: "1d",
     analyzeCache: new Map(),
@@ -821,6 +825,7 @@
 
     renderMarketPulse(tickData);
     updateLivePill(tickData);
+    if (tickData?.global_macro) renderGlobalMacroStrip(tickData.global_macro);
 
     const ticks = tickData.ticks;
     for (const [sym, arr] of Object.entries(ticks)) {
@@ -1140,20 +1145,231 @@
     }
   }
 
+  const MACRO_DEFAULT_ITEMS = [
+    { id: "xu100", label: "BIST 100", symbol: "XU100", unit: "pts" },
+    { id: "usdtry", label: "USD/TRY", symbol: "USDTRY", unit: "₺" },
+    { id: "sp500", label: "S&P 500", symbol: "SPX", unit: "pts" },
+    { id: "vix", label: "VIX", symbol: "VIX", unit: "" },
+    { id: "dxy", label: "DXY", symbol: "DXY", unit: "" },
+    { id: "gold", label: "Altın", symbol: "XAU", unit: "$" },
+    { id: "brent", label: "Brent", symbol: "BRENT", unit: "$" }
+  ];
+
+  function fmtMacroPrice(item) {
+    const px = num(item?.price);
+    if (px === null) return "—";
+    const id = String(item?.id || "");
+    if (id === "usdtry") return `₺${fmtNum(px, 2)}`;
+    if (id === "gold" || id === "brent") return `$${fmtNum(px, px >= 100 ? 0 : 2)}`;
+    if (id === "vix" || id === "dxy") return fmtNum(px, 2);
+    return fmtNum(px, px >= 1000 ? 0 : 2);
+  }
+
+  function renderGlobalMacroStrip(macro) {
+    if (!macro || typeof macro !== "object") return;
+    state.macroData = macro;
+    const byId = Object.assign({}, macro.by_id || {});
+    const items = Array.isArray(macro.items) ? macro.items : [];
+    for (const it of items) {
+      if (it?.id) byId[it.id] = it;
+    }
+
+    for (const def of MACRO_DEFAULT_ITEMS) {
+      const m = byId[def.id];
+      const valEl = $(`#macro-${def.id}`);
+      const chgEl = $(`#macro-${def.id}-chg`);
+      if (valEl) valEl.textContent = fmtMacroPrice(m);
+      if (chgEl) {
+        const chg = num(m?.change_pct);
+        chgEl.textContent = chg === null ? "—" : fmtPct(chg);
+        const cls = def.id === "vix" ? (chg > 0 ? "neg" : chg < 0 ? "pos" : "flat") : chgClass(chg);
+        chgEl.className = `macro-chg mono ${cls}`;
+      }
+    }
+
+    const badge = $("#macro-risk-badge");
+    const ra = macro.risk_appetite;
+    if (badge && ra) {
+      badge.textContent = ra.label_tr || "Dengeli";
+      badge.className = `macro-risk-badge tone-${ra.tone || "caution"}`;
+      badge.title = ra.summary_tr || "";
+    }
+  }
+
+  async function fetchGlobalMacro(forceRefresh = false) {
+    try {
+      const data = await api(`/api/macro?refresh=${forceRefresh ? "true" : "false"}`, { timeoutMs: 12000 });
+      if (data && (Array.isArray(data.items) || data.risk_appetite)) {
+        renderGlobalMacroStrip(data);
+      }
+    } catch {
+      /* keep last macro values */
+    }
+  }
+
+  function _itemPe(it) {
+    return num(it?.pe_ratio, num(it?.pe, num(it?.fundamentals?.pe_ratio)));
+  }
+
+  function _itemPb(it) {
+    return num(it?.pb_ratio, num(it?.pb, num(it?.fundamentals?.pb_ratio)));
+  }
+
+  function _itemRoe(it) {
+    return num(it?.roe_pct, num(it?.roe, num(it?.fundamentals?.roe_pct)));
+  }
+
+  function _itemDiv(it) {
+    return num(it?.dividend_yield_pct, num(it?.dividend_yield, num(it?.fundamentals?.dividend_yield_pct)));
+  }
+
+  function _itemRvol(it) {
+    return num(it?.rvol, num(it?.relative_volume, 1.0));
+  }
+
+  function applyInstitutionalPresetItems(baseItems, preset) {
+    const src = Array.isArray(baseItems) ? baseItems.slice() : [];
+    if (!preset || preset === "ALL") return src;
+
+    if (preset === "smart_money") {
+      let out = src.filter((it) => {
+        const smAcc = Boolean(it?.smart_money?.is_accumulating || (num(it?.smart_money?.score, 0) >= 60));
+        const rvol = _itemRvol(it);
+        const chg = num(it?.change_pct, 0);
+        const sc = num(it?.composite_score, 0);
+        const rsi = num(it?.rsi, 50);
+        return smAcc || (rvol >= 1.25 && chg > 0 && sc >= 20) || (sc >= 40 && rsi >= 48 && rsi <= 72 && chg >= 0.4);
+      });
+      if (!out.length) {
+        out = src.filter((it) => num(it?.composite_score, 0) >= 25).slice(0, 30);
+      }
+      out.sort((a, b) => (_itemRvol(b) * 10 + num(b?.composite_score, 0)) - (_itemRvol(a) * 10 + num(a?.composite_score, 0)));
+      return out;
+    }
+
+    if (preset === "low_risk_leaders") {
+      let out = src.filter((it) => {
+        const leader = Boolean(it?.is_bist30 || it?.is_bist100 || it?.submarket === "STARS");
+        const sc = num(it?.composite_score, 0);
+        const rsi = num(it?.rsi, 50);
+        const vbts = Boolean(it?.vbts_risk || it?.safety_guard?.vbts_risk);
+        const ill = Boolean(it?.inflation_illusion || it?.usd_analysis?.inflation_illusion);
+        return leader && !vbts && !ill && sc >= 25 && rsi >= 38 && rsi <= 68;
+      });
+      if (!out.length) {
+        out = src.filter((it) => Boolean(it?.is_bist30 || it?.is_bist100) && num(it?.composite_score, 0) >= 10).slice(0, 30);
+      }
+      out.sort((a, b) => num(b?.composite_score, 0) - num(a?.composite_score, 0));
+      return out;
+    }
+
+    if (preset === "dividend_value") {
+      let out = src.filter((it) => {
+        const divY = _itemDiv(it);
+        const pe = _itemPe(it);
+        const pb = _itemPb(it);
+        const roe = _itemRoe(it);
+        const sc = num(it?.composite_score, 0);
+        const hasDiv = divY !== null && divY >= 2.0;
+        const cheapPe = pe !== null && pe > 0 && pe <= 14.0;
+        const cheapPb = pb !== null && pb > 0 && pb <= 2.2;
+        const highRoe = roe !== null && roe >= 18.0;
+        return sc >= 0 && (hasDiv || (cheapPe && (cheapPb || highRoe)) || (cheapPb && highRoe));
+      });
+      if (!out.length) {
+        out = src.filter((it) => Boolean(it?.is_bist100 || it?.is_bist30) && num(it?.composite_score, 0) >= 0).slice(0, 30);
+      }
+      out.sort((a, b) => {
+        const scoreA = (num(_itemDiv(a), 0) * 5) + num(a?.composite_score, 0);
+        const scoreB = (num(_itemDiv(b), 0) * 5) + num(b?.composite_score, 0);
+        return scoreB - scoreA;
+      });
+      return out;
+    }
+
+    return src;
+  }
+
+  function updatePresetInfoBanner() {
+    const info = $("#preset-active-info");
+    const labels = {
+      ALL: "",
+      smart_money: "Akıllı Para: Yüksek göreli hacim ve kurumsal birikim ivmesi",
+      low_risk_leaders: "Düşük Riskli Liderler: BIST 100/Yıldız Pazar, VBTS ve illüzyon filtresi aktif",
+      dividend_value: "Temettü + Değer: Makul F/K, PD/DD, yüksek ROE ve temettü odağı"
+    };
+    if (info) {
+      const txt = labels[state.activePreset] || "";
+      info.textContent = txt ? `${txt} (${state.items.length} hisse)` : "";
+      info.classList.toggle("hidden", !txt);
+    }
+    $$("[data-preset]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.preset === state.activePreset);
+    });
+  }
+
+  function setInstitutionalPreset(preset) {
+    state.activePreset = preset || "ALL";
+    const base = state.allItems.length ? state.allItems : state.items.slice();
+    state.items = applyInstitutionalPresetItems(base, state.activePreset);
+    updateQuickCounts();
+    updatePresetInfoBanner();
+    applyFiltersAndRender(true);
+  }
+
+  function setTerminalViewMode(mode) {
+    const valid = ["compact", "standard", "pro"].includes(mode) ? mode : "standard";
+    state.terminalViewMode = valid;
+    try {
+      localStorage.setItem("bistq_vmode", valid);
+    } catch {
+      /* ignore */
+    }
+    const marketView = $("#view-market");
+    if (marketView) marketView.setAttribute("data-terminal-view", valid);
+    $$("[data-vmode]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.vmode === valid);
+    });
+  }
+
+  function initMacroAndTerminalControls() {
+    $$("[data-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setInstitutionalPreset(btn.dataset.preset || "ALL");
+      });
+    });
+    $$("[data-vmode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setTerminalViewMode(btn.dataset.vmode || "standard");
+      });
+    });
+    setTerminalViewMode(state.terminalViewMode);
+    updatePresetInfoBanner();
+    fetchGlobalMacro(false);
+    setInterval(() => {
+      if (state.liveEnabled && !document.hidden) fetchGlobalMacro(false);
+    }, 30000);
+  }
+
+  setTimeout(() => initMacroAndTerminalControls(), 0);
+
   function hydrateMarketData(data) {
     state.marketData = data;
-    state.items = Array.isArray(data?.items) ? data.items : [];
+    state.allItems = Array.isArray(data?.items) ? data.items.slice() : [];
+    state.items = applyInstitutionalPresetItems(state.allItems, state.activePreset);
     state.itemMap.clear();
-    for (const it of state.items) {
+    for (const it of state.allItems) {
       if (it?.symbol) state.itemMap.set(String(it.symbol).toUpperCase(), it);
     }
 
     const hdrCount = $("#hdr-count");
-    if (hdrCount) hdrCount.textContent = `${state.items.length || data?.total_count || 0}`;
+    if (hdrCount) hdrCount.textContent = `${state.allItems.length || data?.total_count || 0}`;
 
     updateLivePill(data);
     populateFilterDropdowns(data);
     renderMarketPulse(data);
+    if (data?.global_macro) renderGlobalMacroStrip(data.global_macro);
+    updatePresetInfoBanner();
     updateQuickCounts();
     applyFiltersAndRender(true);
     if (state.view === "tools") renderSectors();
@@ -4330,7 +4546,7 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v7.9";
+    if (hdrVer) hdrVer.textContent = "v7.10";
     const tgScheme = tg?.initData ? tg?.colorScheme : null;
     const savedTheme = localStorage.getItem("bistq_theme") || tgScheme || "dark";
     applyTheme(savedTheme);
