@@ -59,6 +59,23 @@ def _make_trend_df(direction: float = 0.004, bars: int = 260, start_price: float
     return pd.DataFrame({"Open": open_, "High": high, "Low": low, "Close": close, "Volume": vol}, index=dates)
 
 
+def test_sector_pair_alpha_engine():
+    from bist_bot.strategy.pair_alpha import calculate_sector_medians, enrich_items_with_pair_alpha
+    items = [
+        {"symbol": "THYAO", "sector": "Havacılık", "pe_ratio": 5.0, "pb_ratio": 1.1, "perf_1m_pct": 10.0},
+        {"symbol": "PGSUS", "sector": "Havacılık", "pe_ratio": 12.0, "pb_ratio": 2.5, "perf_1m_pct": -2.0},
+        {"symbol": "GARAN", "sector": "Bankacılık", "pe_ratio": 4.0, "pb_ratio": 0.9, "perf_1m_pct": 5.0},
+    ]
+    medians = calculate_sector_medians(items)
+    assert medians["Havacılık"]["pe_median"] == 8.5
+    assert medians["Havacılık"]["perf_1m_median"] == 4.0
+
+    enriched = enrich_items_with_pair_alpha(items)
+    thyao = next(x for x in enriched if x["symbol"] == "THYAO")
+    assert thyao["pair_alpha"]["signal"] == "SECTOR_LEAD"
+    assert thyao["rel_strength_1m"] == 6.0
+
+
 def test_smart_money_accumulation_detector():
     from bist_bot.indicators.technical import compute_indicators, detect_smart_money_accumulation
     df = _make_trend_df(direction=0.005, bars=100, start_price=50.0)
@@ -658,14 +675,14 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     # Health reports v7.9 UI + DB + AI engine + boot telemetry
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "7.14"
+    assert h["ui_version"] == "7.15"
     assert "db_backend" in h and "ai_engine" in h
 
     # Boot status telemetry endpoint
     bs = client.get("/api/boot-status").json()
     assert bs["status"] == "ok"
     assert bs["ready"] is True
-    assert bs["ui_version"] == "7.14"
+    assert bs["ui_version"] == "7.15"
     assert len(bs["stages"]) >= 4
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -908,7 +925,7 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
 
     # 1. Health exposes ui_version 7.9 and active genome_version
     h = client.get("/api/health").json()
-    assert h["ui_version"] == "7.14"
+    assert h["ui_version"] == "7.15"
     assert h["genome_version"].startswith("6.3.")
 
     # 2. Level 1 — Strategy Genome Tournament API (Champion vs Challengers)

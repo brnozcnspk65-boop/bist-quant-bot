@@ -51,8 +51,9 @@
         "bist_bot/ai_analyst.py",
         "tests/test_bist_bot.py"
       ],
-      "status": "PENDING",
-      "priority": 4
+      "status": "COMPLETED",
+      "priority": 4,
+      "last_version": "7.15"
     },
     {
       "id": "EPIC-5",
@@ -329,6 +330,21 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-3"
+    },
+    {
+      "version": "7.15",
+      "date": "2026-12-15",
+      "tier": "MAJOR",
+      "goal": "EPIC-4: Sektör Göreceli Liderlik & Pair Alpha Analiz Motoru — Sektör bazlı F/K, PD/DD ve 1 aylık (21 barlık) rölatif getiri medyanları ile Sektör İçi Göreceli Liderlik ve Pair Alpha analiz motoru kodlandı. Sinyaller tara",
+      "files": [
+        "bist_bot/ai_analyst.py",
+        "bist_bot/data/bist_screener.py",
+        "bist_bot/strategy/pair_alpha.py",
+        "bist_bot/strategy/scoring.py",
+        "tests/test_bist_bot.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-4"
     }
   ]
 }
