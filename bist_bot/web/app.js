@@ -5,7 +5,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v711";
+  const CACHE_KEY = "bistq_mkt_v712";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
 
   let _bootDismissed = false;
@@ -2922,7 +2922,26 @@
       body.className = "";
       body.innerHTML = `
         <div style="font-size:12.5px;font-weight:600;color:var(--text)">${esc(d.verdict_tr || "")}</div>
-        ${items.length ? `<ul class="doc-list">${items.slice(0, 5).map((ln) => `<li>${esc(ln)}</li>`).join("")}</ul>` : ""}`;
+        ${items.length ? `<ul class="doc-list">${items.slice(0, 5).map((ln) => `<li>${esc(ln)}</li>`).join("")}</ul>` : ""}
+        ${d.rebalance_plan?.rebalance_needed ? `
+          <div class="rebalance-box" style="margin-top:12px;padding:10px;background:rgba(245,158,11,0.08);border-radius:8px;border:1px solid rgba(245,158,11,0.2)">
+            <div style="font-size:11px;color:var(--warn);font-weight:700;margin-bottom:6px;display:flex;align-items:center;gap:4px">
+              ⚖️ Dengeleme & Risk Azaltma Planı
+            </div>
+            <div style="font-size:11px;margin-bottom:10px;line-height:1.4;color:var(--text-muted)">${esc(d.rebalance_plan.summary_tr)}</div>
+            <div style="display:flex;flex-direction:column;gap:6px">
+              ${d.rebalance_plan.actions.map(a => `
+                <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;background:var(--card);padding:6px 8px;border-radius:6px;border:1px solid var(--border)">
+                  <div style="display:flex;flex-direction:column">
+                    <span style="font-weight:700">${a.symbol}</span>
+                    <span style="font-size:10px;color:var(--neg)">-${a.reduce_shares} Lot</span>
+                  </div>
+                  <button class="btn btn-xs btn-buy" style="padding:2px 8px" onclick="executeSell('${a.symbol}', ${a.current_price}, ${a.reduce_shares})">Uygula</button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}`;
     } catch {
       body.className = "muted";
       body.textContent = "Portföy doktoru verisi şu an alınamadı.";
@@ -4335,6 +4354,21 @@
       loadPortfolioDoctor();
       toast("🩺 AI Portföy Doktoru yenilendi", "info");
     });
+    window.executeSell = async (symbol, price, shares) => {
+      if (!window.confirm(`${symbol} için ${shares} lot dengeleme satışı yapılsın mı?`)) return;
+      try {
+        const res = await api("/api/portfolio/sell", {
+          method: "POST",
+          body: JSON.stringify({ symbol, price, shares, reason: "REBALANCE", chat_id: state.chatId })
+        });
+        state.portfolio = res;
+        renderPortfolio(res);
+        loadPortfolioDoctor();
+        toast(`${symbol} dengeleme satışı başarılı`, "success");
+      } catch (err) {
+        toast(`Hata: ${err.message}`, "error");
+      }
+    };
     $("#btn-pf-reset")?.addEventListener("click", async () => {
       if (!window.confirm("Sanal portföy sıfırlansın mı?")) return;
       try {
@@ -4546,7 +4580,7 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v7.11";
+    if (hdrVer) hdrVer.textContent = "v7.12";
     const tgScheme = tg?.initData ? tg?.colorScheme : null;
     const savedTheme = localStorage.getItem("bistq_theme") || tgScheme || "dark";
     applyTheme(savedTheme);
