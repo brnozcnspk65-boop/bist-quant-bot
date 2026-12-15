@@ -613,30 +613,6 @@ def test_v5_per_user_portfolio_isolation(tmp_path: Path):
     assert [p["symbol"] for p in client.get("/api/portfolio?chat_id=user_2").json()["positions"]] == ["ASELS"]
 
 
-def test_signal_scorecard_calibration_and_alpha_engine(tmp_path: Path):
-    from bist_bot.signal_tracker import SignalTracker
-
-    tracker = SignalTracker(db_path=tmp_path / "sig_calib.db")
-    batch = [
-        {
-            "symbol": "GARAN",
-            "signal": "STRONG_BUY",
-            "signal_tr": "GÜÇLÜ AL",
-            "composite_score": 75.0,
-            "price": 100.0,
-            "safety_risk": False,
-            "sector": "Finans & Bankacılık",
-            "setup_type": "VCP_SQUEEZE",
-            "trade_plan": {"stop_loss": 95.0, "take_profit_1": 108.0, "take_profit_2": 115.0},
-        }
-    ]
-    tracker.record_alpha_picks(batch, regime_state="BULL")
-    tracker.sync_with_screener([{"symbol": "GARAN", "signal": "HOLD", "price": 112.0, "sector": "Finans & Bankacılık"}])
-    mults = tracker.get_calibrated_multipliers()
-    assert "setups" in mults and "sectors" in mults
-    assert 0.70 <= mults["setups"].get("VCP_SQUEEZE", 1.0) <= 1.30
-    assert 0.70 <= mults["sectors"].get("Finans & Bankacılık", 1.0) <= 1.30
-
 def test_v5_signal_tracker_and_scorecard(tmp_path: Path):
     from bist_bot.signal_tracker import SignalTracker
 
@@ -699,14 +675,14 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     # Health reports v7.9 UI + DB + AI engine + boot telemetry
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "7.16"
+    assert h["ui_version"] == "7.15"
     assert "db_backend" in h and "ai_engine" in h
 
     # Boot status telemetry endpoint
     bs = client.get("/api/boot-status").json()
     assert bs["status"] == "ok"
     assert bs["ready"] is True
-    assert bs["ui_version"] == "7.16"
+    assert bs["ui_version"] == "7.15"
     assert len(bs["stages"]) >= 4
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -949,7 +925,7 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
 
     # 1. Health exposes ui_version 7.9 and active genome_version
     h = client.get("/api/health").json()
-    assert h["ui_version"] == "7.16"
+    assert h["ui_version"] == "7.15"
     assert h["genome_version"].startswith("6.3.")
 
     # 2. Level 1 — Strategy Genome Tournament API (Champion vs Challengers)

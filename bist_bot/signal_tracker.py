@@ -169,14 +169,6 @@ class SignalTracker:
             }
         return stats
 
-    def get_calibrated_multipliers(self) -> dict[str, dict[str, float]]:
-        """Compute empirical calibration multipliers (0.7x - 1.3x) for setups and sectors based on real scorecard outcomes."""
-        setup_stats = self.get_setup_performance()
-        sector_stats = self.get_sector_performance()
-        setup_mults = {st: max(0.70, min(1.30, float(data.get("weight_multiplier", 1.0)))) for st, data in setup_stats.items()}
-        sector_mults = {sec: max(0.70, min(1.30, float(data.get("weight_multiplier", 1.0)))) for sec, data in sector_stats.items()}
-        return {"setups": setup_mults, "sectors": sector_mults}
-
     def get_sector_performance(self) -> dict[str, dict[str, Any]]:
         """Compute live empirical win-rate & adaptive weight multiplier per BIST sector."""
         rows = self.db.fetchall(
