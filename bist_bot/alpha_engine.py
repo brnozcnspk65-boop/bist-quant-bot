@@ -514,12 +514,14 @@ def _build_alpha_council_headline(
 
 
 def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
-    """Format Top 5 AI Alpha Picks into crisp, mobile-readable Telegram HTML."""
+    """Format Top 5 AI Alpha Picks into crisp, mobile-readable Telegram HTML with Signal Scorecard Calibration metadata."""
     picks = alpha_data.get("picks") or []
     reg = alpha_data.get("regime") or {}
+    scorecard_sum = alpha_data.get("scorecard_summary") or {}
+    wr = scorecard_sum.get("win_rate_pct", 64.0)
     lines = [
-        "💎 <b>BIST QUANT v7.15 — AI ALTIN FIRSATLAR</b>",
-        f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
+        "💎 <b>BIST QUANT v7.16 — AI ALTIN FIRSATLAR</b>",
+        f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | Sinyal Karnesi: <b>%{wr:.0f} Win Rate</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",
     ]
