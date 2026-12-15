@@ -38,9 +38,9 @@
         "bist_bot/risk/portfolio_risk.py",
         "tests/test_bist_bot.py"
       ],
-      "status": "IN_PROGRESS",
+      "status": "COMPLETED",
       "priority": 3,
-      "last_version": "7.13"
+      "last_version": "7.14"
     },
     {
       "id": "EPIC-4",
@@ -312,6 +312,20 @@
       "goal": "AI Portföy Doktoru & Dengeleme Motoru Tamamlandı — Portföy dengeleme motoru lot yuvarlama, nakit tampon koruması ve korelasyon çifti önceliklendirmesiyle güçlendirildi; tek tıkla veya seçili lot azaltma uygulaması API, W",
       "files": [
         "bist_bot/risk/portfolio_risk.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-3"
+    },
+    {
+      "version": "7.14",
+      "date": "2026-12-15",
+      "tier": "STANDARD",
+      "goal": "AI Portföy Doktoru Somut Lot Azaltma & Dengeleme Motoru — AI Portföy Doktoru'na sektör yoğunlaşması (>%30) ve yüksek korelasyonlu hisse çiftleri (>0.75) için somut lot azaltma, hedef ağırlık ve serbest kalacak nakit hesa",
+      "files": [
+        "bist_bot/ai_analyst.py",
+        "bist_bot/paper/portfolio.py",
+        "bist_bot/risk/portfolio_risk.py",
+        "tests/test_bist_bot.py"
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-3"
