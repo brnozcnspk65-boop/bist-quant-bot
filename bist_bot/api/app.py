@@ -516,7 +516,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.11",
+            "ui_version": "7.12",
         }
 
     @app.get("/api/health")
@@ -527,7 +527,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.11",
+            "ui_version": "7.12",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -1733,17 +1733,28 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         demo: bool = Query(False),
     ) -> dict[str, Any]:
         cid = chat_id or "default"
+        prov = _get_provider(demo)
+        summary = portfolio.get_summary(chat_id=cid)
+        positions = summary.get("positions", [])
+        symbols = [p["symbol"] for p in positions]
+        df_map = {}
+        if symbols:
+            try:
+                raw = prov.get_many_ohlcv(symbols, timeframe="1d", period="3mo")
+                df_map = {k: v.df for k, v in raw.items() if not v.df.empty}
+            except Exception:
+                df_map = {}
         scr_items: list[dict[str, Any]] = []
         try:
             rt = settings_store.load()
             scr_items = bist_screener.screen_all(
-                equity_try=portfolio.get_summary(chat_id=cid)["total_equity"],
+                equity_try=summary["total_equity"],
                 risk_per_trade_pct=rt.risk_per_trade_pct,
                 demo=demo,
             ).get("items") or []
         except Exception:
             scr_items = []
-        return portfolio.diagnose_portfolio(chat_id=cid, screener_items=scr_items)
+        return portfolio.diagnose_portfolio(chat_id=cid, screener_items=scr_items, ohlcv_map=df_map)
 
     @app.get("/api/watchlist")
     def api_get_watchlist(chat_id: str | None = Query(None)) -> dict[str, Any]:

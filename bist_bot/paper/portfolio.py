@@ -409,6 +409,7 @@ class PaperPortfolio:
         self,
         chat_id: str | None = None,
         screener_items: list[dict[str, Any]] | None = None,
+        ohlcv_map: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """AI Portfolio Doctor (v6.2): evaluates sector concentration, cash buffer, stop protection & signal drift."""
         cid = self._clean_chat(chat_id)
@@ -512,7 +513,7 @@ class PaperPortfolio:
 
         rebalance_plan = None
         try:
-            rebalance_plan = self.analyze_rebalance_needs(chat_id=cid)
+            rebalance_plan = self.analyze_rebalance_needs(chat_id=cid, ohlcv_map=ohlcv_map)
             if rebalance_plan.get("rebalance_needed"):
                 recommendations.append(
                     f"⚖️ Portföy Dengeleme: {len(rebalance_plan.get('actions', []))} pozisyonda lot azaltarak ₺{rebalance_plan.get('total_freed_cash_try', 0):,.0f} nakit serbest bırakabilirsin."

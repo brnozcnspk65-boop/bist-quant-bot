@@ -40,7 +40,7 @@
       ],
       "status": "IN_PROGRESS",
       "priority": 3,
-      "last_version": "7.11"
+      "last_version": "7.12"
     },
     {
       "id": "EPIC-4",
@@ -288,6 +288,19 @@
         "bist_bot/paper/portfolio.py",
         "bist_bot/risk/portfolio_risk.py",
         "tests/test_bist_bot.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-3"
+    },
+    {
+      "version": "7.12",
+      "date": "2026-12-15",
+      "tier": "MAJOR",
+      "goal": "v7.12: AI Portföy Doktoru Dengeleme & Korelasyon Entegrasyonu — Portföy Doktoru'na sektör yoğunlaşması ve yüksek korelasyonlu hisseler için somut lot azaltma planı eklendi; Web terminalinden tek tıkla dengeleme aksiyonu ",
+      "files": [
+        "bist_bot/api/app.py",
+        "bist_bot/paper/portfolio.py",
+        "bist_bot/web/app.js"
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-3"
