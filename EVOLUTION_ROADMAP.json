@@ -65,8 +65,9 @@
         "bist_bot/notifications/telegram_bot.py",
         "tests/test_bist_bot.py"
       ],
-      "status": "PENDING",
-      "priority": 5
+      "status": "COMPLETED",
+      "priority": 5,
+      "last_version": "7.16"
     },
     {
       "id": "EPIC-6",
@@ -345,6 +346,20 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-4"
+    },
+    {
+      "version": "7.16",
+      "date": "2026-12-15",
+      "tier": "MAJOR",
+      "goal": "EPIC-5 Sinyal Karnesi Otomatik Performans Kalibrasyon Motoru — SignalTracker sınıfına get_calibrated_multipliers ve calculate_performance_by_setup_and_sector metodları eklenerek gerçek TP1/Stop sonuçlarına göre 0.7x-1.3x",
+      "files": [
+        "bist_bot/alpha_engine.py",
+        "bist_bot/notifications/telegram_bot.py",
+        "bist_bot/signal_tracker.py",
+        "tests/test_bist_bot.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-5"
     }
   ]
 }
