@@ -22,6 +22,28 @@ def get_ai_engine_label() -> str:
     return "Gemini 4 Hydrogen (High) + Quant Engine" if m == "gemini-4-hydrogen" else f"Gemini ({m}) + Quant Engine"
 
 
+def generate_ai_portfolio_doctor_brief(doctor_res: dict[str, Any]) -> dict[str, Any]:
+    """Enrich Portföy Doktoru outputs with lot-level actions and sector rebalance notes."""
+    rebalance = doctor_res.get("rebalance_plan") or {}
+    actions = rebalance.get("actions") or []
+    rebalance_notes = []
+    for act in actions:
+        rebalance_notes.append(
+            f"• {act.get('symbol')}: {act.get('reduce_shares') or act.get('shares_to_sell', 0)} lot azaltım "
+            f"(Mevcut: %{act.get('current_weight_pct', 0):.1f} -> Hedef: %{act.get('target_weight_pct', 0):.1f}). "
+            f"Nakit: +₺{act.get('freed_cash_try', 0):,.2f}. Neden: {act.get('reason_tr') or act.get('rebalance_reason', '')}"
+        )
+    return {
+        "chat_id": doctor_res.get("chat_id"),
+        "health_score": doctor_res.get("health_score"),
+        "grade": doctor_res.get("grade"),
+        "rebalance_needed": bool(rebalance.get("rebalance_needed")),
+        "rebalance_action_notes": rebalance_notes,
+        "overconcentrated_sectors": rebalance.get("overconcentrated_sectors", []),
+        "high_correlation_pairs": rebalance.get("high_correlation_pairs", []),
+    }
+
+
 def _build_quant_narrative(report: dict[str, Any], regime: dict[str, Any] | None = None) -> dict[str, Any]:
     """Deterministic institutional-grade Turkish analyst brief from full technical/fundamental/ML/KAP data."""
     sym = str(report.get("symbol") or "")

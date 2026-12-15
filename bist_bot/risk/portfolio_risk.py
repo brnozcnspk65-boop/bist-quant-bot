@@ -59,7 +59,11 @@ class RebalanceAction:
     reason_tr: str
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        d = asdict(self)
+        d["shares_to_sell"] = self.reduce_shares
+        d["target_weight"] = self.target_weight_pct
+        d["rebalance_reason"] = self.reason_tr
+        return d
 
 
 @dataclass

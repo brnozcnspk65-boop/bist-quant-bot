@@ -151,6 +151,10 @@ def test_portfolio_rebalancer_sector_and_correlation_plan(tmp_path: Path):
     assert plan.overconcentrated_sectors[0]["sector"] == "Finans & Bankacılık"
     assert len(plan.high_correlation_pairs) >= 1
     assert any(a.reduce_shares > 0 and a.freed_cash_try > 0 for a in plan.actions)
+    dict_plan = plan.to_dict()
+    assert "shares_to_sell" in dict_plan["actions"][0]
+    assert "target_weight" in dict_plan["actions"][0]
+    assert "rebalance_reason" in dict_plan["actions"][0]
 
     pf = PaperPortfolio(db_path=tmp_path / "reb.db")
     pf.buy("GARAN", shares=100, price=100.0, stop_loss=90.0, tp1=115.0, tp2=130.0, chat_id="reb_u")
@@ -654,14 +658,14 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     # Health reports v7.9 UI + DB + AI engine + boot telemetry
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "7.13"
+    assert h["ui_version"] == "7.14"
     assert "db_backend" in h and "ai_engine" in h
 
     # Boot status telemetry endpoint
     bs = client.get("/api/boot-status").json()
     assert bs["status"] == "ok"
     assert bs["ready"] is True
-    assert bs["ui_version"] == "7.13"
+    assert bs["ui_version"] == "7.14"
     assert len(bs["stages"]) >= 4
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -904,7 +908,7 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
 
     # 1. Health exposes ui_version 7.9 and active genome_version
     h = client.get("/api/health").json()
-    assert h["ui_version"] == "7.13"
+    assert h["ui_version"] == "7.14"
     assert h["genome_version"].startswith("6.3.")
 
     # 2. Level 1 — Strategy Genome Tournament API (Champion vs Challengers)

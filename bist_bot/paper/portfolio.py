@@ -515,9 +515,15 @@ class PaperPortfolio:
         try:
             rebalance_plan = self.analyze_rebalance_needs(chat_id=cid, ohlcv_map=ohlcv_map)
             if rebalance_plan.get("rebalance_needed"):
+                acts = rebalance_plan.get("actions", [])
                 recommendations.append(
-                    f"⚖️ Portföy Dengeleme: {len(rebalance_plan.get('actions', []))} pozisyonda lot azaltarak ₺{rebalance_plan.get('total_freed_cash_try', 0):,.0f} nakit serbest bırakabilirsin."
+                    f"⚖️ Portföy Dengeleme: {len(acts)} pozisyonda lot azaltarak ₺{rebalance_plan.get('total_freed_cash_try', 0):,.0f} nakit serbest bırakabilirsin."
                 )
+                for act in acts[:3]:
+                    sym = act.get("symbol")
+                    lots = act.get("reduce_shares") or act.get("shares_to_sell", 0)
+                    reason = act.get("reason_tr") or act.get("rebalance_reason", "")
+                    recommendations.append(f"• {sym}: {lots} lot sat (Hedef: %{act.get('target_weight_pct', 0):.1f}) - {reason}")
         except Exception:
             pass
 
