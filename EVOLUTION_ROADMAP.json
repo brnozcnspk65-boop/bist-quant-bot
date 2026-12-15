@@ -78,8 +78,9 @@
         "bist_bot/notifications/telegram_bot.py",
         "tests/test_bist_bot.py"
       ],
-      "status": "PENDING",
-      "priority": 6
+      "status": "COMPLETED",
+      "priority": 6,
+      "last_version": "7.16"
     },
     {
       "id": "EPIC-7",
@@ -345,6 +346,17 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-4"
+    },
+    {
+      "version": "7.16",
+      "date": "2026-12-16",
+      "tier": "MAJOR",
+      "goal": "EPIC-6 Küresel Makro & Risk İştahı Motoru Tam Entegrasyonu — S&P 500, VIX, DXY, Ons Altın ve Brent enstrümanlarını önbellekli Yahoo Finance API ile sisteme entegre ettik. Risk-on/risk-off skorlamasını piyasa rejimine, /a",
+      "files": [
+        "bist_bot/notifications/telegram_bot.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-6"
     }
   ]
 }
