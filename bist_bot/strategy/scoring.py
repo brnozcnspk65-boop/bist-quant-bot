@@ -60,6 +60,7 @@ class SignalReport:
     safety_guard: dict[str, Any] | None = None
     fundamentals: dict[str, Any] | None = None
     mean_reversion: dict[str, Any] | None = None
+    pair_alpha: dict[str, Any] | None = None
     usd_analysis: dict[str, Any] | None = None
     ml_meta: dict[str, Any] | None = None
     kap_catalysts: dict[str, Any] | None = None

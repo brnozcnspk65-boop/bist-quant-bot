@@ -88,6 +88,13 @@ def _build_quant_narrative(report: dict[str, Any], regime: dict[str, Any] | None
     if sm_sc >= 65.0:
         bullets.append(f"🐋 Akıllı Para: Hacim profili ve OBV/MFI göstergeleri kurumsal birikim işaret ediyor (Birikim Skoru {sm_sc:.0f}/100).")
 
+    pa = report.get("pair_alpha") or {}
+    rel_1m = report.get("rel_strength_1m") or pa.get("sec_perf_1m_median")
+    if pa and pa.get("badge_tr") and pa.get("badge_tr") != "Nötr":
+        bullets.append(f"⚡ Sektör Göreceli Durum: {pa.get('badge_tr')} (Pair Alpha skoru {pa.get('score', 0):+.1f}).")
+    elif rel_1m is not None and abs(float(rel_1m)) > 2.0:
+        bullets.append(f"⚡ Sektör Göreceli Performans: Sektör ortalamasına göre 1 aylık rölatif getiri %{float(rel_1m):+.1f}.")
+
     # 2. Valuation & Fundamentals
     pe = fund.get("pe_ratio")
     pb = fund.get("pb_ratio")
