@@ -76,6 +76,17 @@ def test_sector_pair_alpha_engine():
     assert thyao["rel_strength_1m"] == 6.0
 
 
+def test_scoring_mtf_confluence_integration():
+    from bist_bot.strategy.scoring import score_symbol
+    from bist_bot.data.demo_provider import DemoMarketDataProvider
+    prov = DemoMarketDataProvider()
+    df_1d = prov.get_ohlcv("THYAO", timeframe="1d").df
+    df_4h = prov.get_ohlcv("THYAO", timeframe="4h").df
+    rep = score_symbol("THYAO", df_1d, df_4h=df_4h)
+    assert rep.mtf_confirmation is not None
+    assert "confluence" in rep.mtf_confirmation
+
+
 def test_gap_and_volume_breakout_and_mtf_radar():
     from bist_bot.indicators.technical import detect_opening_gap, detect_volume_breakout
     from bist_bot.strategy.gap_mtf_radar import calculate_mtf_confluence, scan_gap_mtf_radar
@@ -728,14 +739,14 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     # Health reports v7.9 UI + DB + AI engine + boot telemetry
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "7.17"
+    assert h["ui_version"] == "7.18"
     assert "db_backend" in h and "ai_engine" in h
 
     # Boot status telemetry endpoint
     bs = client.get("/api/boot-status").json()
     assert bs["status"] == "ok"
     assert bs["ready"] is True
-    assert bs["ui_version"] == "7.17"
+    assert bs["ui_version"] == "7.18"
     assert len(bs["stages"]) >= 4
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -978,7 +989,7 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
 
     # 1. Health exposes ui_version 7.9 and active genome_version
     h = client.get("/api/health").json()
-    assert h["ui_version"] == "7.17"
+    assert h["ui_version"] == "7.18"
     assert h["genome_version"].startswith("6.3.")
 
     # 2. Level 1 — Strategy Genome Tournament API (Champion vs Challengers)
