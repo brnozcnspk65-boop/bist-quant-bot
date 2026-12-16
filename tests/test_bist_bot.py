@@ -513,6 +513,147 @@ def test_global_macro_api_and_regime_enrichment(tmp_path: Path):
     assert risk_off["state"] == "RISK_OFF" and risk_off["tone"] == "bear"
 
 
+def test_cross_sectional_ranker_winsorization_and_ensemble():
+    from bist_bot.ml.cross_sectional_ranker import (
+        DEFAULT_FACTOR_WEIGHTS,
+        build_cross_sectional_leaderboard,
+        compute_cross_sectional_zscores,
+        compute_percentile_ranks,
+        enrich_items_with_cross_sectional_alpha,
+        winsorize_array,
+    )
+
+    raw_outliers = np.array([-500.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 1000.0])
+    wins = winsorize_array(raw_outliers, lower_q=0.10, upper_q=0.90)
+    assert wins.max() < 100.0 and wins.min() > -100.0
+
+    z_arr = compute_cross_sectional_zscores(raw_outliers, lower_q=0.10, upper_q=0.90)
+    assert float(np.max(np.abs(z_arr))) <= 3.0
+
+    pct_arr = compute_percentile_ranks([10.0, 20.0, 20.0, 30.0])
+    assert pct_arr[0] == 0.0 and pct_arr[-1] == 100.0
+    assert pct_arr[1] == pct_arr[2]
+
+    items = []
+    for idx in range(10):
+        items.append({
+            "symbol": f"STK{idx}",
+            "sector": "Sanayi" if idx % 2 == 0 else "Bankacılık",
+            "price": 50.0 + idx,
+            "change_pct": -2.0 + idx * 0.6,
+            "perf_1w_pct": -3.0 + idx * 1.1,
+            "perf_1m_pct": -6.0 + idx * 2.5,
+            "perf_3m_pct": -10.0 + idx * 4.0,
+            "rel_strength_1m": -4.0 + idx * 2.0,
+            "rsi": 35.0 + idx * 3.5,
+            "rvol": 0.7 + idx * 0.25,
+            "smart_money_score": 35.0 + idx * 5.0,
+            "turnover_try": 5_000_000.0 * (idx + 1),
+            "trade_plan": {"stop_distance_pct": 6.5 - idx * 0.45},
+            "fund_score": 30.0 + idx * 6.5,
+            "pe_ratio": 22.0 - idx * 1.6,
+            "pb_ratio": 3.2 - idx * 0.22,
+            "roe_pct": 5.0 + idx * 3.5,
+            "composite_score": -20.0 + idx * 8.0,
+        })
+
+    enriched = enrich_items_with_cross_sectional_alpha(items)
+    assert len(enriched) == 10
+    top_item = next(x for x in enriched if x["symbol"] == "STK9")
+    bot_item = next(x for x in enriched if x["symbol"] == "STK0")
+    assert top_item["cross_alpha_rank"] == 1
+    assert top_item["alpha_decile"] == "Q1"
+    assert top_item["cross_alpha_score"] > 80.0
+    assert bot_item["cross_alpha_rank"] == 10
+    assert bot_item["alpha_decile"] == "Q10"
+    assert set(top_item["cross_alpha_zscores"].keys()) == set(DEFAULT_FACTOR_WEIGHTS.keys())
+    assert set(top_item["cross_alpha_percentiles"].keys()) == set(DEFAULT_FACTOR_WEIGHTS.keys())
+    assert top_item["alpha_factor_label_tr"]
+
+    lb = build_cross_sectional_leaderboard(enriched, limit=5, factor="momentum", decile="ALL")
+    assert len(lb["leaders"]) == 5
+    assert set(lb["factor_leaders"].keys()) == set(DEFAULT_FACTOR_WEIGHTS.keys())
+    assert abs(sum(lb["factor_weights"].values()) - 1.0) < 1e-6
+
+    assert enrich_items_with_cross_sectional_alpha([]) == []
+    single = enrich_items_with_cross_sectional_alpha([{"symbol": "SOLO", "rsi": 55.0}])
+    assert single[0]["cross_alpha_score"] == 50.0 and single[0]["alpha_decile"] == "Q5"
+
+
+def test_meta_labeler_and_alpha_engine_cross_sectional_integration():
+    from bist_bot.alpha_engine import _classify_stage1_candidate
+    from bist_bot.ml.meta_labeler import calibrate_meta_with_cross_sectional
+
+    cal_hi = calibrate_meta_with_cross_sectional(55.0, cross_alpha_score=92.0, alpha_decile="Q1", oos_auc=0.58)
+    cal_lo = calibrate_meta_with_cross_sectional(55.0, cross_alpha_score=8.0, alpha_decile="Q10", oos_auc=0.58)
+    assert cal_hi["calibrated_prob_pct"] > 55.0
+    assert cal_lo["calibrated_prob_pct"] < 55.0
+    assert 5.0 <= cal_lo["calibrated_prob_pct"] <= cal_hi["calibrated_prob_pct"] <= 95.0
+
+    prov = DemoMarketDataProvider()
+    df = prov.get_ohlcv("THYAO", timeframe="1d").df
+    bench = prov.get_benchmark(timeframe="1d").df
+    ml_hi = evaluate_meta_probability("THYAO", df, benchmark_df=bench, cross_alpha_score=95.0, alpha_decile="Q1")
+    ml_lo = evaluate_meta_probability("THYAO", df, benchmark_df=bench, cross_alpha_score=5.0, alpha_decile="Q10")
+    assert ml_hi.win_probability_pct > ml_lo.win_probability_pct
+    assert ml_hi.cross_alpha_score == 95.0 and ml_hi.alpha_decile == "Q1"
+
+    base_cand = {
+        "symbol": "THYAO",
+        "submarket": "STARS",
+        "sector": "Havacılık",
+        "turnover_try": 50_000_000.0,
+        "composite_score": 40.0,
+        "rsi": 58.0,
+        "rvol": 1.6,
+        "change_pct": 2.1,
+        "perf_1m_pct": 8.0,
+        "fund_grade": "A",
+        "is_bist100": True,
+        "safety_risk": False,
+        "inflation_illusion": False,
+    }
+    c_hi = {**base_cand, "cross_alpha_score": 92.0, "alpha_decile": "Q1"}
+    c_lo = {**base_cand, "cross_alpha_score": 15.0, "alpha_decile": "Q9"}
+    s1_hi, _, notes_hi = _classify_stage1_candidate(c_hi, {"Havacılık"}, {})
+    s1_lo, _, _ = _classify_stage1_candidate(c_lo, {"Havacılık"}, {})
+    assert s1_hi > s1_lo
+    assert any("Kesitsel Alpha" in n for n in notes_hi)
+
+
+def test_api_cross_sectional_alpha_and_screener_enrichment(tmp_path: Path):
+    cfg = BotConfig(db_path=tmp_path / "cs.db", cache_db_path=tmp_path / "cs_cache.db")
+    client = TestClient(create_app(config=cfg))
+
+    scr = client.get("/api/screener/all?demo=true")
+    assert scr.status_code == 200
+    scr_j = scr.json()
+    assert "cross_sectional_leaders" in scr_j and len(scr_j["cross_sectional_leaders"]) > 0
+    first_item = scr_j["items"][0]
+    assert "cross_alpha_score" in first_item
+    assert "alpha_decile" in first_item
+    assert "cross_alpha_rank" in first_item
+    assert "alpha_factor_label_tr" in first_item
+
+    cs_resp = client.get("/api/ml/cross-sectional-alpha?demo=true&limit=15")
+    assert cs_resp.status_code == 200
+    cs_j = cs_resp.json()
+    leaders = cs_j["leaders"]
+    assert len(leaders) == 15
+    scores = [x["cross_alpha_score"] for x in leaders]
+    assert scores == sorted(scores, reverse=True)
+    assert set(cs_j["factor_leaders"].keys()) == {
+        "momentum", "relative_strength", "volume_flow", "low_volatility", "quality_value"
+    }
+    assert "Q1" in cs_j["decile_summary"]
+
+    q1_resp = client.get("/api/ml/cross-sectional-alpha?demo=true&factor=momentum&decile=Q1&limit=10")
+    assert q1_resp.status_code == 200
+    q1_j = q1_resp.json()
+    assert len(q1_j["leaders"]) > 0
+    assert all(x["alpha_decile"] == "Q1" for x in q1_j["leaders"])
+
+
 def test_epic10_dom_ids_and_preset_controls():
     import re
 
@@ -859,14 +1000,14 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     # Health reports v7.9 UI + DB + AI engine + boot telemetry
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "7.20"
+    assert h["ui_version"] == "7.21"
     assert "db_backend" in h and "ai_engine" in h
 
     # Boot status telemetry endpoint
     bs = client.get("/api/boot-status").json()
     assert bs["status"] == "ok"
     assert bs["ready"] is True
-    assert bs["ui_version"] == "7.20"
+    assert bs["ui_version"] == "7.21"
     assert len(bs["stages"]) >= 4
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -1109,7 +1250,7 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
 
     # 1. Health exposes ui_version 7.9 and active genome_version
     h = client.get("/api/health").json()
-    assert h["ui_version"] == "7.20"
+    assert h["ui_version"] == "7.21"
     assert h["genome_version"].startswith("6.3.")
 
     # 2. Level 1 — Strategy Genome Tournament API (Champion vs Challengers)

@@ -1383,7 +1383,9 @@ class AllBistScreener:
             for r in raw_rows
         ]
         from bist_bot.strategy.pair_alpha import enrich_items_with_pair_alpha
+        from bist_bot.ml.cross_sectional_ranker import enrich_items_with_cross_sectional_alpha
         scored_items = enrich_items_with_pair_alpha(scored_items)
+        scored_items = enrich_items_with_cross_sectional_alpha(scored_items)
         scored_items.sort(key=lambda x: (-x["composite_score"], x["rank"]))
 
         n = max(1, len(scored_items))

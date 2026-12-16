@@ -138,7 +138,16 @@ def _classify_stage1_candidate(
     catalyst_bonus = 3.0 if it.get("dividend_star") else 0.0
     if it.get("earnings_soon"):
         catalyst_bonus += 2.0
-    final_s1 = (best_val + tier_bonus + catalyst_bonus - chase_penalty - illusion_penalty) * learn_mult
+    raw_s1 = best_val + tier_bonus + catalyst_bonus - chase_penalty - illusion_penalty
+    cross_alpha = it.get("cross_alpha_score")
+    if cross_alpha is not None:
+        ca_val = float(cross_alpha)
+        blended_s1 = 0.80 * raw_s1 + 0.20 * ca_val
+        if ca_val >= 75.0:
+            best_notes = list(best_notes) + [f"Kesitsel Alpha {ca_val:.0f}/100 ({it.get('alpha_decile', 'Q1')})"]
+    else:
+        blended_s1 = raw_s1
+    final_s1 = blended_s1 * learn_mult
     return round(final_s1, 2), best_type, best_notes
 
 
@@ -312,7 +321,16 @@ class AlphaEngine:
 
                 # Single indicator computation shared between ML and chart pattern detector!
                 ind = compute_indicators(df, benchmark_df=bench_df)
-                ml = evaluate_meta_probability(sym, df, benchmark_df=bench_df, ind=ind)
+                ca_score = float(it["cross_alpha_score"]) if it.get("cross_alpha_score") is not None else None
+                ca_decile = str(it.get("alpha_decile") or "") or None
+                ml = evaluate_meta_probability(
+                    sym,
+                    df,
+                    benchmark_df=bench_df,
+                    ind=ind,
+                    cross_alpha_score=ca_score,
+                    alpha_decile=ca_decile,
+                )
                 markers = detect_chart_markers(ind.tail(90), max_markers=8)
                 recent_markers = markers[-3:] if markers else []
                 bull_marker_bonus = 0.0
@@ -535,7 +553,7 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
     picks = alpha_data.get("picks") or []
     reg = alpha_data.get("regime") or {}
     lines = [
-        "💎 <b>BIST QUANT v7.20 — AI ALTIN FIRSATLAR</b>",
+        "💎 <b>BIST QUANT v7.21 — AI ALTIN FIRSATLAR</b>",
         f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",

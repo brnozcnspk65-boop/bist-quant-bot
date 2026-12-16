@@ -120,8 +120,9 @@
         "bist_bot/alpha_engine.py",
         "tests/test_bist_bot.py"
       ],
-      "status": "PENDING",
-      "priority": 9
+      "status": "COMPLETED",
+      "priority": 9,
+      "last_version": "7.21"
     },
     {
       "id": "EPIC-10",
@@ -136,6 +137,62 @@
       "status": "COMPLETED",
       "priority": 10,
       "last_version": "7.10"
+    },
+    {
+      "id": "EPIC-11",
+      "title": "BIST VIOP Vadeli & Beta-Nötr Dinamik Korunma (Hedging Overlay) Motoru",
+      "description": "BIST 100/30 hisse portföylerinin sistemik piyasa düşüşleri, likidite şokları ve yüksek volatilite dönemlerinde korunması amacıyla BIST 30 Vadeli İşlem (VIOP / XU0301!) kontratları üzerinden dinamik portföy beta maruziyetini hesaplayan; piyasa rejimine ve korelasyon kırılımlarına göre optimal kısa (short) vadeli kontrat adedini belirleyen ",
+      "target_files": [
+        "bist_bot/risk/portfolio_risk.py",
+        "bist_bot/paper/portfolio.py",
+        "bist_bot/brokers/base.py",
+        "bist_bot/api/app.py"
+      ],
+      "status": "PENDING",
+      "priority": 11,
+      "auto_generated": true
+    },
+    {
+      "id": "EPIC-12",
+      "title": "KAP Olay Güdümlü Katalizör & Pay Geri Alım/Temettü Arbitraj Radarı",
+      "description": "Kamuyu Aydınlatma Platformu (KAP) şirket duyurularını ve finansal takvim olaylarını (nakit temettü dağıtımı, pay geri alım programları, bedelsiz sermaye artırımları, yeni iş ilişkisi bildirimleri) yapılandırılmış olay veri modeline dönüştüren; duyuru öncesi ve sonrası fiyat sürüklenmelerini (post-announcement drift) analiz ederek katalizö",
+      "target_files": [
+        "bist_bot/data/kap_news.py",
+        "bist_bot/data/fundamentals.py",
+        "bist_bot/alpha_engine.py",
+        "bist_bot/api/app.py"
+      ],
+      "status": "PENDING",
+      "priority": 12,
+      "auto_generated": true
+    },
+    {
+      "id": "EPIC-13",
+      "title": "Piyasa Etkisi (Market Impact) & VWAP/TWAP Algoritmik İcra Simülatörü",
+      "description": "BIST hisselerinde kurumsal büyüklükteki emirlerin yarattığı tahta derinliği tükenmesi ve alış-satış makası (bid-ask spread) kaymasını Almgren-Chriss karekök piyasa etkisi modeliyle hesaplayan; backtest ve sanal portföyde emirleri gün içi likidite ve hacim profiline göre dinamik dilimleyen (VWAP/TWAP order slicing) ve net gerçekçi kâr/zara",
+      "target_files": [
+        "bist_bot/backtest/engine.py",
+        "bist_bot/backtest/portfolio_engine.py",
+        "bist_bot/brokers/base.py",
+        "bist_bot/paper/portfolio.py"
+      ],
+      "status": "PENDING",
+      "priority": 13,
+      "auto_generated": true
+    },
+    {
+      "id": "EPIC-14",
+      "title": "Kavram Kayması (Concept Drift) & ML Meta-Etiketleme Otonom Güncelleme Motoru",
+      "description": "BIST piyasasının makro ve rejim değişikliklerinde makine öğrenimi modellerinin tahmin gücünün aşınmasını engellemek için kesintisiz KS-testi ve CUSUM tabanlı veri/özellik dağılım sapması (concept drift) gözlemi yapan; drift tespit edildiğinde triple-barrier meta-etiketleyici hiperparametrelerini ve karar eşiklerini walk-forward doğrulama ",
+      "target_files": [
+        "bist_bot/ml/meta_labeler.py",
+        "bist_bot/evolution.py",
+        "bist_bot/alpha_engine.py",
+        "bist_bot/api/app.py"
+      ],
+      "status": "PENDING",
+      "priority": 14,
+      "auto_generated": true
     }
   ],
   "history": [
@@ -417,6 +474,22 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-8"
+    },
+    {
+      "version": "7.21",
+      "date": "2026-12-16",
+      "tier": "MAJOR",
+      "goal": "EPIC-9: Kesitsel Alpha Faktör Motoru (v7.21) — Tüm 649 BIST hissesini momentum, göreceli güç, hacim akışı, düşük oynaklık ve temel kalite faktörlerine göre winsorize edilmiş kesitsel z-skor ve yüzdelik rank-ensemble puan",
+      "files": [
+        "bist_bot/alpha_engine.py",
+        "bist_bot/api/app.py",
+        "bist_bot/data/bist_screener.py",
+        "bist_bot/ml/cross_sectional_ranker.py",
+        "bist_bot/ml/meta_labeler.py",
+        "tests/test_bist_bot.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-9"
     }
   ]
 }
