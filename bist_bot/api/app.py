@@ -46,6 +46,7 @@ from bist_bot.data.kap_news import KAPNewsMonitor
 from bist_bot.data.yahoo_provider import YahooFinanceProvider, _is_bist_session_open
 from bist_bot.db import get_db_backend_label, is_postgres_active, warmup_db_connection
 from bist_bot.indicators.technical import compute_indicators, detect_chart_markers
+from bist_bot.ml.cross_sectional_ranker import build_cross_sectional_leaderboard
 from bist_bot.ml.meta_labeler import evaluate_meta_probability
 from bist_bot.notifications.telegram import TelegramNotifier
 from bist_bot.notifications.telegram_bot import InteractiveTelegramBot
@@ -521,7 +522,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.20",
+            "ui_version": "7.21",
         }
 
     @app.get("/api/health")
@@ -532,7 +533,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.20",
+            "ui_version": "7.21",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -850,7 +851,60 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "full_breadth": data["full_breadth"],
             "counts": data["counts"],
             "sectors": data["sectors"],
+            "cross_sectional_leaders": sorted(
+                items,
+                key=lambda x: float(x.get("cross_alpha_score") or 0.0),
+                reverse=True,
+            )[:12],
             "items": items,
+        }
+
+    @app.get("/api/ml/cross-sectional-alpha")
+    def api_ml_cross_sectional_alpha(
+        market: str = Query("ALL"),
+        sector: str = Query("ALL"),
+        factor: str = Query("ALL"),
+        decile: str = Query("ALL"),
+        limit: int = Query(30, ge=5, le=200),
+        refresh: bool = Query(False),
+        demo: bool = Query(False),
+    ) -> dict[str, Any]:
+        rt = settings_store.load()
+        pf_eq = portfolio.get_summary()["total_equity"]
+        data = bist_screener.screen_all(
+            equity_try=pf_eq,
+            risk_per_trade_pct=rt.risk_per_trade_pct,
+            force_refresh=refresh,
+            demo=demo,
+        )
+        items = list(data["items"])
+        mkt = market.strip().upper()
+        if mkt == "BIST30":
+            items = [x for x in items if x.get("is_bist30")]
+        elif mkt == "BIST100":
+            items = [x for x in items if x.get("is_bist100")]
+        elif mkt == "YIP_POIP":
+            items = [x for x in items if x.get("submarket") in ("WL", "PMTP")]
+        elif mkt != "ALL":
+            items = [x for x in items if x.get("submarket") == mkt]
+
+        if sector != "ALL":
+            items = [x for x in items if x.get("sector") == sector]
+
+        lb = build_cross_sectional_leaderboard(
+            items,
+            limit=limit,
+            factor=factor,
+            decile=decile,
+        )
+        return {
+            "total_catalog": len(BIST_STOCKS),
+            "universe_scored": len(data["items"]),
+            "filtered_universe": len(items),
+            "as_of": data["as_of"],
+            "source": data["source"],
+            "regime": data["regime"],
+            **lb,
         }
 
     @app.get("/api/screener/ticks")

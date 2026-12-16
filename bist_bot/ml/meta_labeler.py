@@ -28,6 +28,14 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from bist_bot.indicators.technical import compute_indicators
+from bist_bot.ml.cross_sectional_ranker import (
+    DEFAULT_FACTOR_WEIGHTS,
+    build_cross_sectional_leaderboard,
+    compute_cross_sectional_zscores,
+    compute_percentile_ranks,
+    enrich_items_with_cross_sectional_alpha,
+    winsorize_array,
+)
 
 _ML_CACHE: dict[str, tuple[float, "MetaLabelResult"]] = {}
 
@@ -65,9 +73,44 @@ class MetaLabelResult:
     model_agreement_pct: float = 100.0
     ensemble_models: str = "ExtraTrees + LogReg + GNB"
     auc_reliable: bool = False
+    cross_alpha_score: float | None = None
+    alpha_decile: str | None = None
+    cross_sectional_adjustment_pct: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def calibrate_meta_with_cross_sectional(
+    base_prob_pct: float,
+    cross_alpha_score: float | None,
+    alpha_decile: str | None = None,
+    oos_auc: float = 0.5,
+) -> dict[str, Any]:
+    """Calibrate time-series Meta-Labeling probability using cross-sectional factor rank."""
+    base_p = float(np.clip(base_prob_pct, 5.0, 95.0))
+    if cross_alpha_score is None:
+        return {
+            "calibrated_prob_pct": round(base_p, 1),
+            "adjustment_pct": 0.0,
+            "cross_alpha_score": None,
+            "alpha_decile": alpha_decile,
+        }
+    cs_val = float(np.clip(cross_alpha_score, 0.0, 100.0))
+    # Modest Bayesian-style log-odds/linear prior shift: +/-6.5% max, stronger when OOS AUC is weak
+    scale = 0.12 if oos_auc >= 0.55 else 0.15
+    shift = float(np.clip((cs_val - 50.0) * scale, -6.5, 6.5))
+    if alpha_decile == "Q1" and shift > 0:
+        shift = min(7.0, shift + 0.5)
+    elif alpha_decile == "Q10" and shift < 0:
+        shift = max(-7.0, shift - 0.5)
+    calibrated = round(float(np.clip(base_p + shift, 5.0, 95.0)), 1)
+    return {
+        "calibrated_prob_pct": calibrated,
+        "adjustment_pct": round(calibrated - base_p, 1),
+        "cross_alpha_score": round(cs_val, 1),
+        "alpha_decile": alpha_decile,
+    }
 
 
 def _build_feature_frame(ind: pd.DataFrame) -> pd.DataFrame:
@@ -167,6 +210,46 @@ def _fit_predict_ensemble(
     return blended / w_sum, per_model
 
 
+def _apply_cross_sectional_calibration(
+    res: MetaLabelResult,
+    cross_alpha_score: float | None,
+    alpha_decile: str | None,
+    prob_threshold: float,
+) -> MetaLabelResult:
+    if cross_alpha_score is None:
+        return res
+    cal = calibrate_meta_with_cross_sectional(
+        res.win_probability_pct,
+        cross_alpha_score=cross_alpha_score,
+        alpha_decile=alpha_decile,
+        oos_auc=res.oos_auc,
+    )
+    new_prob = cal["calibrated_prob_pct"]
+    passed = new_prob >= prob_threshold
+    if new_prob >= 62.0 and res.auc_reliable:
+        verdict = "Yüksek Topluluk ML Onayı (Güçlü)"
+    elif new_prob >= prob_threshold:
+        verdict = "Dengeli Topluluk ML Onayı"
+    else:
+        verdict = "Düşük ML Olasılığı (Sahte Kırılım Riski)"
+    return MetaLabelResult(
+        symbol=res.symbol,
+        win_probability_pct=new_prob,
+        passed_filter=passed,
+        verdict_tr=verdict,
+        oos_accuracy_pct=res.oos_accuracy_pct,
+        oos_auc=res.oos_auc,
+        samples_trained=res.samples_trained,
+        top_features=res.top_features,
+        model_agreement_pct=res.model_agreement_pct,
+        ensemble_models=res.ensemble_models,
+        auc_reliable=res.auc_reliable,
+        cross_alpha_score=cal["cross_alpha_score"],
+        alpha_decile=cal["alpha_decile"],
+        cross_sectional_adjustment_pct=cal["adjustment_pct"],
+    )
+
+
 def evaluate_meta_probability(
     symbol: str,
     df: pd.DataFrame,
@@ -174,10 +257,12 @@ def evaluate_meta_probability(
     horizon: int = 15,
     prob_threshold: float = 52.0,
     ind: pd.DataFrame | None = None,
+    cross_alpha_score: float | None = None,
+    alpha_decile: str | None = None,
 ) -> MetaLabelResult:
     """Train purged historical Triple-Barrier 3-Model Ensemble ML and score the latest bar (cached 30m)."""
     if df is None or len(df) < 150:
-        return MetaLabelResult(
+        base_res = MetaLabelResult(
             symbol=symbol,
             win_probability_pct=50.0,
             passed_filter=True,
@@ -189,13 +274,14 @@ def evaluate_meta_probability(
             model_agreement_pct=50.0,
             auc_reliable=False,
         )
+        return _apply_cross_sectional_calibration(base_res, cross_alpha_score, alpha_decile, prob_threshold)
 
     last_dt = str(df.index[-1])[:10]
     cache_key = f"{symbol}:{len(df)}:{last_dt}:{horizon}"
     now = time.time()
     hit = _ML_CACHE.get(cache_key)
     if hit is not None and (now - hit[0]) < 1800.0:
-        return hit[1]
+        return _apply_cross_sectional_calibration(hit[1], cross_alpha_score, alpha_decile, prob_threshold)
 
     ind_df = ind if ind is not None else compute_indicators(df, benchmark_df=benchmark_df)
     X_all = _build_feature_frame(ind_df)
@@ -283,5 +369,5 @@ def evaluate_meta_probability(
         oldest = min(_ML_CACHE.items(), key=lambda kv: kv[1][0])[0]
         _ML_CACHE.pop(oldest, None)
     _ML_CACHE[cache_key] = (now, result)
-    return result
+    return _apply_cross_sectional_calibration(result, cross_alpha_score, alpha_decile, prob_threshold)
 
