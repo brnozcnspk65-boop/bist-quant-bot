@@ -36,7 +36,12 @@ from bist_bot.brokers import list_broker_statuses
 from bist_bot.config import BotConfig, DEFAULT_CONFIG
 from bist_bot.data.bist_screener import AllBistScreener, LivePatchedMarketProvider
 from bist_bot.data.demo_provider import DemoMarketDataProvider
-from bist_bot.data.fundamentals import FundamentalProfile, FundamentalProvider
+from bist_bot.data.fundamentals import (
+    FundamentalProfile,
+    FundamentalProvider,
+    compute_fundamental_quality,
+    detect_inflation_value_trap,
+)
 from bist_bot.data.kap_news import KAPNewsMonitor
 from bist_bot.data.yahoo_provider import YahooFinanceProvider, _is_bist_session_open
 from bist_bot.db import get_db_backend_label, is_postgres_active, warmup_db_connection
@@ -516,7 +521,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.18",
+            "ui_version": "7.19",
         }
 
     @app.get("/api/health")
@@ -527,7 +532,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.18",
+            "ui_version": "7.19",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -681,7 +686,12 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
 
     @app.get("/api/fundamentals/{symbol}")
     def api_fundamentals(symbol: str, refresh: bool = False) -> dict[str, Any]:
-        return {"fundamentals": fund_provider.get_fundamentals(normalize_symbol(symbol), force_refresh=refresh).to_dict()}
+        prof = fund_provider.get_fundamentals(normalize_symbol(symbol), force_refresh=refresh)
+        return {
+            "fundamentals": prof.to_dict(),
+            "fundamental_quality": compute_fundamental_quality(prof),
+            "value_trap": prof.inflation_value_trap or detect_inflation_value_trap(prof),
+        }
 
     @app.get("/api/kap/{symbol}")
     def api_kap(symbol: str, refresh: bool = False) -> dict[str, Any]:

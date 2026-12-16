@@ -106,8 +106,9 @@
         "bist_bot/api/app.py",
         "tests/test_bist_bot.py"
       ],
-      "status": "PENDING",
-      "priority": 8
+      "status": "IN_PROGRESS",
+      "priority": 8,
+      "last_version": "7.19"
     },
     {
       "id": "EPIC-9",
@@ -388,6 +389,21 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-7"
+    },
+    {
+      "version": "7.19",
+      "date": "2026-12-16",
+      "tier": "MAJOR",
+      "goal": "Bilanço Kalite Skoru ve Değer Tuzağı Motoru — Temel analiz katmanına Piotroski-benzeri 0-9 skor, 0-100 Bilanço Kalite Skoru (A-F notu, 4 sütun) ve enflasyon-düzeltilmiş değer tuzağı dedektörü eklendi. Skorlama motoru, Qu",
+      "files": [
+        "bist_bot/ai_analyst.py",
+        "bist_bot/api/app.py",
+        "bist_bot/data/fundamentals.py",
+        "bist_bot/strategy/scoring.py",
+        "tests/test_bist_bot.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-8"
     }
   ]
 }

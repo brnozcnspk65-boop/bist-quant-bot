@@ -14,6 +14,8 @@ from bist_bot.data.fundamentals import (
     BISTSafetyGuard,
     FundamentalProfile,
     FundamentalProvider,
+    compute_fundamental_quality,
+    detect_inflation_value_trap,
     evaluate_bist_safety_guard,
 )
 from bist_bot.indicators.technical import (
@@ -62,6 +64,8 @@ class SignalReport:
     mtf_confirmation: dict[str, Any] | None = None
     safety_guard: dict[str, Any] | None = None
     fundamentals: dict[str, Any] | None = None
+    fundamental_quality: dict[str, Any] | None = None
+    value_trap: dict[str, Any] | None = None
     mean_reversion: dict[str, Any] | None = None
     pair_alpha: dict[str, Any] | None = None
     usd_analysis: dict[str, Any] | None = None
@@ -373,6 +377,7 @@ def score_symbol(
     df_4h: pd.DataFrame | None = None,
     settings: RuntimeSettings | None = None,
     fundamental_profile: FundamentalProfile | None = None,
+    usd_analysis: dict[str, Any] | Any | None = None,
 ) -> SignalReport:
     """Produce a complete v2.0 SignalReport for a BIST equity."""
     cfg = config or DEFAULT_CONFIG
@@ -402,12 +407,37 @@ def score_symbol(
         if guard.vbts_risk:
             block_buy = True
 
-    # Optional fundamental quality check
+    # Optional fundamental quality & inflation-adjusted value trap check
+    eff_fund = fundamental_profile or FundamentalProfile(symbol=info.symbol, source="unavailable")
+    fund_quality_info = compute_fundamental_quality(eff_fund)
+    value_trap_info = detect_inflation_value_trap(eff_fund, usd_analysis=usd_analysis)
+
     if fundamental_profile is not None and fundamental_profile.source != "unavailable":
-        if fundamental_profile.grade == "A":
+        bs_sc = float(fund_quality_info["balance_sheet_quality_score"])
+        q_grade = str(fund_quality_info["quality_grade"])
+        pio = int(fund_quality_info["piotroski_like_score"])
+
+        if bs_sc >= 75.0:
+            composite = round(min(100.0, composite + (4.0 if bs_sc >= 82.0 else 2.0)), 1)
+            reasons.append(
+                f"Yüksek Bilanço Kalite Skoru ({bs_sc:.0f}/100, Not {q_grade}, Piotroski {pio}/9)"
+            )
+        elif fundamental_profile.grade == "A":
             reasons.append(
                 f"Güçlü temel görünüm (Not {fundamental_profile.grade}, Skor {fundamental_profile.quality_score:.0f}/100)"
             )
+        elif bs_sc < 38.0:
+            composite = round(max(-100.0, composite - 4.0), 1)
+            warnings.append(
+                f"Zayıf bilanço kalitesi ({bs_sc:.0f}/100, Not {q_grade}, Piotroski {pio}/9)"
+            )
+
+        if value_trap_info.get("is_trap"):
+            sev = str(value_trap_info.get("severity") or "MEDIUM")
+            trap_rsns = "; ".join((value_trap_info.get("reasons") or [])[:2])
+            composite = round(max(-100.0, composite - (5.0 if sev == "HIGH" else 2.5)), 1)
+            warnings.insert(0, f"⚠️ Enflasyon-düzeltilmiş değer tuzağı ({sev}): {trap_rsns}")
+
         if rt.enable_fundamental_filter:
             if (
                 fundamental_profile.pe_ratio is not None
@@ -552,6 +582,8 @@ def score_symbol(
         mtf_confirmation=mtf_info,
         safety_guard=guard.to_dict(),
         fundamentals=fundamental_profile.to_dict() if fundamental_profile else None,
+        fundamental_quality=fund_quality_info,
+        value_trap=value_trap_info,
         mean_reversion=mr_sig.to_dict(),
         gap_analysis=gap_res,
         volume_breakout=breakout_res,

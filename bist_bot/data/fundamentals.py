@@ -33,9 +33,275 @@ class FundamentalProfile:
     grade_label_tr: str = "Dengeli"
     highlights: list[str] = field(default_factory=list)
     source: str = "unavailable"
+    piotroski_like_score: int = 0            # 0..9
+    balance_sheet_quality_score: float = 50.0  # 0..100
+    quality_grade: str = "C"                 # A..F
+    pillar_scores: dict[str, float] = field(default_factory=dict)
+    inflation_value_trap: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def _safe_float(v: Any) -> float | None:
+    if v is None or isinstance(v, bool):
+        return None
+    try:
+        val = float(v)
+        return val if np.isfinite(val) else None
+    except Exception:
+        return None
+
+
+def compute_fundamental_quality(profile: FundamentalProfile) -> dict[str, Any]:
+    """Compute missing-data tolerant 4-pillar Balance Sheet Quality Score (0-100), A-F grade, and Piotroski-like 0-9 score."""
+    pe = _safe_float(profile.pe_ratio)
+    pb = _safe_float(profile.pb_ratio)
+    roe = _safe_float(profile.roe_pct)
+    rg = _safe_float(profile.revenue_growth_pct)
+    eg = _safe_float(profile.earnings_growth_pct)
+    dte = _safe_float(profile.debt_to_equity)
+    div = _safe_float(profile.dividend_yield_pct)
+
+    # 1. Profitability pillar (0..100)
+    prof_parts: list[float] = []
+    if roe is not None:
+        if roe >= 35.0:
+            prof_parts.append(95.0)
+        elif roe >= 25.0:
+            prof_parts.append(85.0)
+        elif roe >= 15.0:
+            prof_parts.append(70.0)
+        elif roe >= 5.0:
+            prof_parts.append(50.0)
+        elif roe >= 0.0:
+            prof_parts.append(32.0)
+        else:
+            prof_parts.append(12.0)
+    if eg is not None:
+        if eg >= 50.0:
+            prof_parts.append(95.0)
+        elif eg >= 25.0:
+            prof_parts.append(80.0)
+        elif eg >= 10.0:
+            prof_parts.append(65.0)
+        elif eg >= 0.0:
+            prof_parts.append(48.0)
+        else:
+            prof_parts.append(18.0)
+    if rg is not None:
+        if rg >= 50.0:
+            prof_parts.append(92.0)
+        elif rg >= 25.0:
+            prof_parts.append(78.0)
+        elif rg >= 10.0:
+            prof_parts.append(60.0)
+        elif rg >= 0.0:
+            prof_parts.append(45.0)
+        else:
+            prof_parts.append(20.0)
+    profitability = round(float(np.mean(prof_parts)) if prof_parts else 50.0, 1)
+
+    # 2. Leverage & Liquidity pillar (0..100)
+    if dte is None:
+        leverage_liquidity = 55.0
+    elif dte < 0:
+        leverage_liquidity = 10.0
+    elif dte <= 10.0:
+        if dte <= 0.5:
+            leverage_liquidity = 95.0
+        elif dte <= 1.0:
+            leverage_liquidity = 84.0
+        elif dte <= 1.8:
+            leverage_liquidity = 65.0
+        elif dte <= 2.5:
+            leverage_liquidity = 45.0
+        else:
+            leverage_liquidity = 20.0
+    else:
+        if dte <= 50.0:
+            leverage_liquidity = 92.0
+        elif dte <= 100.0:
+            leverage_liquidity = 78.0
+        elif dte <= 160.0:
+            leverage_liquidity = 58.0
+        elif dte <= 240.0:
+            leverage_liquidity = 34.0
+        else:
+            leverage_liquidity = 15.0
+
+    # 3. Dividend Yield pillar (0..100)
+    if div is None:
+        dividend_yield = 45.0
+    elif div >= 6.0:
+        dividend_yield = 95.0
+    elif div >= 4.0:
+        dividend_yield = 85.0
+    elif div >= 2.5:
+        dividend_yield = 72.0
+    elif div >= 1.0:
+        dividend_yield = 58.0
+    elif div > 0.0:
+        dividend_yield = 48.0
+    else:
+        dividend_yield = 32.0
+
+    # 4. Valuation pillar (0..100)
+    val_parts: list[float] = []
+    if pe is not None:
+        if 0 < pe <= 8.0:
+            val_parts.append(92.0)
+        elif 8.0 < pe <= 14.0:
+            val_parts.append(80.0)
+        elif 14.0 < pe <= 22.0:
+            val_parts.append(62.0)
+        elif 22.0 < pe <= 35.0:
+            val_parts.append(42.0)
+        else:
+            val_parts.append(16.0)
+    if pb is not None:
+        if 0 < pb <= 1.2:
+            val_parts.append(90.0)
+        elif 1.2 < pb <= 2.2:
+            val_parts.append(76.0)
+        elif 2.2 < pb <= 3.8:
+            val_parts.append(56.0)
+        elif 3.8 < pb <= 6.0:
+            val_parts.append(36.0)
+        else:
+            val_parts.append(15.0)
+    valuation = round(float(np.mean(val_parts)) if val_parts else 50.0, 1)
+
+    # Piotroski-like 0..9 criteria
+    piotroski = 0
+    if roe is not None and roe > 0:
+        piotroski += 1
+    if roe is not None and roe >= 15.0:
+        piotroski += 1
+    if roe is not None and roe >= 25.0:
+        piotroski += 1
+    if eg is not None and eg > 0:
+        piotroski += 1
+    if rg is not None and rg > 0:
+        piotroski += 1
+    if (eg is not None and rg is not None and eg >= rg) or (rg is not None and rg >= 25.0):
+        piotroski += 1
+    if dte is not None and ((0 <= dte <= 1.2) or (10.0 < dte <= 100.0)):
+        piotroski += 1
+    if div is not None and div >= 1.0:
+        piotroski += 1
+    if (pe is not None and 0 < pe <= 18.0) or (pb is not None and 0 < pb <= 2.5):
+        piotroski += 1
+
+    pillar_weighted = (
+        0.35 * profitability
+        + 0.25 * leverage_liquidity
+        + 0.15 * dividend_yield
+        + 0.25 * valuation
+    )
+    available_metrics = sum(1 for x in (pe, pb, roe, rg, eg, dte, div) if x is not None)
+    if available_metrics >= 3:
+        bs_score = 0.80 * pillar_weighted + 0.20 * ((piotroski / 9.0) * 100.0)
+    else:
+        bs_score = pillar_weighted
+    bs_score = round(float(np.clip(bs_score, 0.0, 100.0)), 1)
+
+    if bs_score >= 80.0:
+        q_grade = "A"
+    elif bs_score >= 65.0:
+        q_grade = "B"
+    elif bs_score >= 50.0:
+        q_grade = "C"
+    elif bs_score >= 35.0:
+        q_grade = "D"
+    else:
+        q_grade = "F"
+
+    return {
+        "piotroski_like_score": int(piotroski),
+        "balance_sheet_quality_score": bs_score,
+        "quality_grade": q_grade,
+        "pillar_scores": {
+            "profitability": round(profitability, 1),
+            "leverage_liquidity": round(leverage_liquidity, 1),
+            "dividend_yield": round(dividend_yield, 1),
+            "valuation": round(valuation, 1),
+        },
+    }
+
+
+def detect_inflation_value_trap(
+    profile: FundamentalProfile,
+    usd_analysis: dict[str, Any] | Any = None,
+) -> dict[str, Any]:
+    """Detect inflation-adjusted value traps where optically cheap ratios mask real operational/USD erosion."""
+    pe = _safe_float(profile.pe_ratio)
+    pb = _safe_float(profile.pb_ratio)
+    roe = _safe_float(profile.roe_pct)
+    rg = _safe_float(profile.revenue_growth_pct)
+    eg = _safe_float(profile.earnings_growth_pct)
+    dte = _safe_float(profile.debt_to_equity)
+
+    inf_illusion = False
+    usd_60d: float | None = None
+    if usd_analysis is not None:
+        if isinstance(usd_analysis, dict):
+            inf_illusion = bool(usd_analysis.get("inflation_illusion"))
+            usd_60d = _safe_float(usd_analysis.get("change_60d_usd_pct"))
+        else:
+            inf_illusion = bool(getattr(usd_analysis, "inflation_illusion", False))
+            usd_60d = _safe_float(getattr(usd_analysis, "change_60d_usd_pct", None))
+
+    optically_cheap = (pe is not None and 0 < pe <= 12.0) or (pb is not None and 0 < pb <= 1.8)
+    reasons: list[str] = []
+    trap_points = 0
+
+    if optically_cheap:
+        if rg is not None and rg < 0.0:
+            trap_points += 2
+            reasons.append(f"Ucuz çarpanlara karşın nominal ciro daralması (%{rg:.1f})")
+        elif rg is not None and rg < 22.0:
+            trap_points += 1
+            reasons.append(f"Ciro büyümesi (+%{rg:.1f}) yüksek enflasyon ortamının gerisinde")
+
+        if roe is not None and roe < 5.0:
+            trap_points += 2
+            reasons.append(f"Özsermaye kârlılığı çok zayıf (ROE %{roe:.1f}) — reel sermaye erimesi")
+        elif roe is not None and roe < 18.0:
+            trap_points += 1
+            reasons.append(f"ROE (%{roe:.1f}) enflasyon ve risksiz getirinin altında")
+
+        if eg is not None and eg < 0.0:
+            trap_points += 1
+            reasons.append(f"Net kâr daralması (%{eg:.1f}) — düşük F/K yanıltıcı olabilir")
+
+        if inf_illusion or (usd_60d is not None and usd_60d < -3.0):
+            trap_points += 2
+            reasons.append("Dolar bazında reel değer kaybı (enflasyon illüzyonu)")
+
+        if dte is not None and (dte < 0 or (2.2 < dte <= 10.0) or dte > 180.0):
+            trap_points += 1
+            reasons.append("Yüksek borçluluk oranı ucuz değerlemeyi riskli kılıyor")
+
+    if optically_cheap and trap_points >= 2:
+        is_trap = True
+        severity = "HIGH" if trap_points >= 4 else "MEDIUM"
+        summary_tr = f"Enflasyon-düzeltilmiş değer tuzağı ({severity}): " + "; ".join(reasons[:2])
+    elif optically_cheap and trap_points == 1:
+        is_trap = False
+        severity = "LOW"
+        summary_tr = f"Sınırlı değer tuzağı riski: {reasons[0]}"
+    else:
+        is_trap = False
+        severity = "NONE"
+        summary_tr = "Belirgin enflasyon-düzeltilmiş değer tuzağı tespit edilmedi"
+
+    return {
+        "is_trap": is_trap,
+        "severity": severity,
+        "reasons": reasons,
+        "summary_tr": summary_tr,
+    }
 
 
 @dataclass
@@ -177,6 +443,16 @@ class FundamentalProvider:
             p.grade, p.grade_label_tr = "B", "Dengeli Temel"
         else:
             p.grade, p.grade_label_tr = "C", "Zayıf / Pahalı Temel"
+
+        qual = compute_fundamental_quality(p)
+        p.piotroski_like_score = qual["piotroski_like_score"]
+        p.balance_sheet_quality_score = qual["balance_sheet_quality_score"]
+        p.quality_grade = qual["quality_grade"]
+        p.pillar_scores = qual["pillar_scores"]
+        p.inflation_value_trap = detect_inflation_value_trap(p)
+        if p.inflation_value_trap.get("is_trap"):
+            notes.append(f"⚠️ Değer tuzağı riski ({p.inflation_value_trap.get('severity', 'MEDIUM')})")
+
         p.highlights = notes[:4]
         return p
 
@@ -190,7 +466,10 @@ class FundamentalProvider:
                 ).fetchone()
             if row and (time.time() - row[0]) < self.ttl_sec:
                 try:
-                    return FundamentalProfile(**json.loads(row[1]))
+                    cached = FundamentalProfile(**json.loads(row[1]))
+                    if not cached.pillar_scores or not cached.inflation_value_trap:
+                        self._score_profile(cached)
+                    return cached
                 except Exception:
                     pass
 
