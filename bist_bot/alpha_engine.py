@@ -239,13 +239,19 @@ class AlphaEngine:
             b_odds = tp1_pct / stop_pct
             kelly_pct = round(min(20.0, max(0.0, (p * b_odds - (1.0 - p)) / max(b_odds, 0.1)) * 25.0), 1)
             alpha_score = round(min(94.0, max(40.0, 0.45 * win_prob + 0.30 * min(100.0, 45.0 + ev_pct * 9.0) + 0.25 * min(100.0, s1_score))), 1)
+            open_px = float(it.get("open") or px)
+            chg_val = float(it.get("change_pct") or 0.0)
+            prev_px = px / (1.0 + chg_val / 100.0) if chg_val != -100.0 else px
+            gap_pct = round(((open_px - prev_px) / prev_px) * 100.0, 2) if prev_px > 0 else 0.0
             return {
                 "symbol": sym,
                 "name": it.get("name", sym),
                 "sector": it.get("sector", ""),
                 "price": round(px, 2),
                 "price_usd": it.get("price_usd"),
-                "change_pct": round(float(it.get("change_pct") or 0.0), 2),
+                "change_pct": round(chg_val, 2),
+                "gap_pct": gap_pct,
+                "mtf_confluence": 82.0 if it.get("mtf_aligned") else 65.0,
                 "signal": it.get("signal", "BUY"),
                 "signal_tr": it.get("signal_tr", "AL"),
                 "composite_score": round(float(it.get("composite_score") or 0.0), 1),
@@ -518,7 +524,7 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
     picks = alpha_data.get("picks") or []
     reg = alpha_data.get("regime") or {}
     lines = [
-        "💎 <b>BIST QUANT v7.16 — AI ALTIN FIRSATLAR</b>",
+        "💎 <b>BIST QUANT v7.17 — AI ALTIN FIRSATLAR</b>",
         f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",
@@ -527,9 +533,11 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
         lines.append("Bugün sıkı ML + EV filtresinden geçen aday bulunamadı.")
     for idx, p in enumerate(picks, 1):
         tp = p["trade_plan"]
-        mtf_ic = "✅ 4S+1G" if p.get("mtf_aligned") else "⚠️ 1G"
+        mtf_sc = float(p.get("mtf_confluence") or (82.0 if p.get("mtf_aligned") else 65.0))
+        mtf_ic = f"✅ MTF %{mtf_sc:.0f}" if p.get("mtf_aligned") else "⚠️ 1G"
+        gap_badge = f" · 🚀 Gap %{p['gap_pct']:+.1f}" if p.get("gap_pct") and abs(p["gap_pct"]) >= 0.8 else ""
         lines.append(
-            f"{idx}. <b>{p['symbol']}</b> · ₺{p['price']:.2f} ({p['change_pct']:+.1f}%) | <b>Alpha {p['alpha_score']:.0f}/100</b>\n"
+            f"{idx}. <b>{p['symbol']}</b> · ₺{p['price']:.2f} ({p['change_pct']:+.1f}%){gap_badge} | <b>Alpha {p['alpha_score']:.0f}/100</b>\n"
             f"   {p['setup_label_tr']} | ML: <b>%{p['win_probability_pct']:.0f}</b> | EV: <b>{p['expected_value_pct']:+.2f}%</b> | R:R {p['rr_ratio']}x ({mtf_ic})\n"
             f"   🛡️ Stop ₺{tp['stop_loss']:.2f} | 🎯 H1 ₺{tp['take_profit_1']:.2f} (+%{tp['tp1_gain_pct']:.1f}) | H2 ₺{tp['take_profit_2']:.2f}"
         )

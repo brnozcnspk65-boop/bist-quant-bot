@@ -76,6 +76,59 @@ def test_sector_pair_alpha_engine():
     assert thyao["rel_strength_1m"] == 6.0
 
 
+def test_gap_and_volume_breakout_and_mtf_radar():
+    from bist_bot.indicators.technical import detect_opening_gap, detect_volume_breakout
+    from bist_bot.strategy.gap_mtf_radar import calculate_mtf_confluence, scan_gap_mtf_radar
+
+    df_gap = _make_trend_df(direction=0.0, bars=30, start_price=100.0)
+    df_gap.iloc[-1, df_gap.columns.get_loc("Open")] = 105.0
+    df_gap.iloc[-1, df_gap.columns.get_loc("Low")] = 104.0
+    df_gap.iloc[-1, df_gap.columns.get_loc("Close")] = 106.0
+    df_gap.iloc[-1, df_gap.columns.get_loc("Volume")] = 25_000_000
+    gap = detect_opening_gap(df_gap, min_gap_pct=0.5)
+    assert gap["has_gap"] is True
+    assert gap["gap_direction"] == "UP"
+    assert gap["gap_pct"] > 4.0
+    assert gap["gap_filled"] is False
+    assert gap["volume_support"] is True
+
+    df_bo = _make_trend_df(direction=0.0, bars=30, start_price=100.0)
+    high_max = float(df_bo["High"].iloc[-21:-1].max())
+    df_bo.iloc[-1, df_bo.columns.get_loc("Close")] = high_max * 1.03
+    df_bo.iloc[-1, df_bo.columns.get_loc("Volume")] = 30_000_000
+    bo = detect_volume_breakout(df_bo, lookback=20)
+    assert bo["is_breakout"] is True
+    assert bo["direction"] == "BULLISH"
+    assert bo["confirmed"] is True
+
+    df_1d = _make_trend_df(direction=0.005, bars=60, start_price=100.0)
+    df_4h = _make_trend_df(direction=0.004, bars=60, start_price=100.0)
+    mtf = calculate_mtf_confluence(df_1d, df_4h)
+    assert mtf["confluence_score"] >= 60.0
+    assert "alignment" in mtf
+    assert "timeframes" in mtf
+
+    sample_items = [
+        {"symbol": "THYAO", "name": "THY", "sector": "Havacılık", "price": 310.0, "open": 316.0, "change_pct": 2.5, "rvol": 1.6, "composite_score": 45.0},
+        {"symbol": "GARAN", "name": "Garanti", "sector": "Bankacılık", "price": 110.0, "open": 110.2, "change_pct": 0.5, "rvol": 0.9, "composite_score": 15.0},
+    ]
+    radar = scan_gap_mtf_radar(sample_items, min_gap_pct=0.5)
+    assert len(radar) >= 1
+    assert radar[0]["symbol"] == "THYAO"
+    assert radar[0]["gap_direction"] == "UP"
+
+
+def test_api_radar_mtf_gaps_endpoint(tmp_path: Path):
+    cfg = BotConfig(db_path=tmp_path / "radar.db", cache_db_path=tmp_path / "radar_cache.db")
+    client = TestClient(create_app(config=cfg))
+    resp = client.get("/api/radar/mtf-gaps?demo=true&min_gap=0.3&limit=10")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "items" in data
+    assert "total_candidates" in data
+    assert "market_open" in data
+
+
 def test_smart_money_accumulation_detector():
     from bist_bot.indicators.technical import compute_indicators, detect_smart_money_accumulation
     df = _make_trend_df(direction=0.005, bars=100, start_price=50.0)
@@ -675,14 +728,14 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     # Health reports v7.9 UI + DB + AI engine + boot telemetry
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "7.16"
+    assert h["ui_version"] == "7.17"
     assert "db_backend" in h and "ai_engine" in h
 
     # Boot status telemetry endpoint
     bs = client.get("/api/boot-status").json()
     assert bs["status"] == "ok"
     assert bs["ready"] is True
-    assert bs["ui_version"] == "7.16"
+    assert bs["ui_version"] == "7.17"
     assert len(bs["stages"]) >= 4
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -925,7 +978,7 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
 
     # 1. Health exposes ui_version 7.9 and active genome_version
     h = client.get("/api/health").json()
-    assert h["ui_version"] == "7.16"
+    assert h["ui_version"] == "7.17"
     assert h["genome_version"].startswith("6.3.")
 
     # 2. Level 1 — Strategy Genome Tournament API (Champion vs Challengers)

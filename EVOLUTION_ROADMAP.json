@@ -92,8 +92,9 @@
         "bist_bot/alpha_engine.py",
         "tests/test_bist_bot.py"
       ],
-      "status": "PENDING",
-      "priority": 7
+      "status": "IN_PROGRESS",
+      "priority": 7,
+      "last_version": "7.17"
     },
     {
       "id": "EPIC-8",
@@ -357,6 +358,22 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-6"
+    },
+    {
+      "version": "7.17",
+      "date": "2026-12-16",
+      "tier": "MAJOR",
+      "goal": "EPIC-7: MTF Confluence, Gap Radar ve Hacimli Kırılım Analizi — Çoklu zaman dilimi (1s/4s/1g) trend uyum skoru, açılış boşluğu (Gap Radar) ve hacimli konsolidasyon kırılımı tespit motoru eklendi. Alpha sinyallerine ve /ap",
+      "files": [
+        "bist_bot/alpha_engine.py",
+        "bist_bot/api/app.py",
+        "bist_bot/indicators/technical.py",
+        "bist_bot/strategy/gap_mtf_radar.py",
+        "bist_bot/strategy/scoring.py",
+        "tests/test_bist_bot.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-7"
     }
   ]
 }
