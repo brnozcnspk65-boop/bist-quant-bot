@@ -19,7 +19,9 @@ from bist_bot.data.fundamentals import (
 from bist_bot.indicators.technical import (
     SupportResistance,
     compute_indicators,
+    detect_opening_gap,
     detect_support_resistance,
+    detect_volume_breakout,
 )
 from bist_bot.risk.manager import TradePlan, build_trade_plan
 from bist_bot.settings_store import RuntimeSettings
@@ -64,6 +66,8 @@ class SignalReport:
     usd_analysis: dict[str, Any] | None = None
     ml_meta: dict[str, Any] | None = None
     kap_catalysts: dict[str, Any] | None = None
+    gap_analysis: dict[str, Any] | None = None
+    volume_breakout: dict[str, Any] | None = None
     reasons: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     regime_state: str = "BULL"
@@ -436,6 +440,23 @@ def score_symbol(
             "aligned": aligned,
         }
 
+    # Opening Gap & Volume Breakout Evaluation
+    gap_res = detect_opening_gap(df)
+    breakout_res = detect_volume_breakout(df)
+    if gap_res.get("has_gap") and gap_res.get("gap_type") == "BREAKOUT":
+        composite = round(min(100.0, composite + 4.0), 1)
+        reasons.append(f"Açılış Kırılım Boşluğu (+%{gap_res['gap_pct']:.1f}, {gap_res['gap_type_tr']})")
+    elif gap_res.get("has_gap") and gap_res.get("gap_type") == "EXHAUSTION":
+        warnings.append(f"Tükeniş Boşluğu Riski (%{gap_res['gap_pct']:.1f}, Boşluk Kapanma Riski)")
+
+    if breakout_res.get("is_breakout") and breakout_res.get("confirmed"):
+        if breakout_res["direction"] == "BULLISH":
+            composite = round(min(100.0, composite + 5.0), 1)
+            reasons.append(f"Hacimli Konsolidasyon Kırılımı (₺{breakout_res['breakout_level']:.2f}, RVOL {breakout_res['rvol']:.1f}x)")
+        elif breakout_res["direction"] == "BEARISH":
+            composite = round(max(-100.0, composite - 5.0), 1)
+            warnings.append(f"Hacimli Destek Kırılımı (₺{breakout_res['breakout_level']:.2f}, RVOL {breakout_res['rvol']:.1f}x)")
+
     # Mean-Reversion (Oversold Bounce) sub-strategy evaluation
     mr_sig = score_mean_reversion(ind, idx=-1, sr=sr)
     if mr_sig.triggered:
@@ -527,6 +548,8 @@ def score_symbol(
         safety_guard=guard.to_dict(),
         fundamentals=fundamental_profile.to_dict() if fundamental_profile else None,
         mean_reversion=mr_sig.to_dict(),
+        gap_analysis=gap_res,
+        volume_breakout=breakout_res,
         reasons=reasons[:6],
         warnings=warnings[:5],
         regime_state=regime.state if regime else "UNKNOWN",

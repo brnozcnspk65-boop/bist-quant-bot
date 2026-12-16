@@ -516,7 +516,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.16",
+            "ui_version": "7.17",
         }
 
     @app.get("/api/health")
@@ -527,7 +527,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.16",
+            "ui_version": "7.17",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -1215,6 +1215,33 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "as_of": rep.as_of,
             "as_of_epoch": int(time.time()),
             "source": res.source,
+        }
+
+    @app.get("/api/radar/mtf-gaps")
+    def api_radar_mtf_gaps(
+        demo: bool = Query(False),
+        min_gap: float = Query(0.4, ge=0.0, le=10.0),
+        limit: int = Query(25, ge=5, le=100),
+    ) -> dict[str, Any]:
+        """Multi-Timeframe Trend Confluence & Opening Gap / Breakout Radar."""
+        from bist_bot.strategy.gap_mtf_radar import scan_gap_mtf_radar
+        rt = settings_store.load()
+        pf_eq = portfolio.get_summary()["total_equity"]
+        scr_data = bist_screener.screen_all(
+            equity_try=pf_eq,
+            risk_per_trade_pct=rt.risk_per_trade_pct,
+            force_refresh=not demo,
+            demo=demo,
+        )
+        items = scr_data.get("items") or []
+        radar_items = scan_gap_mtf_radar(items, min_gap_pct=min_gap, limit=limit)
+        return {
+            "timestamp": datetime.now(ZoneInfo("Europe/Istanbul")).isoformat(),
+            "market_open": _is_bist_session_open(),
+            "source": scr_data.get("source", "screener"),
+            "total_candidates": len(radar_items),
+            "min_gap_pct": min_gap,
+            "items": radar_items,
         }
 
     @app.get("/api/export/signals.csv")

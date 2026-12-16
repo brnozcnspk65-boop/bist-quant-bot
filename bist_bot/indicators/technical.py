@@ -625,3 +625,146 @@ def detect_chart_markers(ind: pd.DataFrame, max_markers: int = 24) -> list[dict[
 
     return markers[-max_markers:]
 
+
+def detect_opening_gap(df: pd.DataFrame, min_gap_pct: float = 0.5) -> dict[str, Any]:
+    """Detect opening price gap, direction, type (breakout, continuation, exhaustion, common) and fill risk."""
+    if df is None or len(df) < 5:
+        return {
+            "has_gap": False,
+            "gap_pct": 0.0,
+            "gap_direction": "NONE",
+            "gap_type": "NONE",
+            "gap_type_tr": "Boşluk Yok",
+            "gap_filled": True,
+            "fill_risk": "LOW",
+            "volume_support": False,
+            "rvol": 1.0,
+            "prev_close": 0.0,
+            "curr_open": 0.0,
+        }
+
+    prev_close = float(df["Close"].iloc[-2])
+    curr_open = float(df["Open"].iloc[-1])
+    curr_high = float(df["High"].iloc[-1])
+    curr_low = float(df["Low"].iloc[-1])
+
+    if prev_close <= 0:
+        gap_pct = 0.0
+    else:
+        gap_pct = ((curr_open - prev_close) / prev_close) * 100.0
+
+    has_gap = abs(gap_pct) >= min_gap_pct
+    gap_direction = "UP" if gap_pct >= min_gap_pct else ("DOWN" if gap_pct <= -min_gap_pct else "NONE")
+
+    if gap_direction == "UP":
+        gap_filled = bool(curr_low <= prev_close)
+    elif gap_direction == "DOWN":
+        gap_filled = bool(curr_high >= prev_close)
+    else:
+        gap_filled = True
+
+    vol = df["Volume"].astype(float)
+    vol_sma20 = float(vol.tail(20).mean()) if len(vol) >= 5 else 1.0
+    curr_vol = float(vol.iloc[-1])
+    rvol = (curr_vol / vol_sma20) if vol_sma20 > 0 else 1.0
+    volume_support = rvol >= 1.25
+
+    gap_type = "COMMON"
+    gap_type_tr = "Olağan Boşluk"
+    fill_risk = "MODERATE"
+
+    if has_gap:
+        past_highs = df["High"].iloc[-21:-1] if len(df) >= 22 else df["High"].iloc[:-1]
+        past_lows = df["Low"].iloc[-21:-1] if len(df) >= 22 else df["Low"].iloc[:-1]
+        max_past_high = float(past_highs.max()) if len(past_highs) > 0 else curr_open
+        min_past_low = float(past_lows.min()) if len(past_lows) > 0 else curr_open
+        rsi_val = float(rsi(df["Close"]).iloc[-1]) if len(df) >= 15 else 50.0
+
+        if gap_direction == "UP" and curr_open > max_past_high and volume_support:
+            gap_type = "BREAKOUT"
+            gap_type_tr = "Kırılım Boşluğu (Breakout)"
+            fill_risk = "LOW"
+        elif gap_direction == "DOWN" and curr_open < min_past_low and volume_support:
+            gap_type = "BREAKOUT"
+            gap_type_tr = "Aşağı Kırılım Boşluğu"
+            fill_risk = "LOW"
+        elif (gap_direction == "UP" and rsi_val >= 75.0) or (gap_direction == "DOWN" and rsi_val <= 25.0):
+            gap_type = "EXHAUSTION"
+            gap_type_tr = "Tükeniş Boşluğu (Exhaustion)"
+            fill_risk = "HIGH"
+        elif abs(gap_pct) >= 1.5 and volume_support:
+            gap_type = "CONTINUATION"
+            gap_type_tr = "Kaçış / Devam Boşluğu (Continuation)"
+            fill_risk = "MODERATE"
+
+    return {
+        "has_gap": has_gap,
+        "gap_pct": round(gap_pct, 2),
+        "gap_direction": gap_direction,
+        "gap_type": gap_type,
+        "gap_type_tr": gap_type_tr,
+        "gap_filled": gap_filled,
+        "fill_risk": fill_risk,
+        "volume_support": volume_support,
+        "rvol": round(rvol, 2),
+        "prev_close": round(prev_close, 2),
+        "curr_open": round(curr_open, 2),
+    }
+
+
+def detect_volume_breakout(df: pd.DataFrame, lookback: int = 20) -> dict[str, Any]:
+    """Detect volume-backed consolidation resistance or support breakouts."""
+    if df is None or len(df) < lookback + 2:
+        return {
+            "is_breakout": False,
+            "direction": "NONE",
+            "breakout_level": 0.0,
+            "rvol": 1.0,
+            "consolidation_range_pct": 0.0,
+            "confirmed": False,
+            "label_tr": "Kırılım Yok",
+        }
+
+    past_df = df.iloc[-lookback - 1 : -1]
+    curr_bar = df.iloc[-1]
+
+    high_res = float(past_df["High"].max())
+    low_sup = float(past_df["Low"].min())
+    close = float(curr_bar["Close"])
+    vol = df["Volume"].astype(float)
+    vol_sma = float(vol.iloc[-lookback - 1 : -1].mean()) if len(vol) >= lookback else 1.0
+    curr_vol = float(curr_bar["Volume"])
+    rvol = (curr_vol / vol_sma) if vol_sma > 0 else 1.0
+
+    mid = (high_res + low_sup) / 2.0
+    consol_range_pct = ((high_res - low_sup) / mid * 100.0) if mid > 0 else 0.0
+
+    is_breakout = False
+    direction = "NONE"
+    breakout_level = 0.0
+    confirmed = False
+    label_tr = "Kırılım Yok"
+
+    if close > high_res:
+        is_breakout = True
+        direction = "BULLISH"
+        breakout_level = high_res
+        confirmed = rvol >= 1.25
+        label_tr = f"Direnç Kırılımı (₺{high_res:.2f}, RVOL {rvol:.1f}x)" if confirmed else f"Hacimsiz Direnç Testi (₺{high_res:.2f})"
+    elif close < low_sup:
+        is_breakout = True
+        direction = "BEARISH"
+        breakout_level = low_sup
+        confirmed = rvol >= 1.25
+        label_tr = f"Destek Kırılımı (₺{low_sup:.2f}, RVOL {rvol:.1f}x)" if confirmed else f"Hacimsiz Destek Testi (₺{low_sup:.2f})"
+
+    return {
+        "is_breakout": is_breakout,
+        "direction": direction,
+        "breakout_level": round(breakout_level, 2),
+        "rvol": round(rvol, 2),
+        "consolidation_range_pct": round(consol_range_pct, 1),
+        "confirmed": confirmed,
+        "label_tr": label_tr,
+    }
+
