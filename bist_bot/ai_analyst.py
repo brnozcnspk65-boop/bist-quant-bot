@@ -100,7 +100,13 @@ def _build_quant_narrative(report: dict[str, Any], regime: dict[str, Any] | None
     pb = fund.get("pb_ratio")
     roe = fund.get("roe_pct")
     grade = fund.get("grade")
-    if pe is not None or pb is not None or roe is not None:
+    fq = report.get("fundamental_quality") or {}
+    bs_score = fq.get("balance_sheet_quality_score", fund.get("balance_sheet_quality_score"))
+    q_grade = fq.get("quality_grade", fund.get("quality_grade"))
+    pio = fq.get("piotroski_like_score", fund.get("piotroski_like_score"))
+    vt = report.get("value_trap") or fund.get("inflation_value_trap") or {}
+
+    if pe is not None or pb is not None or roe is not None or bs_score is not None:
         parts = []
         if pe is not None:
             parts.append(f"F/K {pe:.1f}")
@@ -108,9 +114,19 @@ def _build_quant_narrative(report: dict[str, Any], regime: dict[str, Any] | None
             parts.append(f"PD/DD {pb:.2f}")
         if roe is not None:
             parts.append(f"ROE %{roe:.1f}")
-        bullets.append(f"🏦 Temel Değerleme (Not {grade or 'B'}): {', '.join(parts)} ile bilanço profili izlenebilir düzeyde.")
+        q_txt = ""
+        if bs_score is not None:
+            q_txt = f" | Bilanço Kalite Skoru {float(bs_score):.0f}/100 (Not {q_grade or grade or 'C'}, Piotroski {pio or 0}/9)"
+        parts_str = ", ".join(parts) if parts else "Kısıtlı çarpan verisi"
+        bullets.append(f"🏦 Temel Değerleme (Not {q_grade or grade or 'B'}): {parts_str}{q_txt}.")
     else:
         bullets.append("🏦 Temel Değerleme: Bu enstrüman için güncel bilanço çarpanı sınırlı; ağırlıklı olarak teknik ve hacim sinyalleri baz alınıyor.")
+
+    if vt.get("is_trap"):
+        vt_reasons = "; ".join((vt.get("reasons") or [])[:2])
+        bullets.append(
+            f"⚠️ Enflasyon-Düzeltilmiş Değer Tuzağı Uyarısı ({vt.get('severity', 'MEDIUM')}): {vt_reasons or 'Ucuz çarpanlara karşın reel büyüme ve kârlılık zayıf.'}"
+        )
 
     # 3. USD Reality & ML Probability
     usd_parts = []
@@ -215,6 +231,8 @@ def generate_ai_stock_brief(report: dict[str, Any], regime: dict[str, Any] | Non
         f"Pillarlar: {report.get('pillars')}\n"
         f"İndikatörler: RSI={((report.get('indicators') or {}).get('rsi'))}, ADX={((report.get('indicators') or {}).get('adx'))}, RVOL={((report.get('indicators') or {}).get('rvol'))}\n"
         f"Temel: {report.get('fundamentals')}\n"
+        f"Bilanço Kalite Skoru: {report.get('fundamental_quality')}\n"
+        f"Değer Tuzağı Uyarısı: {report.get('value_trap')}\n"
         f"USD Analiz: {report.get('usd_analysis')}\n"
         f"ML Meta: {report.get('ml_meta')}\n"
         f"Plan: {report.get('trade_plan')}\n"

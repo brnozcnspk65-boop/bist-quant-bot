@@ -294,6 +294,110 @@ def test_kap_scoring_eod_report_and_csv(tmp_path: Path):
     assert "Sembol;Şirket;Sektör" in csv_text
 
 
+def test_epic8_fundamental_quality_and_inflation_value_trap(tmp_path: Path):
+    from bist_bot.ai_analyst import _build_quant_narrative, generate_ai_stock_brief
+    from bist_bot.data.fundamentals import compute_fundamental_quality, detect_inflation_value_trap
+    from bist_bot.strategy.scoring import score_symbol
+
+    prov = FundamentalProvider(config=BotConfig(db_path=tmp_path / "fq.db", cache_db_path=tmp_path / "fqc.db"))
+
+    # 1. High-quality company
+    high_q = prov._score_profile(
+        FundamentalProfile(
+            symbol="KCHOL",
+            pe_ratio=7.5,
+            pb_ratio=1.1,
+            roe_pct=34.0,
+            revenue_growth_pct=48.0,
+            earnings_growth_pct=55.0,
+            debt_to_equity=38.0,
+            dividend_yield_pct=4.8,
+            source="test",
+        )
+    )
+    assert high_q.piotroski_like_score >= 8
+    assert high_q.balance_sheet_quality_score >= 80.0
+    assert high_q.quality_grade == "A"
+    assert set(high_q.pillar_scores.keys()) == {"profitability", "leverage_liquidity", "dividend_yield", "valuation"}
+    assert high_q.inflation_value_trap["is_trap"] is False
+    assert high_q.inflation_value_trap["severity"] == "NONE"
+
+    # 2. Leveraged weak balance sheet
+    weak_q = prov._score_profile(
+        FundamentalProfile(
+            symbol="WEAK",
+            pe_ratio=-8.0,
+            pb_ratio=5.8,
+            roe_pct=-12.0,
+            revenue_growth_pct=-15.0,
+            earnings_growth_pct=-40.0,
+            debt_to_equity=310.0,
+            dividend_yield_pct=0.0,
+            source="test",
+        )
+    )
+    assert weak_q.piotroski_like_score <= 1
+    assert weak_q.balance_sheet_quality_score < 35.0
+    assert weak_q.quality_grade == "F"
+
+    # 3. Missing data tolerance
+    missing_q = compute_fundamental_quality(FundamentalProfile(symbol="EMPTY", source="unavailable"))
+    assert 0.0 <= missing_q["balance_sheet_quality_score"] <= 100.0
+    assert missing_q["quality_grade"] in ("A", "B", "C", "D", "F")
+    missing_trap = detect_inflation_value_trap(FundamentalProfile(symbol="EMPTY", source="unavailable"))
+    assert missing_trap["is_trap"] is False
+
+    # 4. Inflation-adjusted value trap
+    trap_prof = prov._score_profile(
+        FundamentalProfile(
+            symbol="TRAP",
+            pe_ratio=5.2,
+            pb_ratio=0.75,
+            roe_pct=6.0,
+            revenue_growth_pct=4.0,
+            earnings_growth_pct=-18.0,
+            debt_to_equity=210.0,
+            dividend_yield_pct=0.0,
+            source="test",
+        )
+    )
+    trap_res = detect_inflation_value_trap(
+        trap_prof,
+        usd_analysis={"inflation_illusion": True, "change_60d_usd_pct": -9.5},
+    )
+    assert trap_res["is_trap"] is True
+    assert trap_res["severity"] == "HIGH"
+    assert len(trap_res["reasons"]) >= 2
+
+    # 5. Scoring + AI Analyst + API integration
+    df = _make_trend_df(direction=0.003, bars=120, start_price=100.0)
+    rep = score_symbol(
+        "TRAP",
+        df,
+        fundamental_profile=trap_prof,
+        usd_analysis={"inflation_illusion": True, "change_60d_usd_pct": -9.5},
+    )
+    assert rep.fundamental_quality is not None
+    assert rep.value_trap is not None and rep.value_trap["is_trap"] is True
+    assert any("değer tuzağı" in w.lower() for w in rep.warnings)
+
+    narrative = _build_quant_narrative(rep.to_dict())
+    joined = " ".join(narrative["summary_bullets"])
+    assert "Bilanço Kalite Skoru" in joined
+    assert "Değer Tuzağı" in joined
+
+    brief = generate_ai_stock_brief(rep.to_dict())
+    assert "summary_bullets" in brief
+
+    cfg = BotConfig(db_path=tmp_path / "api_e8.db", cache_db_path=tmp_path / "cache_e8.db")
+    client = TestClient(create_app(config=cfg))
+    f_resp = client.get("/api/fundamentals/THYAO").json()
+    assert "fundamental_quality" in f_resp and "value_trap" in f_resp
+    a_resp = client.get("/api/analyze/THYAO?demo=true&include_kap=false").json()
+    assert "fundamental_quality" in a_resp["report"]
+    assert "value_trap" in a_resp["report"]
+
+
 def test_vbts_fundamentals_settings_brokers_and_telegram(tmp_path: Path):
     df = _make_trend_df(direction=0.0, bars=60, start_price=20.0)
     df.iloc[-3, df.columns.get_loc("Close")] = df.iloc[-4]["Close"] * 1.098
@@ -739,14 +843,14 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     # Health reports v7.9 UI + DB + AI engine + boot telemetry
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "7.18"
+    assert h["ui_version"] == "7.19"
     assert "db_backend" in h and "ai_engine" in h
 
     # Boot status telemetry endpoint
     bs = client.get("/api/boot-status").json()
     assert bs["status"] == "ok"
     assert bs["ready"] is True
-    assert bs["ui_version"] == "7.18"
+    assert bs["ui_version"] == "7.19"
     assert len(bs["stages"]) >= 4
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -989,7 +1093,7 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
 
     # 1. Health exposes ui_version 7.9 and active genome_version
     h = client.get("/api/health").json()
-    assert h["ui_version"] == "7.18"
+    assert h["ui_version"] == "7.19"
     assert h["genome_version"].startswith("6.3.")
 
     # 2. Level 1 — Strategy Genome Tournament API (Champion vs Challengers)
