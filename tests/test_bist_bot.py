@@ -294,6 +294,22 @@ def test_kap_scoring_eod_report_and_csv(tmp_path: Path):
     assert "Sembol;Şirket;Sektör" in csv_text
 
 
+def test_piotroski_balance_sheet_quality_and_value_trap(tmp_path: Path):
+    from bist_bot.data.fundamentals import FundamentalProfile, FundamentalProvider, compute_piotroski_balance_sheet_score, detect_inflation_value_trap
+    prov = FundamentalProvider(config=BotConfig(db_path=tmp_path / "p_db.db", cache_db_path=tmp_path / "p_cache.db"))
+    prof = FundamentalProfile(symbol="THYAO", pe_ratio=6.5, pb_ratio=1.1, roe_pct=28.0, roa_pct=12.0, operating_margin_pct=18.5, revenue_growth_pct=35.0, earnings_growth_pct=42.0, debt_to_equity=45.0, dividend_yield_pct=3.2)
+    res = compute_piotroski_balance_sheet_score(prof)
+    assert res["balance_sheet_quality_score"] >= 75.0
+    assert res["quality_grade"] in ("A", "B")
+    assert res["piotroski_like_score"] >= 7
+    assert "positive_roa_roe" in res["piotroski_breakdown"]
+    vt = detect_inflation_value_trap(prof, usd_analysis={"inflation_illusion": False})
+    assert vt["is_trap"] is False
+    client = TestClient(create_app(config=BotConfig(db_path=tmp_path / "api_p.db", cache_db_path=tmp_path / "cache_p.db")))
+    resp = client.get("/api/fundamentals/THYAO").json()
+    assert "piotroski_score" in resp and "piotroski_breakdown" in resp
+
+
 def test_epic8_fundamental_quality_and_inflation_value_trap(tmp_path: Path):
     from bist_bot.ai_analyst import _build_quant_narrative, generate_ai_stock_brief
     from bist_bot.data.fundamentals import compute_fundamental_quality, detect_inflation_value_trap
@@ -843,14 +859,14 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     # Health reports v7.9 UI + DB + AI engine + boot telemetry
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "7.19"
+    assert h["ui_version"] == "7.20"
     assert "db_backend" in h and "ai_engine" in h
 
     # Boot status telemetry endpoint
     bs = client.get("/api/boot-status").json()
     assert bs["status"] == "ok"
     assert bs["ready"] is True
-    assert bs["ui_version"] == "7.19"
+    assert bs["ui_version"] == "7.20"
     assert len(bs["stages"]) >= 4
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -1093,7 +1109,7 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
 
     # 1. Health exposes ui_version 7.9 and active genome_version
     h = client.get("/api/health").json()
-    assert h["ui_version"] == "7.19"
+    assert h["ui_version"] == "7.20"
     assert h["genome_version"].startswith("6.3.")
 
     # 2. Level 1 — Strategy Genome Tournament API (Champion vs Challengers)

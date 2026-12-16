@@ -23,9 +23,14 @@ class FundamentalProfile:
     pe_ratio: float | None = None            # F/K
     pb_ratio: float | None = None            # PD/DD
     roe_pct: float | None = None             # Özsermaye Kârlılığı %
+    roa_pct: float | None = None             # Aktif Kârlılığı %
+    asset_turnover: float | None = None       # Varlık Devir Hızı
+    operating_margin_pct: float | None = None # Faaliyet Marjı %
+    gross_margin_pct: float | None = None     # Brüt Kâr Marjı %
     revenue_growth_pct: float | None = None  # Satış Büyümesi %
     earnings_growth_pct: float | None = None # Net Kâr Büyümesi %
     debt_to_equity: float | None = None      # Borç / Özsermaye
+    current_ratio: float | None = None       # Cari Oran
     dividend_yield_pct: float | None = None  # Temettü Verimi %
     market_cap_try: float | None = None      # Piyasa Değeri (₺)
     quality_score: float = 50.0              # 0..100
@@ -37,6 +42,7 @@ class FundamentalProfile:
     balance_sheet_quality_score: float = 50.0  # 0..100
     quality_grade: str = "C"                 # A..F
     pillar_scores: dict[str, float] = field(default_factory=dict)
+    piotroski_breakdown: dict[str, bool] = field(default_factory=dict)
     inflation_value_trap: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -53,15 +59,131 @@ def _safe_float(v: Any) -> float | None:
         return None
 
 
-def compute_fundamental_quality(profile: FundamentalProfile) -> dict[str, Any]:
-    """Compute missing-data tolerant 4-pillar Balance Sheet Quality Score (0-100), A-F grade, and Piotroski-like 0-9 score."""
+def compute_piotroski_balance_sheet_score(profile: FundamentalProfile) -> dict[str, Any]:
+    """Compute 9-point Piotroski F-Score components and 0-100 Balance Sheet Quality Score."""
     pe = _safe_float(profile.pe_ratio)
     pb = _safe_float(profile.pb_ratio)
     roe = _safe_float(profile.roe_pct)
+    roa = _safe_float(profile.roa_pct)
+    at = _safe_float(profile.asset_turnover)
+    op_m = _safe_float(profile.operating_margin_pct)
+    gr_m = _safe_float(profile.gross_margin_pct)
     rg = _safe_float(profile.revenue_growth_pct)
     eg = _safe_float(profile.earnings_growth_pct)
     dte = _safe_float(profile.debt_to_equity)
+    cr = _safe_float(profile.current_ratio)
     div = _safe_float(profile.dividend_yield_pct)
+
+    breakdown: dict[str, bool] = {
+        "positive_roa_roe": (roa is not None and roa > 0) or (roe is not None and roe > 0),
+        "strong_profitability": (roe is not None and roe >= 15.0) or (roa is not None and roa >= 8.0),
+        "margin_expansion": (op_m is not None and op_m >= 10.0) or (gr_m is not None and gr_m >= 20.0) or (eg is not None and eg > 0),
+        "earnings_quality": (eg is not None and rg is not None and eg >= rg) or (eg is not None and eg >= 20.0),
+        "leverage_control": dte is not None and ((0 <= dte <= 1.2) or (10.0 < dte <= 120.0)),
+        "liquidity_safety": (cr is not None and cr >= 1.2) or (dte is not None and dte <= 80.0),
+        "asset_efficiency": (at is not None and at >= 0.5) or (rg is not None and rg >= 15.0),
+        "dividend_return": div is not None and div >= 1.5,
+        "valuation_attractiveness": (pe is not None and 0 < pe <= 16.0) or (pb is not None and 0 < pb <= 2.2),
+    }
+
+    piotroski = sum(1 for v in breakdown.values() if v)
+
+    prof_parts: list[float] = []
+    if roe is not None:
+        if roe >= 35.0: prof_parts.append(95.0)
+        elif roe >= 25.0: prof_parts.append(85.0)
+        elif roe >= 15.0: prof_parts.append(70.0)
+        elif roe >= 5.0: prof_parts.append(50.0)
+        elif roe >= 0.0: prof_parts.append(32.0)
+        else: prof_parts.append(12.0)
+    if eg is not None:
+        if eg >= 50.0: prof_parts.append(95.0)
+        elif eg >= 25.0: prof_parts.append(80.0)
+        elif eg >= 10.0: prof_parts.append(65.0)
+        elif eg >= 0.0: prof_parts.append(48.0)
+        else: prof_parts.append(18.0)
+    if rg is not None:
+        if rg >= 50.0: prof_parts.append(92.0)
+        elif rg >= 25.0: prof_parts.append(78.0)
+        elif rg >= 10.0: prof_parts.append(60.0)
+        elif rg >= 0.0: prof_parts.append(45.0)
+        else: prof_parts.append(20.0)
+    profitability = round(float(np.mean(prof_parts)) if prof_parts else 50.0, 1)
+
+    if dte is None: leverage_liquidity = 55.0
+    elif dte < 0: leverage_liquidity = 10.0
+    elif dte <= 10.0:
+        if dte <= 0.5: leverage_liquidity = 95.0
+        elif dte <= 1.0: leverage_liquidity = 84.0
+        elif dte <= 1.8: leverage_liquidity = 65.0
+        elif dte <= 2.5: leverage_liquidity = 45.0
+        else: leverage_liquidity = 20.0
+    else:
+        if dte <= 50.0: leverage_liquidity = 92.0
+        elif dte <= 100.0: leverage_liquidity = 78.0
+        elif dte <= 160.0: leverage_liquidity = 58.0
+        elif dte <= 240.0: leverage_liquidity = 34.0
+        else: leverage_liquidity = 15.0
+
+    if div is None: dividend_yield = 45.0
+    elif div >= 6.0: dividend_yield = 95.0
+    elif div >= 4.0: dividend_yield = 85.0
+    elif div >= 2.5: dividend_yield = 72.0
+    elif div >= 1.0: dividend_yield = 58.0
+    elif div > 0.0: dividend_yield = 48.0
+    else: dividend_yield = 32.0
+
+    val_parts: list[float] = []
+    if pe is not None:
+        if 0 < pe <= 8.0: val_parts.append(92.0)
+        elif 8.0 < pe <= 14.0: val_parts.append(80.0)
+        elif 14.0 < pe <= 22.0: val_parts.append(62.0)
+        elif 22.0 < pe <= 35.0: val_parts.append(42.0)
+        else: val_parts.append(16.0)
+    if pb is not None:
+        if 0 < pb <= 1.2: val_parts.append(90.0)
+        elif 1.2 < pb <= 2.2: val_parts.append(76.0)
+        elif 2.2 < pb <= 3.8: val_parts.append(56.0)
+        elif 3.8 < pb <= 6.0: val_parts.append(36.0)
+        else: val_parts.append(15.0)
+    valuation = round(float(np.mean(val_parts)) if val_parts else 50.0, 1)
+
+    pillar_weighted = (
+        0.35 * profitability
+        + 0.25 * leverage_liquidity
+        + 0.15 * dividend_yield
+        + 0.25 * valuation
+    )
+    available_metrics = sum(1 for x in (pe, pb, roe, rg, eg, dte, div) if x is not None)
+    if available_metrics >= 3:
+        bs_score = 0.80 * pillar_weighted + 0.20 * ((piotroski / 9.0) * 100.0)
+    else:
+        bs_score = pillar_weighted
+    bs_score = round(float(np.clip(bs_score, 0.0, 100.0)), 1)
+
+    if bs_score >= 80.0: q_grade = "A"
+    elif bs_score >= 65.0: q_grade = "B"
+    elif bs_score >= 50.0: q_grade = "C"
+    elif bs_score >= 35.0: q_grade = "D"
+    else: q_grade = "F"
+
+    return {
+        "piotroski_like_score": int(piotroski),
+        "balance_sheet_quality_score": bs_score,
+        "quality_grade": q_grade,
+        "pillar_scores": {
+            "profitability": round(profitability, 1),
+            "leverage_liquidity": round(leverage_liquidity, 1),
+            "dividend_yield": round(dividend_yield, 1),
+            "valuation": round(valuation, 1),
+        },
+        "piotroski_breakdown": breakdown,
+    }
+
+
+def compute_fundamental_quality(profile: FundamentalProfile) -> dict[str, Any]:
+    """Compute missing-data tolerant 4-pillar Balance Sheet Quality Score (0-100), A-F grade, and Piotroski-like 0-9 score."""
+    return compute_piotroski_balance_sheet_score(profile)
 
     # 1. Profitability pillar (0..100)
     prof_parts: list[float] = []
@@ -274,6 +396,11 @@ def detect_inflation_value_trap(
         if eg is not None and eg < 0.0:
             trap_points += 1
             reasons.append(f"Net kâr daralması (%{eg:.1f}) — düşük F/K yanıltıcı olabilir")
+
+        op_m = _safe_float(profile.operating_margin_pct)
+        if op_m is not None and op_m < 5.0:
+            trap_points += 1
+            reasons.append(f"Faaliyet marjı zayıf/daralıyor (%{op_m:.1f})")
 
         if inf_illusion or (usd_60d is not None and usd_60d < -3.0):
             trap_points += 2
