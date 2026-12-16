@@ -106,9 +106,9 @@
         "bist_bot/api/app.py",
         "tests/test_bist_bot.py"
       ],
-      "status": "IN_PROGRESS",
+      "status": "COMPLETED",
       "priority": 8,
-      "last_version": "7.19"
+      "last_version": "7.20"
     },
     {
       "id": "EPIC-9",
@@ -400,6 +400,19 @@
         "bist_bot/api/app.py",
         "bist_bot/data/fundamentals.py",
         "bist_bot/strategy/scoring.py",
+        "tests/test_bist_bot.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-8"
+    },
+    {
+      "version": "7.20",
+      "date": "2026-12-16",
+      "tier": "MAJOR",
+      "goal": "EPIC-8 Piotroski Bilanço Kalitesi ve Değer Tuzağı Motoru — Piotroski F-Score tabanlı 0-100 Bilanço Kalite Skoru motoru (ROA, marj genleşmesi, varlık verimliliği, borç/likidite) ve marj daralması ile reel özsermaye erimes",
+      "files": [
+        "bist_bot/api/app.py",
+        "bist_bot/data/fundamentals.py",
         "tests/test_bist_bot.py"
       ],
       "outcome": "MERGED",

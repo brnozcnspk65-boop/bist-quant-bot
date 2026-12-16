@@ -521,7 +521,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.19",
+            "ui_version": "7.20",
         }
 
     @app.get("/api/health")
@@ -532,7 +532,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.19",
+            "ui_version": "7.20",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -687,10 +687,16 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     @app.get("/api/fundamentals/{symbol}")
     def api_fundamentals(symbol: str, refresh: bool = False) -> dict[str, Any]:
         prof = fund_provider.get_fundamentals(normalize_symbol(symbol), force_refresh=refresh)
+        fq = compute_fundamental_quality(prof)
+        vt = prof.inflation_value_trap or detect_inflation_value_trap(prof)
         return {
             "fundamentals": prof.to_dict(),
-            "fundamental_quality": compute_fundamental_quality(prof),
-            "value_trap": prof.inflation_value_trap or detect_inflation_value_trap(prof),
+            "fundamental_quality": fq,
+            "balance_sheet_quality_score": fq.get("balance_sheet_quality_score", 50.0),
+            "quality_grade": fq.get("quality_grade", "C"),
+            "piotroski_score": fq.get("piotroski_like_score", 0),
+            "piotroski_breakdown": fq.get("piotroski_breakdown", {}),
+            "value_trap": vt,
         }
 
     @app.get("/api/kap/{symbol}")
