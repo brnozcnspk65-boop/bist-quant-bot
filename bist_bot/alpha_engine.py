@@ -34,6 +34,7 @@ from bist_bot.signal_tracker import SignalTracker
 
 _SETUP_LABELS: dict[str, str] = {
     "VCP_SQUEEZE": "⚡ Sıkışma Kırılımı (VCP)",
+    "GAP_BREAKOUT": "🚀 Gap & Momentum Kırılımı",
     "TREND_PULLBACK": "🎯 Trend İçi Pullback",
     "SECTOR_LEADER": "👑 Sektör Lideri + Değer",
     "DIP_REVERSAL": "🔄 Onaylı Dip Dönüşü",
@@ -75,8 +76,18 @@ def _classify_stage1_candidate(
     # Inflation illusion penalty
     illusion_penalty = 12.0 if it.get("inflation_illusion") else 0.0
 
-    # Evaluate the 4 distinct setups and pick the strongest fit
+    # Evaluate the setups and pick the strongest fit
     setups: list[tuple[str, float, list[str]]] = []
+
+    # 0. Gap & Breakout Momentum (opening gap-up or volume breakout momentum)
+    gap_pct = float(it.get("gap_pct") or 0.0)
+    is_bo = bool(it.get("is_breakout") or (chg >= 2.0 and rvol >= 1.35))
+    if (abs(gap_pct) >= 0.5 or is_bo) and rvol >= 1.2 and rsi <= 72.0 and score >= 18.0:
+        s_gap = 46.0 + score * 0.44 + min(20.0, abs(gap_pct) * 8.0) + (10.0 if is_bo else 0.0)
+        n_gap = [f"Gap & Hacimli Kırılım Momentumu (RVOL {rvol:.1f}x, Gap %{gap_pct:+.1f})"]
+        if is_bo:
+            n_gap.append("Direnç üstü hacimli kırılım teyidi")
+        setups.append(("GAP_BREAKOUT", s_gap, n_gap))
 
     # 1. VCP / Squeeze Breakout (fresh volume, healthy RSI 50-67, not overextended)
     sm_sc = float(it.get("smart_money_score") or 50.0)
@@ -524,7 +535,7 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
     picks = alpha_data.get("picks") or []
     reg = alpha_data.get("regime") or {}
     lines = [
-        "💎 <b>BIST QUANT v7.17 — AI ALTIN FIRSATLAR</b>",
+        "💎 <b>BIST QUANT v7.18 — AI ALTIN FIRSATLAR</b>",
         f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",

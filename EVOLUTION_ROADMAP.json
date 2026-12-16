@@ -92,9 +92,9 @@
         "bist_bot/alpha_engine.py",
         "tests/test_bist_bot.py"
       ],
-      "status": "IN_PROGRESS",
+      "status": "COMPLETED",
       "priority": 7,
-      "last_version": "7.17"
+      "last_version": "7.18"
     },
     {
       "id": "EPIC-8",
@@ -369,6 +369,20 @@
         "bist_bot/api/app.py",
         "bist_bot/indicators/technical.py",
         "bist_bot/strategy/gap_mtf_radar.py",
+        "bist_bot/strategy/scoring.py",
+        "tests/test_bist_bot.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-7"
+    },
+    {
+      "version": "7.18",
+      "date": "2026-12-16",
+      "tier": "STANDARD",
+      "goal": "EPIC-7 MTF Confluence & Gap Radar Tam Entegrasyonu — Çoklu Zaman Dilimi (1G/4S/1S) Trend Uyumu (MTF Confluence) ve Açılış Kırılım Boşluğu (Gap Radar) analiz motorları AlphaEngine, scoring.py, Telegram Botu (/radar) ve We",
+      "files": [
+        "bist_bot/alpha_engine.py",
+        "bist_bot/notifications/telegram_bot.py",
         "bist_bot/strategy/scoring.py",
         "tests/test_bist_bot.py"
       ],

@@ -92,6 +92,9 @@ class InteractiveTelegramBot:
         rows: list[list[dict[str, Any]]] = [
             [
                 {"text": "💎 AI Altın Fırsatlar", "callback_data": "alpha"},
+                {"text": "🚀 Gap & MTF Radarı", "callback_data": "radar"},
+            ],
+            [
                 {"text": "📊 649 BIST Tarama", "callback_data": "tum"},
             ],
             [
@@ -116,11 +119,11 @@ class InteractiveTelegramBot:
             ],
         ]
         if self.public_base_url.startswith("https://"):
-            app_url = f"{self.public_base_url}/?v=7170"
+            app_url = f"{self.public_base_url}/?v=7180"
             btn = (
-                {"text": "📈 BIST Quant v7.17 Uygulamasını Aç", "web_app": {"url": app_url}}
+                {"text": "📈 BIST Quant v7.18 Uygulamasını Aç", "web_app": {"url": app_url}}
                 if is_private
-                else {"text": "📈 BIST Quant v7.17 Uygulamasını Aç", "url": app_url}
+                else {"text": "📈 BIST Quant v7.18 Uygulamasını Aç", "url": app_url}
             )
             rows.append([btn])
         return {"inline_keyboard": rows}
@@ -252,6 +255,8 @@ class InteractiveTelegramBot:
                 return self._help_text(), self._main_menu_markup(is_private=is_private)
             if cmd in ("/firsatlar", "/alpha", "/altin"):
                 return self._cmd_alpha_picks(force_refresh=False)
+            if cmd in ("/radar", "/gap", "/gapradar"):
+                return self._cmd_gap_radar()
             if cmd == "/abone":
                 return self._cmd_subscription_panel(user_chat)
             if cmd == "/rejim":
@@ -455,8 +460,41 @@ class InteractiveTelegramBot:
                 tgt = round(px * 1.05, 2)
                 txt = self._cmd_create_alert([sym, str(tgt), "+%5 Hızlı Hedef"], user_chat)
                 return txt, self._stock_actions_markup(sym, user_chat), f"🔔 {sym} ₺{tgt} alarmı kuruldu", False
+            if data == "radar":
+                txt, markup = self._cmd_gap_radar()
+                return txt, markup, "🚀 Gap & MTF Radarı", False
 
         return self._help_text(), self._main_menu_markup(is_private=is_private), "🏠 Ana Menü", False
+
+    def _cmd_gap_radar(self) -> tuple[str, dict[str, Any]]:
+        from bist_bot.strategy.gap_mtf_radar import scan_gap_mtf_radar
+        rt = self.settings_store.load()
+        is_demo = self.provider.__class__.__name__ == "DemoMarketDataProvider"
+        scr_data = self.screener.screen_all(
+            equity_try=self.portfolio.get_summary()["total_equity"],
+            risk_per_trade_pct=rt.risk_per_trade_pct,
+            demo=is_demo,
+        )
+        items = scr_data.get("items") or []
+        candidates = scan_gap_mtf_radar(items, min_gap_pct=0.4, limit=10)
+        if not candidates:
+            return "🚀 <b>Gap &amp; MTF Radarı</b>\n\nAktif gap veya kırılım kriterine uyan aday bulunamadı.", self._back_menu_markup()
+        lines = ["🚀 <b>BIST Quant — Canlı Gap &amp; MTF Trend Radarı</b>", ""]
+        for c in candidates[:7]:
+            sym = c["symbol"]
+            px = c["price"]
+            chg = c["change_pct"]
+            gap = c["gap_pct"]
+            rvol = c["rvol"]
+            conf = c["mtf_confluence_score"]
+            state_tr = "🟢 Boğa Uyumu" if conf >= 65 else ("🔴 Ayı Baskısı" if conf <= 35 else "🟡 Nötr")
+            lines.append(
+                f"• <b>{sym}</b>: ₺{px:.2f} (%{chg:+.2f}) | Gap: <b>%{gap:+.2f}</b> | RVOL: <b>{rvol:.1f}x</b>\n"
+                f"  <i>{c['gap_type_tr']} · MTF Skor: {conf:.0f}/100 ({state_tr})</i>"
+            )
+        lines.append("")
+        lines.append("💡 <i>Kırılım boşlukları ve MTF boğa uyumu momentumu teyit eder.</i>")
+        return "\n".join(lines), self._back_menu_markup()
 
     def _cmd_alpha_picks(self, force_refresh: bool = False) -> tuple[str, dict[str, Any]]:
         rt = self.settings_store.load()
@@ -496,7 +534,7 @@ class InteractiveTelegramBot:
     def _help_text(self) -> str:
         return "\n".join(
             [
-                "🤖 <b>BIST Quant v7.17 — AI Alpha &amp; Otonom Evrim Merkezi</b>",
+                "🤖 <b>BIST Quant v7.18 — AI Alpha &amp; Otonom Evrim Merkezi</b>",
                 "",
                 "👇 <b>Aşağıdaki butonlardan tek dokunuşla seçim yapabilirsin!</b>",
                 "",
@@ -1148,7 +1186,7 @@ class InteractiveTelegramBot:
             if reply_markup:
                 body["reply_markup"] = reply_markup
             if self.public_base_url.startswith("https://") and cmd_head in ("/start", "/yardim", "/help", "/menu"):
-                app_url = f"{self.public_base_url}/?v=7170"
+                app_url = f"{self.public_base_url}/?v=7180"
                 if is_private and chat_id.isdigit():
                     try:
                         httpx.post(
@@ -1157,7 +1195,7 @@ class InteractiveTelegramBot:
                                 "chat_id": int(chat_id),
                                 "menu_button": {
                                     "type": "web_app",
-                                    "text": "📈 BIST Quant v7.17",
+                                    "text": "📈 BIST Quant v7.18",
                                     "web_app": {"url": app_url},
                                 },
                             },
@@ -1225,11 +1263,11 @@ class InteractiveTelegramBot:
             {"command": "alarm", "description": "🔔 Fiyat / AL alarmı kur"},
         ]
         httpx.post(f"{api_base}/setMyCommands", json={"commands": cmds}, timeout=10.0)
-        app_url = f"{base_url}/?v=7170"
+        app_url = f"{base_url}/?v=7180"
         try:
             httpx.post(
                 f"{api_base}/setChatMenuButton",
-                json={"menu_button": {"type": "web_app", "text": "📈 BIST Quant v7.17", "web_app": {"url": app_url}}},
+                json={"menu_button": {"type": "web_app", "text": "📈 BIST Quant v7.18", "web_app": {"url": app_url}}},
                 timeout=10.0,
             )
         except Exception:
@@ -1242,7 +1280,7 @@ class InteractiveTelegramBot:
                         "chat_id": int(self.allowed_chat_id),
                         "menu_button": {
                             "type": "web_app",
-                            "text": "📈 BIST Quant v7.17",
+                            "text": "📈 BIST Quant v7.18",
                             "web_app": {"url": app_url},
                         },
                     },

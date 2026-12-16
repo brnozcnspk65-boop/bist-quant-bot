@@ -23,6 +23,7 @@ from bist_bot.indicators.technical import (
     detect_support_resistance,
     detect_volume_breakout,
 )
+from bist_bot.strategy.gap_mtf_radar import calculate_mtf_confluence
 from bist_bot.risk.manager import TradePlan, build_trade_plan
 from bist_bot.settings_store import RuntimeSettings
 from bist_bot.strategy.breadth import MarketBreadth, compute_market_breadth
@@ -424,12 +425,15 @@ def score_symbol(
         ind_4h = compute_indicators(mtf_confirmation_df)
         score_4h, pillars_4h, _, _ = score_bar(ind_4h, idx=-1, sr=None, weights=weights)
         aligned = (composite >= 20 and score_4h >= 15) or (composite <= -20 and score_4h <= -15)
+        mtf_conf = calculate_mtf_confluence(df, df_4h=mtf_confirmation_df)
         if composite >= 25 and score_4h >= 20:
             composite = round(min(100.0, composite + 6.0), 1)
             reasons.append(f"4 Saatlik zaman dilimi yükselişi teyit ediyor (4H skor: {score_4h:+.1f})")
         elif composite >= 25 and score_4h <= -20:
             composite = round(composite - 8.0, 1)
             warnings.append(f"4 Saatlik grafik kısa vadeli zayıflık gösteriyor (4H skor: {score_4h:+.1f})")
+        if mtf_conf.get("confluence_score", 50.0) >= 75.0:
+            reasons.append(f"MTF Confluence: {mtf_conf.get('alignment_tr')} (Skor: {mtf_conf['confluence_score']})")
         mtf_info = {
             "timeframe": "4h",
             "score": score_4h,
@@ -438,6 +442,7 @@ def score_symbol(
             "rsi": round(float(ind_4h["RSI"].iloc[-1]), 1),
             "supertrend_bullish": bool(ind_4h["ST_Dir"].iloc[-1] == 1),
             "aligned": aligned,
+            "confluence": mtf_conf,
         }
 
     # Opening Gap & Volume Breakout Evaluation
