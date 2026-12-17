@@ -204,6 +204,16 @@ def test_correlation_guard_and_monte_carlo():
     assert mc.prob_profit_pct > 70.0
     assert mc.p95_worst_max_dd_pct <= 0.0
 
+    from bist_bot.risk.viop_hedge import VIOPHedgingEngine
+    from bist_bot.strategy.regime import MarketRegime
+    engine = VIOPHedgingEngine()
+    pos = [{"symbol": "THYAO", "shares": 100, "last_price": 300.0}]
+    df = _make_trend_df(direction=0.002, bars=100)
+    reg = MarketRegime(state="BEAR", label_tr="Ayı", score=-50, xu100_close=10000, xu100_change_pct=-2, ema21=10500, ema50=11000, ema200=11500, rsi=30, adx=35, supertrend_bullish=False, risk_multiplier=0.35, min_buy_score=60, summary_tr="", as_of="", vol_regime="HIGH_VOL")
+    rec = engine.get_recommendation(pos, 250000, reg, 11000, {"THYAO": df}, df)
+    assert rec.required_contracts > 0
+    assert rec.hedge_ratio >= 0.8
+
 
 def test_portfolio_rebalancer_sector_and_correlation_plan(tmp_path: Path):
     base_df = _make_trend_df(direction=0.002, bars=80, start_price=100.0)
@@ -1000,14 +1010,14 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     # Health reports v7.9 UI + DB + AI engine + boot telemetry
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "7.21"
+    assert h["ui_version"] == "7.22"
     assert "db_backend" in h and "ai_engine" in h
 
     # Boot status telemetry endpoint
     bs = client.get("/api/boot-status").json()
     assert bs["status"] == "ok"
     assert bs["ready"] is True
-    assert bs["ui_version"] == "7.21"
+    assert bs["ui_version"] == "7.22"
     assert len(bs["stages"]) >= 4
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -1250,7 +1260,7 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
 
     # 1. Health exposes ui_version 7.9 and active genome_version
     h = client.get("/api/health").json()
-    assert h["ui_version"] == "7.21"
+    assert h["ui_version"] == "7.22"
     assert h["genome_version"].startswith("6.3.")
 
     # 2. Level 1 — Strategy Genome Tournament API (Champion vs Challengers)

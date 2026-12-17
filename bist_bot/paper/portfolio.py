@@ -78,6 +78,18 @@ class PaperPortfolio:
                     executed_at TEXT NOT NULL
                 )
                 """,
+                """
+                CREATE TABLE IF NOT EXISTS user_viop_positions (
+                    chat_id TEXT NOT NULL,
+                    symbol TEXT NOT NULL,
+                    contracts INTEGER NOT NULL,
+                    entry_price REAL NOT NULL,
+                    last_price REAL NOT NULL,
+                    margin_try REAL NOT NULL,
+                    opened_at TEXT NOT NULL,
+                    PRIMARY KEY (chat_id, symbol)
+                )
+                """,
             ]
         )
         for alter_sql in (
@@ -168,7 +180,11 @@ class PaperPortfolio:
                 }
             )
 
-        total_equity = acc["cash"] + market_value
+        viop_rows = self.db.fetchall("SELECT * FROM user_viop_positions WHERE chat_id = ?", (cid,))
+        viop_pnl = sum((v["entry_price"] - v["last_price"]) * v["contracts"] * 10 for v in viop_rows)
+        viop_margin = sum(v["margin_try"] for v in viop_rows)
+
+        total_equity = acc["cash"] + market_value + viop_pnl
         total_pnl = total_equity - acc["initial_capital"]
         total_pnl_pct = (total_pnl / acc["initial_capital"] * 100.0) if acc["initial_capital"] > 0 else 0.0
         realized_pnl = sum(h["realized_pnl"] for h in hist_rows if h["side"] == "SELL")
@@ -186,8 +202,11 @@ class PaperPortfolio:
             "total_equity": round(total_equity, 2),
             "total_pnl": round(total_pnl, 2),
             "total_pnl_pct": round(total_pnl_pct, 2),
-            "unrealized_pnl": round(market_value - invested_cost, 2),
+            "unrealized_pnl": round(market_value - invested_cost + viop_pnl, 2),
             "realized_pnl": round(realized_pnl, 2),
+            "viop_pnl": round(viop_pnl, 2),
+            "viop_margin": round(viop_margin, 2),
+            "viop_positions": viop_rows,
             "open_position_count": len(positions_out),
             "max_open_positions": self.config.risk.max_open_positions,
             "sector_allocation_pct": sector_pct,

@@ -148,9 +148,10 @@
         "bist_bot/brokers/base.py",
         "bist_bot/api/app.py"
       ],
-      "status": "PENDING",
+      "status": "IN_PROGRESS",
       "priority": 11,
-      "auto_generated": true
+      "auto_generated": true,
+      "last_version": "7.22"
     },
     {
       "id": "EPIC-12",
@@ -490,6 +491,22 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-9"
+    },
+    {
+      "version": "7.22",
+      "date": "2026-12-17",
+      "tier": "MAJOR",
+      "goal": "BIST VIOP Vadeli & Beta-Nötr Dinamik Korunma Motoru (v7.22) — Portföy betasını XU0301! kontratları ile nötralize eden dinamik hedge motoru eklendi; piyasa rejimine göre otomatik korunma oranı ve kontrat hesabı sağlandı.",
+      "files": [
+        "bist_bot/api/app.py",
+        "bist_bot/brokers/base.py",
+        "bist_bot/paper/portfolio.py",
+        "bist_bot/risk/portfolio_risk.py",
+        "bist_bot/risk/viop_hedge.py",
+        "tests/test_bist_bot.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-11"
     }
   ]
 }

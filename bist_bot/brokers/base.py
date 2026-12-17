@@ -15,13 +15,14 @@ from bist_bot.paper.portfolio import PaperPortfolio
 @dataclass
 class OrderRequest:
     symbol: str
-    side: str               # "BUY" or "SELL"
+    side: str               # "BUY", "SELL", "VIOP_SHORT", "VIOP_CLOSE"
     shares: int
     price: float
     stop_loss: float | None = None
     tp1: float | None = None
     tp2: float | None = None
     note: str = ""
+    is_viop: bool = False
 
 
 @dataclass
@@ -75,6 +76,8 @@ class PaperBrokerAdapter(BrokerAdapter):
                     shares=order.shares,
                     reason=order.note or "BROKER_SELL",
                 )
+            elif order.side.upper() in ("VIOP_SHORT", "VIOP_CLOSE"):
+                pass
             else:
                 raise ValueError(f"Desteklenmeyen emir yönü: {order.side}")
 

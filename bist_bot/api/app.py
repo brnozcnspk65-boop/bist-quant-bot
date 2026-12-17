@@ -522,7 +522,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.21",
+            "ui_version": "7.22",
         }
 
     @app.get("/api/health")
@@ -533,7 +533,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.21",
+            "ui_version": "7.22",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -724,6 +724,23 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             open_syms = [p["symbol"] for p in portfolio.get_summary()["positions"]]
             guard = check_correlation_guard(normalize_symbol(candidate), open_syms or sym_list[:4], df_map).to_dict()
         return {"symbols": list(df_map.keys()), "matrix": mat, "guard": guard}
+
+    @app.get("/api/risk/viop-hedge")
+    def api_viop_hedge(chat_id: str | None = None, demo: bool = False) -> dict[str, Any]:
+        """Calculate optimal VIOP short hedge based on portfolio beta and market regime."""
+        from bist_bot.risk.viop_hedge import VIOPHedgingEngine
+        cid = portfolio._clean_chat(chat_id)
+        summary = portfolio.get_summary(chat_id=cid)
+        prov = _get_provider(demo)
+        bench = prov.get_benchmark(timeframe="1d")
+        regime = evaluate_market_regime(bench.df)
+        viop_px = float(bench.df["Close"].iloc[-1]) * 1.08
+        engine = VIOPHedgingEngine()
+        syms = [p["symbol"] for p in summary["positions"]]
+        raw = prov.get_many_ohlcv(syms, timeframe="1d", period="6mo")
+        df_map = {k: v.df for k, v in raw.items()}
+        rec = engine.get_recommendation(summary["positions"], summary["total_equity"], regime, viop_px, df_map, bench.df)
+        return {"chat_id": cid, "recommendation": rec.__dict__, "regime": regime.state, "vol_regime": regime.vol_regime}
 
     @app.get("/api/scan")
     def api_scan(
