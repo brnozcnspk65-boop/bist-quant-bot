@@ -154,6 +154,17 @@ class PaperSellRequest(BaseModel):
     reason: str = "MANUAL_SELL"
     chat_id: str | None = None
 
+class ViopShortRequest(BaseModel):
+    symbol: str = "XU0301!"
+    contracts: int = Field(..., gt=0)
+    price: float = Field(..., gt=0)
+    chat_id: str | None = None
+
+class ViopCloseRequest(BaseModel):
+    symbol: str = "XU0301!"
+    price: float = Field(..., gt=0)
+    chat_id: str | None = None
+
 
 class PortfolioResetRequest(BaseModel):
     initial_capital: float = Field(250_000.0, gt=1000)
@@ -522,7 +533,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.22",
+            "ui_version": "7.23",
         }
 
     @app.get("/api/health")
@@ -533,7 +544,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.22",
+            "ui_version": "7.23",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -619,6 +630,35 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             return sync_bist_universe()
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"BIST katalog güncelleme hatası: {exc}") from exc
+
+    @app.post("/api/portfolio/viop-short")
+    def api_viop_short(req: ViopShortRequest) -> dict[str, Any]:
+        try:
+            return portfolio.viop_short(req.symbol, req.contracts, req.price, chat_id=req.chat_id)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.post("/api/portfolio/viop-close")
+    def api_viop_close(req: ViopCloseRequest) -> dict[str, Any]:
+        try:
+            return portfolio.viop_close(req.symbol, req.price, chat_id=req.chat_id)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.get("/api/risk/viop-hedge")
+    def api_viop_hedge(chat_id: str | None = None, demo: bool = False) -> dict[str, Any]:
+        from bist_bot.risk.viop_hedge import VIOPHedgingEngine
+        prov = _get_provider(demo)
+        summ = portfolio.get_summary(chat_id=chat_id)
+        bench = prov.get_benchmark(timeframe="1d")
+        regime = evaluate_market_regime(bench.df)
+        viop_data = prov.get_ohlcv("XU0301!", timeframe="1d", period="5d")
+        viop_price = float(viop_data.df["Close"].iloc[-1]) if not viop_data.df.empty else regime.xu100_close * 1.1
+        syms = [p["symbol"] for p in summ["positions"]]
+        ohlcv_map = {s: prov.get_ohlcv(s, timeframe="1d", period="6mo").df for s in syms}
+        engine = VIOPHedgingEngine()
+        rec = engine.get_recommendation(summ["positions"], summ["total_equity"], regime, viop_price, ohlcv_map, bench.df)
+        return rec.__dict__
 
     @app.get("/api/settings")
     def get_settings() -> dict[str, Any]:
