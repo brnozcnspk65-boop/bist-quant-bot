@@ -78,6 +78,7 @@ class RebalancePlan:
     cash_pct: float = 0.0
     projected_cash_pct: float = 0.0
     low_cash_buffer: bool = False
+    viop_hedge: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -91,6 +92,7 @@ class RebalancePlan:
             "cash_pct": round(float(self.cash_pct), 1),
             "projected_cash_pct": round(float(self.projected_cash_pct), 1),
             "low_cash_buffer": bool(self.low_cash_buffer),
+            "viop_hedge": self.viop_hedge,
         }
 
 
