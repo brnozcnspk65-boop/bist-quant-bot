@@ -584,6 +584,51 @@ class PaperPortfolio:
             "verdict_tr": verdict,
         }
 
+    def viop_short(
+        self,
+        symbol: str,
+        contracts: int,
+        price: float,
+        chat_id: str | None = None,
+    ) -> dict[str, Any]:
+        cid = self._clean_chat(chat_id)
+        if contracts <= 0 or price <= 0:
+            raise ValueError("Kontrat adedi ve fiyat pozitif olmalıdır.")
+        margin = contracts * price * 10 * 0.15
+        summary = self.get_summary(chat_id=cid)
+        if summary["cash"] < margin:
+            raise ValueError(f"Yetersiz teminat. Gerekli: ₺{margin:,.2f}, Mevcut: ₺{summary['cash']:,.2f}")
+        now = datetime.now(timezone.utc).isoformat()
+        self.db.execute("UPDATE user_accounts SET cash = cash - ?, updated_at = ? WHERE chat_id = ?", (margin, now, cid))
+        self.db.execute(
+            """
+            INSERT INTO user_viop_positions (chat_id, symbol, contracts, entry_price, last_price, margin_try, opened_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(chat_id, symbol) DO UPDATE SET
+            contracts = contracts + excluded.contracts,
+            entry_price = (entry_price * contracts + excluded.entry_price * excluded.contracts) / (contracts + excluded.contracts),
+            margin_try = margin_try + excluded.margin_try
+            """,
+            (cid, symbol, contracts, price, price, margin, now),
+        )
+        return self.get_summary(chat_id=cid)
+
+    def viop_close(
+        self,
+        symbol: str,
+        price: float,
+        chat_id: str | None = None,
+    ) -> dict[str, Any]:
+        cid = self._clean_chat(chat_id)
+        pos = self.db.fetchone("SELECT * FROM user_viop_positions WHERE chat_id = ? AND symbol = ?", (cid, symbol))
+        if not pos:
+            raise ValueError(f"Açık VIOP pozisyonu bulunamadı: {symbol}")
+        pnl = (pos["entry_price"] - price) * pos["contracts"] * 10
+        refund = pos["margin_try"] + pnl
+        now = datetime.now(timezone.utc).isoformat()
+        self.db.execute("UPDATE user_accounts SET cash = cash + ?, updated_at = ? WHERE chat_id = ?", (refund, now, cid))
+        self.db.execute("DELETE FROM user_viop_positions WHERE chat_id = ? AND symbol = ?", (cid, symbol))
+        return self.get_summary(chat_id=cid)
+
     def analyze_rebalance_needs(
         self,
         chat_id: str | None = None,

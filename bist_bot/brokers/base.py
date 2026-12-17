@@ -76,8 +76,19 @@ class PaperBrokerAdapter(BrokerAdapter):
                     shares=order.shares,
                     reason=order.note or "BROKER_SELL",
                 )
-            elif order.side.upper() in ("VIOP_SHORT", "VIOP_CLOSE"):
-                pass
+            elif order.side.upper() == "VIOP_SHORT":
+                self.portfolio.viop_short(
+                    symbol=order.symbol,
+                    contracts=order.shares,
+                    price=order.price,
+                    chat_id=order.note,
+                )
+            elif order.side.upper() == "VIOP_CLOSE":
+                self.portfolio.viop_close(
+                    symbol=order.symbol,
+                    price=order.price,
+                    chat_id=order.note,
+                )
             else:
                 raise ValueError(f"Desteklenmeyen emir yönü: {order.side}")
 

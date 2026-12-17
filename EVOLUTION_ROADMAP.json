@@ -151,7 +151,7 @@
       "status": "IN_PROGRESS",
       "priority": 11,
       "auto_generated": true,
-      "last_version": "7.22"
+      "last_version": "7.23"
     },
     {
       "id": "EPIC-12",
@@ -504,6 +504,21 @@
         "bist_bot/risk/portfolio_risk.py",
         "bist_bot/risk/viop_hedge.py",
         "tests/test_bist_bot.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-11"
+    },
+    {
+      "version": "7.23",
+      "date": "2026-12-17",
+      "tier": "MAJOR",
+      "goal": "BIST VIOP Dinamik Korunma ve Paper VIOP Entegrasyonu — XU0301! vadeli kontratları üzerinden portföy betasına duyarlı dinamik korunma motoru, sanal portföy VIOP kısa pozisyon desteği ve API uç noktaları eklendi.",
+      "files": [
+        "bist_bot/api/app.py",
+        "bist_bot/brokers/base.py",
+        "bist_bot/paper/portfolio.py",
+        "bist_bot/risk/viop_hedge.py",
+        "tests/test_viop_hedge.py"
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-11"

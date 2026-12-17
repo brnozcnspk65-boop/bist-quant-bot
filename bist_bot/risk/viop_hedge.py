@@ -42,7 +42,7 @@ class VIOPHedgingEngine:
                     beta = cov / var if var > 0 else 1.0
             weight = (float(p.get("shares", 0)) * float(p.get("last_price", 0.0))) / total_val
             weighted_beta += weight * beta
-        return round(float(weighted_beta), 3)
+        return max(0.0, round(float(weighted_beta), 3))
 
     def get_recommendation(self, positions: list[dict], total_equity: float, regime: MarketRegime, viop_price: float, ohlcv_map: dict[str, pd.DataFrame], benchmark_df: pd.DataFrame) -> HedgeRecommendation:
         p_beta = self.calculate_portfolio_beta(positions, ohlcv_map, benchmark_df)
@@ -52,8 +52,9 @@ class VIOPHedgingEngine:
             base_ratio = 0.45
         else:
             base_ratio = 0.85
+        corr_mult = 1.3 if p_beta < 0.5 and regime.vol_regime in ("HIGH_VOL", "CRISIS") else 1.0
         vol_mult = 1.25 if regime.vol_regime in ("HIGH_VOL", "CRISIS") else 1.0
-        hedge_ratio = min(1.0, base_ratio * vol_mult)
+        hedge_ratio = min(1.0, base_ratio * vol_mult * corr_mult)
         port_val = sum(float(p.get("shares", 0)) * float(p.get("last_price", 0.0)) for p in positions)
         raw_n = (p_beta * port_val * hedge_ratio) / (max(1.0, viop_price) * self.contract_size)
         contracts = int(math.ceil(raw_n))
