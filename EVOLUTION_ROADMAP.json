@@ -151,7 +151,7 @@
       "status": "IN_PROGRESS",
       "priority": 11,
       "auto_generated": true,
-      "last_version": "7.23"
+      "last_version": "7.24"
     },
     {
       "id": "EPIC-12",
@@ -519,6 +519,17 @@
         "bist_bot/paper/portfolio.py",
         "bist_bot/risk/viop_hedge.py",
         "tests/test_viop_hedge.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-11"
+    },
+    {
+      "version": "7.24",
+      "date": "2026-12-17",
+      "tier": "MAJOR",
+      "goal": "EPIC-11: BIST VIOP Dinamik Hedging Motoru Entegrasyonu — VIOPHedgingEngine, portföy beta maruziyeti ve piyasa rejimine dayalı otomatik VIOP short hedge önerileri sunacak şekilde genişletildi. Paper-broker ve API katmanla",
+      "files": [
+        "bist_bot/notifications/telegram_bot.py"
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-11"
