@@ -22,6 +22,7 @@ def test_viop_hedge_calculation():
     assert rec.required_contracts > 0
     assert rec.hedge_ratio > 0
     assert "XU0301!" in rec.summary_tr
+    assert "THYAO" in rec.item_betas
 
 def test_paper_viop_execution(tmp_path):
     pf = PaperPortfolio(db_path=tmp_path / "viop.db")

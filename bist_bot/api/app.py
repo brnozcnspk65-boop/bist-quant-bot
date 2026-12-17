@@ -533,7 +533,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.24",
+            "ui_version": "7.25",
         }
 
     @app.get("/api/health")
@@ -544,7 +544,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.24",
+            "ui_version": "7.25",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -654,6 +654,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         regime = evaluate_market_regime(bench.df)
         viop_data = prov.get_ohlcv("XU0301!", timeframe="1d", period="5d")
         viop_price = float(viop_data.df["Close"].iloc[-1]) if not viop_data.df.empty else regime.xu100_close * 1.1
+        portfolio.db.execute("UPDATE user_viop_positions SET last_price = ? WHERE chat_id = ?", (viop_price, portfolio._clean_chat(chat_id)))
         syms = [p["symbol"] for p in summ["positions"]]
         ohlcv_map = {s: prov.get_ohlcv(s, timeframe="1d", period="6mo").df for s in syms}
         engine = VIOPHedgingEngine()

@@ -5,7 +5,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v724";
+  const CACHE_KEY = "bistq_mkt_v725";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
 
   let _bootDismissed = false;
@@ -4577,10 +4577,34 @@
 
   /* -------------------- Bootstrap -------------------- */
 
+  async function refreshViopHedge() {
+    const card = $("#viop-hedge-card");
+    if (!card) return;
+    try {
+      const data = await api(`/api/risk/viop-hedge?chat_id=${state.chatId}`);
+      if (data && data.required_contracts > 0) {
+        card.classList.remove("hidden");
+        $("#viop-beta-val").textContent = `Beta: ${data.portfolio_beta}`;
+        $("#viop-summary").textContent = data.summary_tr;
+        $("#viop-rec-contracts").textContent = `${data.required_contracts} Kontrat`;
+        $("#viop-rec-margin").textContent = fmtMoney(data.margin_required_try);
+        const btn = $("#btn-viop-apply");
+        btn.onclick = async () => {
+          if (!confirm(`${data.required_contracts} kontrat VIOP short pozisyonu açılacak. Onaylıyor musunuz?`)) return;
+          try {
+            await api("/api/portfolio/viop-short", { method: "POST", body: JSON.stringify({ symbol: "XU0301!", contracts: data.required_contracts, price: data.viop_price, chat_id: state.chatId }) });
+            toast("VIOP Korunma pozisyonu açıldı", "success");
+            refreshViopHedge();
+          } catch (err) { toast(err.message, "error"); }
+        };
+      } else { card.classList.add("hidden"); }
+    } catch (err) { console.error("VIOP Hedge error:", err); }
+  }
+
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v7.24";
+    if (hdrVer) hdrVer.textContent = "v7.25";
     const tgScheme = tg?.initData ? tg?.colorScheme : null;
     const savedTheme = localStorage.getItem("bistq_theme") || tgScheme || "dark";
     applyTheme(savedTheme);
@@ -4599,6 +4623,7 @@
     loadSubscriptions();
     loadEvolutionStatus();
     loadLocalFavNotes();
+    refreshViopHedge();
 
     const cached = readMarketCache();
     if (cached) {
