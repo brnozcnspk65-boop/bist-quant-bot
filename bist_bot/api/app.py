@@ -533,7 +533,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.26",
+            "ui_version": "7.27",
         }
 
     @app.get("/api/health")
@@ -544,7 +544,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.26",
+            "ui_version": "7.27",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -1107,6 +1107,36 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
                     results.append({"symbol": s, "catalyst_score": 0.0, "label_tr": "Erişim Yok", "has_vbts_news": False, "headlines": []})
         results.sort(key=lambda r: (1 if r.get("has_vbts_news") else 0, abs(float(r.get("catalyst_score") or 0.0))), reverse=True)
         return {"count": len(results), "items": results}
+
+    @app.get("/api/radar/kap-catalysts")
+    def api_radar_kap_catalysts(
+        symbols: str = Query("THYAO,ASELS,TUPRS,GARAN,EREGL,KCHOL"),
+        refresh: bool = Query(False),
+    ) -> dict[str, Any]:
+        """KAP Event-Driven Catalyst, Dividend/Buyback Arbitrage & Post-Announcement Drift Radar."""
+        from bist_bot.data.kap_news import compute_arbitrage_score
+        sym_list = [normalize_symbol(s) for s in symbols.split(",") if s.strip()][:10]
+        items: list[dict[str, Any]] = []
+        arb_items: list[dict[str, Any]] = []
+        with ThreadPoolExecutor(max_workers=min(6, max(1, len(sym_list)))) as pool:
+            futs = {pool.submit(kap_monitor.fetch_catalysts, s, force_refresh=refresh): s for s in sym_list}
+            for fut, s in futs.items():
+                try:
+                    rep = fut.result(timeout=4.0).to_dict()
+                    items.append(rep)
+                    fund = fund_provider.get_fundamentals(s)
+                    arb = compute_arbitrage_score(
+                        dividend_yield_pct=fund.dividend_yield_pct,
+                        buyback_completion_pct=fund.buyback_completion_pct,
+                        bonus_potential_pct=fund.bonus_potential_pct,
+                        catalyst_score=rep.get("catalyst_score", 0.0),
+                    )
+                    arb_items.append({"symbol": s, "arbitrage_score": arb["arbitrage_score"], "grade": arb["grade"], "reasons": arb["reasons"], "dividend_yield_pct": fund.dividend_yield_pct})
+                except Exception:
+                    pass
+        items.sort(key=lambda r: (1 if r.get("has_vbts_news") else 0, abs(float(r.get("catalyst_score") or 0.0))), reverse=True)
+        arb_items.sort(key=lambda a: a["arbitrage_score"], reverse=True)
+        return {"timestamp": datetime.now(ZoneInfo("Europe/Istanbul")).isoformat(), "count": len(items), "items": items, "arbitrage_radar": arb_items}
 
     @app.get("/api/sectors/rotation")
     def api_sector_rotation(demo: bool = Query(False)) -> dict[str, Any]:

@@ -133,11 +133,17 @@ def _classify_stage1_candidate(
     setup_mult = float(setup_multipliers.get(best_type, 1.0))
     sec_mult = float((sector_multipliers or {}).get(sector, 1.0))
     learn_mult = max(0.78, min(1.32, setup_mult * sec_mult))
-    # Catalyst & quality bonuses (BIST100, dividend star, strong growth)
+    # Catalyst & quality bonuses (BIST100, dividend star, KAP catalyst power & drift momentum)
     tier_bonus = 6.0 if it.get("is_bist100") else (3.0 if sub == "STARS" else 0.0)
     catalyst_bonus = 3.0 if it.get("dividend_star") else 0.0
     if it.get("earnings_soon"):
         catalyst_bonus += 2.0
+    kap_sc = float(it.get("kap_catalyst_score") or 0.0)
+    drift_mom = str(it.get("kap_drift_momentum") or "")
+    arb_sc = float(it.get("kap_arbitrage_score") or 50.0)
+    if kap_sc >= 18.0 or arb_sc >= 68.0 or drift_mom == "BULLISH_DRIFT":
+        catalyst_bonus += 4.5
+        best_notes.append(f"KAP Katalizör & Arbitraj Gücü (Skor {kap_sc:+.0f}, Arb {arb_sc:.0f})")
     raw_s1 = best_val + tier_bonus + catalyst_bonus - chase_penalty - illusion_penalty
     cross_alpha = it.get("cross_alpha_score")
     if cross_alpha is not None:
@@ -553,7 +559,7 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
     picks = alpha_data.get("picks") or []
     reg = alpha_data.get("regime") or {}
     lines = [
-        "💎 <b>BIST QUANT v7.26 — AI ALTIN FIRSATLAR</b>",
+        "💎 <b>BIST QUANT v7.27 — AI ALTIN FIRSATLAR</b>",
         f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",

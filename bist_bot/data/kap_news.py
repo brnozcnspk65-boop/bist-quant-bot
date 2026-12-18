@@ -60,6 +60,79 @@ class NewsHeadline:
     matched_tags: list[str] = field(default_factory=list)
 
 
+EVENT_TYPES = {
+    "CASH_DIVIDEND": "Nakit Temettü",
+    "SHARE_BUYBACK": "Pay Geri Alımı",
+    "BONUS_ISSUE": "Bedelsiz Sermaye Artırımı",
+    "NEW_CONTRACT": "Yeni İş İlişkisi / Sözleşme",
+    "EARNINGS_SURPRISE": "Finansal Sonuç / Kâr Sürprizi",
+    "CAPITAL_INCREASE": "Bedelli Sermaye Artırımı",
+}
+
+
+def classify_kap_event(title: str, text: str = "") -> dict[str, Any]:
+    low = (title + " " + text).lower()
+    event_type = "OTHER"
+    label_tr = "Genel KAP Bildirimi"
+    impact_score = 0.0
+    if any(k in low for k in ("nakit temettü", "kar payı", "kâr payı", "temettü ödenmesi", "temettü dağıtım")):
+        event_type, label_tr, impact_score = "CASH_DIVIDEND", "Nakit Temettü Bildirimi", 25.0
+    elif any(k in low for k in ("pay geri alım", "geri alınan paylar", "hisse geri alım", "geri alım programı")):
+        event_type, label_tr, impact_score = "SHARE_BUYBACK", "Pay Geri Alımı Bildirimi", 30.0
+    elif any(k in low for k in ("bedelsiz", "iç kaynaklardan sermaye", "sermaye artırımı bedelsiz")):
+        event_type, label_tr, impact_score = "BONUS_ISSUE", "Bedelsiz Sermaye Artırımı", 28.0
+    elif any(k in low for k in ("yeni iş ilişkisi", "sözleşme imzal", "ihale kazan", "sipariş al")):
+        event_type, label_tr, impact_score = "NEW_CONTRACT", "Yeni İş İlişkisi / Sözleşme", 22.0
+    elif any(k in low for k in ("net kar", "net kâr", "çeyrek kar", "finansal sonuç", "rekor kar")):
+        event_type, label_tr, impact_score = "EARNINGS_SURPRISE", "Finansal Sonuç / Kâr", 18.0
+    elif any(k in low for k in ("bedelli sermaye", "sermaye artırımı bedelli")):
+        event_type, label_tr, impact_score = "CAPITAL_INCREASE", "Bedelli Sermaye Artırımı", -15.0
+    return {"event_type": event_type, "label_tr": label_tr, "impact_score": impact_score, "title": title}
+
+
+def compute_post_announcement_drift(df: Any, benchmark_df: Any = None, event_idx: int = -5, pre_window: int = 5, post_window: int = 10) -> dict[str, Any]:
+    if df is None or getattr(df, "empty", True) or len(df) < (abs(event_idx) + pre_window):
+        return {"drift_score": 0.0, "drift_momentum": "NEUTRAL", "car_pct": 0.0, "pre_drift_pct": 0.0, "post_drift_pct": 0.0, "abnormal_return_pct": 0.0}
+    idx = max(pre_window, min(len(df) - 1, len(df) + event_idx if event_idx < 0 else event_idx))
+    px_pre = float(df["Close"].iloc[max(0, idx - pre_window)])
+    px_evt = float(df["Close"].iloc[idx])
+    px_lat = float(df["Close"].iloc[-1])
+    pre_d = ((px_evt - px_pre) / px_pre * 100.0) if px_pre > 0 else 0.0
+    post_d = ((px_lat - px_evt) / px_evt * 100.0) if px_evt > 0 else 0.0
+    bm_d = 0.0
+    if benchmark_df is not None and len(benchmark_df) >= len(df):
+        try:
+            b_evt = float(benchmark_df["Close"].iloc[idx])
+            b_lat = float(benchmark_df["Close"].iloc[-1])
+            if b_evt > 0: bm_d = ((b_lat - b_evt) / b_evt * 100.0)
+        except Exception:
+            pass
+    abnormal = post_d - bm_d
+    car = pre_d + abnormal
+    drift_sc = float(max(-100.0, min(100.0, abnormal * 8.0 + post_d * 4.0)))
+    mom = "BULLISH_DRIFT" if drift_sc >= 15.0 else ("BEARISH_DRIFT" if drift_sc <= -15.0 else "NEUTRAL")
+    return {"drift_score": round(drift_sc, 1), "drift_momentum": mom, "car_pct": round(car, 2), "pre_drift_pct": round(pre_d, 2), "post_drift_pct": round(post_d, 2), "abnormal_return_pct": round(abnormal, 2)}
+
+
+def compute_arbitrage_score(dividend_yield_pct: float | None = None, buyback_completion_pct: float | None = None, bonus_potential_pct: float | None = None, catalyst_score: float = 0.0) -> dict[str, Any]:
+    sc = 50.0
+    reasons: list[str] = []
+    div = dividend_yield_pct or 0.0
+    if div >= 5.0:
+        sc += 20.0; reasons.append(f"Yüksek temettü verimi (%{div:.1f}) arbitraj fırsatı")
+    elif div >= 2.5: sc += 10.0
+    bb = buyback_completion_pct or 0.0
+    if 10.0 <= bb <= 90.0:
+        sc += 18.0; reasons.append(f"Aktif pay geri alım programı (%{bb:.0f} tamamlandı)")
+    elif bb > 0: sc += 8.0
+    bon = bonus_potential_pct or 0.0
+    if bon >= 200.0:
+        sc += 12.0; reasons.append(f"Yüksek bedelsiz sermaye potansiyeli (%{bon:.0f})")
+    sc += catalyst_score * 0.25
+    sc = float(max(0.0, min(100.0, sc)))
+    return {"arbitrage_score": round(sc, 1), "grade": "A" if sc >= 75.0 else ("B" if sc >= 55.0 else "C"), "reasons": reasons}
+
+
 @dataclass
 class KAPCatalystReport:
     symbol: str
@@ -68,6 +141,10 @@ class KAPCatalystReport:
     has_vbts_news: bool
     headlines: list[dict[str, Any]] = field(default_factory=list)
     source: str = "rss_cache"
+    events: list[dict[str, Any]] = field(default_factory=list)
+    arbitrage_score: float = 50.0
+    drift_momentum: str = "NEUTRAL"
+    drift_analysis: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -164,6 +241,8 @@ class KAPNewsMonitor:
         else:
             lbl = "Nötr Haber Akışı"
 
+        events = [classify_kap_event(h.get("title", "")) for h in headlines]
+        arb = compute_arbitrage_score(catalyst_score=total_score)
         report = KAPCatalystReport(
             symbol=clean,
             catalyst_score=total_score,
@@ -171,6 +250,10 @@ class KAPNewsMonitor:
             has_vbts_news=has_vbts,
             headlines=headlines,
             source=source,
+            events=events,
+            arbitrage_score=arb["arbitrage_score"],
+            drift_momentum="NEUTRAL",
+            drift_analysis={},
         )
         with sqlite3.connect(self.cache_path) as conn:
             conn.execute(
