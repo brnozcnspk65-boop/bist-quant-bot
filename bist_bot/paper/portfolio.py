@@ -250,6 +250,11 @@ class PaperPortfolio:
         if algo_norm in ("TWAP", "VWAP") or adv_shares is not None:
             from bist_bot.backtest.market_impact import simulate_order_execution
 
+            eff_slices = (
+                8
+                if algo_norm in ("TWAP", "VWAP") and int(num_slices or 0) <= 1
+                else max(1, int(num_slices or 8))
+            )
             rep = simulate_order_execution(
                 symbol=clean,
                 side="BUY",
@@ -258,7 +263,7 @@ class PaperPortfolio:
                 adv_shares=adv_shares,
                 daily_volatility=daily_volatility,
                 algo_mode=algo_norm if algo_norm in ("INSTANT", "TWAP", "VWAP") else "INSTANT",
-                num_slices=max(1, int(num_slices or 8)),
+                num_slices=eff_slices,
             )
             exec_price = rep.avg_execution_price
         else:
@@ -348,6 +353,11 @@ class PaperPortfolio:
         if algo_norm in ("TWAP", "VWAP") or adv_shares is not None:
             from bist_bot.backtest.market_impact import simulate_order_execution
 
+            eff_slices = (
+                8
+                if algo_norm in ("TWAP", "VWAP") and int(num_slices or 0) <= 1
+                else max(1, int(num_slices or 8))
+            )
             rep = simulate_order_execution(
                 symbol=clean,
                 side="SELL",
@@ -356,7 +366,7 @@ class PaperPortfolio:
                 adv_shares=adv_shares,
                 daily_volatility=daily_volatility,
                 algo_mode=algo_norm if algo_norm in ("INSTANT", "TWAP", "VWAP") else "INSTANT",
-                num_slices=max(1, int(num_slices or 8)),
+                num_slices=eff_slices,
             )
             exec_price = rep.avg_execution_price
         else:

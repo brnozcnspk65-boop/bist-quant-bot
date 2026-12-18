@@ -178,10 +178,10 @@
         "bist_bot/brokers/base.py",
         "bist_bot/paper/portfolio.py"
       ],
-      "status": "IN_PROGRESS",
+      "status": "COMPLETED",
       "priority": 13,
       "auto_generated": true,
-      "last_version": "7.29"
+      "last_version": "7.30"
     },
     {
       "id": "EPIC-14",
@@ -606,6 +606,23 @@
         "bist_bot/backtest/portfolio_engine.py",
         "bist_bot/brokers/base.py",
         "bist_bot/paper/portfolio.py",
+        "tests/test_market_impact.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-13"
+    },
+    {
+      "version": "7.30",
+      "date": "2026-12-18",
+      "tier": "MAJOR",
+      "goal": "EPIC-13: Kurumsal İcra & Piyasa Etkisi Simülatörü UI — Almgren-Chriss piyasa etkisi ve BIST U-şekilli VWAP/TWAP algoritmik icra motoru kurumsal web terminaline, etkileşimli likidite dilimleme grafiğine ve sanal portföy e",
+      "files": [
+        "bist_bot/api/app.py",
+        "bist_bot/backtest/market_impact.py",
+        "bist_bot/backtest/portfolio_engine.py",
+        "bist_bot/paper/portfolio.py",
+        "bist_bot/web/app.js",
+        "bist_bot/web/index.html",
         "tests/test_market_impact.py"
       ],
       "outcome": "MERGED",

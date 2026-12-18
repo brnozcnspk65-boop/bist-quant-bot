@@ -64,6 +64,9 @@ class ExecutionReport:
     savings_vs_instant_try: float
     num_slices: int
     slices: list[dict[str, Any]] = field(default_factory=list)
+    half_spread_cost_try: float = 0.0
+    temporary_impact_cost_try: float = 0.0
+    permanent_impact_cost_try: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -318,6 +321,9 @@ def simulate_order_execution(
         savings_vs_instant_try=round(savings_try, 2),
         num_slices=len(slices_out),
         slices=[asdict(s) for s in slices_out],
+        half_spread_cost_try=round(notional * (half_spread_bps / 10_000.0), 2),
+        temporary_impact_cost_try=round(notional * (temp_bps / 10_000.0), 2),
+        permanent_impact_cost_try=round(notional * (perm_bps / 10_000.0), 2),
     )
 
 
@@ -341,3 +347,106 @@ def estimate_execution_slippage_bps(
         num_slices=num_slices,
     )
     return rep.total_slippage_bps
+
+
+def get_intraday_liquidity_curve(num_slices: int = 8) -> list[dict[str, Any]]:
+    """Return BIST continuous-session (10:00-18:00) U-shaped liquidity profile for UI charts."""
+    n = max(1, min(48, int(num_slices or 8)))
+    weights = build_bist_u_shape_profile(n)
+    labels = _session_time_labels(n)
+    avg_w = 1.0 / n
+    cumulative = 0.0
+    curve: list[dict[str, Any]] = []
+    for idx, (lbl, w) in enumerate(zip(labels, weights), start=1):
+        cumulative += w
+        ratio = w / avg_w
+        if ratio >= 1.25:
+            intensity = "Yüksek Likidite"
+        elif ratio <= 0.85:
+            intensity = "Düşük (Öğle)"
+        else:
+            intensity = "Dengeli"
+        curve.append(
+            {
+                "slice_index": idx,
+                "time_label": lbl,
+                "volume_fraction": round(w, 4),
+                "volume_pct": round(w * 100.0, 2),
+                "cumulative_pct": round(min(100.0, cumulative * 100.0), 2),
+                "relative_intensity": round(ratio, 2),
+                "intensity_label": intensity,
+            }
+        )
+    return curve
+
+
+def compare_execution_algorithms(
+    symbol: str,
+    side: str,
+    shares: int,
+    reference_price: float,
+    adv_shares: float | None = None,
+    daily_volatility: float | None = None,
+    num_slices: int = 8,
+    params: ImpactParams | None = None,
+) -> dict[str, Any]:
+    """Run INSTANT, TWAP, and VWAP simulations and return structured comparison and recommendation."""
+    eff_slices = max(2, min(48, int(num_slices or 8)))
+    reports: dict[str, ExecutionReport] = {
+        mode: simulate_order_execution(
+            symbol=symbol,
+            side=side,
+            shares=shares,
+            reference_price=reference_price,
+            adv_shares=adv_shares,
+            daily_volatility=daily_volatility,
+            algo_mode=mode,
+            num_slices=1 if mode == "INSTANT" else eff_slices,
+            params=params,
+        )
+        for mode in ("INSTANT", "TWAP", "VWAP")
+    }
+    comparison_bps = {m: r.total_slippage_bps for m, r in reports.items()}
+    comparison_details = {
+        m: {
+            "algo_mode": m,
+            "num_slices": r.num_slices,
+            "avg_execution_price": r.avg_execution_price,
+            "total_slippage_bps": r.total_slippage_bps,
+            "half_spread_bps": r.half_spread_bps,
+            "temporary_impact_bps": r.temporary_impact_bps,
+            "permanent_impact_bps": r.permanent_impact_bps,
+            "total_impact_cost_try": r.total_impact_cost_try,
+            "savings_vs_instant_bps": r.savings_vs_instant_bps,
+            "savings_vs_instant_try": r.savings_vs_instant_try,
+        }
+        for m, r in reports.items()
+    }
+    vwap_r = reports["VWAP"]
+    twap_r = reports["TWAP"]
+    if vwap_r.participation_rate_pct < 0.25 and vwap_r.savings_vs_instant_try < 50.0:
+        rec_algo = "INSTANT"
+        rec_tr = "Düşük katılım oranı nedeniyle anlık piyasa emri ek dilimleme riskine göre yeterlidir."
+    elif vwap_r.total_slippage_bps <= twap_r.total_slippage_bps:
+        rec_algo = "VWAP"
+        rec_tr = (
+            f"BIST U-şekilli likidite profiline uyum sağlayan VWAP ({eff_slices} dilim), "
+            f"anlık piyasa emrine göre {vwap_r.savings_vs_instant_bps:.2f} bps "
+            f"(₺{vwap_r.savings_vs_instant_try:,.0f}) maliyet tasarrufu sağlar."
+        )
+    else:
+        rec_algo = "TWAP"
+        rec_tr = (
+            f"TWAP ({eff_slices} dilim), anlık emre göre {twap_r.savings_vs_instant_bps:.2f} bps "
+            f"(₺{twap_r.savings_vs_instant_try:,.0f}) maliyet tasarrufu sağlar."
+        )
+    return {
+        "reports": reports,
+        "algo_comparison_bps": comparison_bps,
+        "algo_comparison_details": comparison_details,
+        "recommended_algo": rec_algo,
+        "recommendation_tr": rec_tr,
+        "max_savings_bps": round(max(vwap_r.savings_vs_instant_bps, twap_r.savings_vs_instant_bps), 2),
+        "max_savings_try": round(max(vwap_r.savings_vs_instant_try, twap_r.savings_vs_instant_try), 2),
+        "intraday_profile": get_intraday_liquidity_curve(eff_slices),
+    }

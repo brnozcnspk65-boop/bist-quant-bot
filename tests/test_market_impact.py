@@ -11,8 +11,10 @@ from bist_bot.api.app import create_app
 from bist_bot.backtest.engine import run_backtest
 from bist_bot.backtest.market_impact import (
     build_bist_u_shape_profile,
+    compare_execution_algorithms,
     estimate_bist_spread_bps,
     get_bist_tick_size,
+    get_intraday_liquidity_curve,
     round_to_bist_tick,
     simulate_order_execution,
 )
@@ -171,3 +173,137 @@ def test_api_execution_simulate_impact_endpoint(tmp_path: Path):
     assert data["algo_mode"] == "VWAP"
     assert len(data["slices"]) == 8
     assert data["algo_comparison_bps"]["VWAP"] < data["algo_comparison_bps"]["INSTANT"]
+    assert data["data_source"] == "manual_params"
+    assert data["recommended_algo"] in ("INSTANT", "TWAP", "VWAP")
+    assert "recommendation_tr" in data
+    assert len(data["intraday_profile"]) == 8
+    assert set(data["cost_decomposition_try"].keys()) == {"half_spread", "temporary", "permanent"}
+    decomp_sum = sum(data["cost_decomposition_try"].values())
+    assert decomp_sum == pytest.approx(data["total_impact_cost_try"], abs=5.0)
+    assert set(data["algo_comparison_details"].keys()) == {"INSTANT", "TWAP", "VWAP"}
+
+
+def test_liquidity_profile_and_comparison_matrix():
+    curve = get_intraday_liquidity_curve(10)
+    assert len(curve) == 10
+    assert curve[-1]["cumulative_pct"] == pytest.approx(100.0, abs=0.2)
+    assert curve[0]["volume_pct"] == pytest.approx(curve[-1]["volume_pct"], abs=0.05)
+    assert curve[0]["volume_pct"] > curve[4]["volume_pct"]
+    assert curve[0]["intensity_label"] == "Yüksek Likidite"
+
+    cmp_res = compare_execution_algorithms(
+        symbol="GARAN",
+        side="BUY",
+        shares=120_000,
+        reference_price=120.0,
+        adv_shares=2_000_000,
+        daily_volatility=0.03,
+        num_slices=12,
+    )
+    assert cmp_res["recommended_algo"] == "VWAP"
+    assert cmp_res["max_savings_try"] > 0
+    assert cmp_res["algo_comparison_details"]["VWAP"]["num_slices"] == 12
+    assert cmp_res["algo_comparison_details"]["INSTANT"]["num_slices"] == 1
+    rep = cmp_res["reports"]["VWAP"]
+    assert rep.half_spread_cost_try + rep.temporary_impact_cost_try + rep.permanent_impact_cost_try == pytest.approx(
+        rep.total_impact_cost_try, abs=5.0
+    )
+
+
+@pytest.mark.parametrize("algo", ["VWAP", "TWAP"])
+@pytest.mark.parametrize("n_slices", [2, 4, 6, 8, 12, 16, 24, 32])
+@pytest.mark.parametrize("side", ["BUY", "SELL"])
+def test_parametric_order_slicing_conserves_shares(algo: str, n_slices: int, side: str):
+    qty = 10_003
+    rep = simulate_order_execution(
+        symbol="THYAO",
+        side=side,
+        shares=qty,
+        reference_price=300.0,
+        adv_shares=1_000_000,
+        daily_volatility=0.028,
+        algo_mode=algo,
+        num_slices=n_slices,
+    )
+    assert rep.num_slices == n_slices
+    assert sum(s["shares"] for s in rep.slices) == qty
+    assert all(s["shares"] >= 0 for s in rep.slices)
+    if side == "BUY":
+        assert rep.avg_execution_price >= 300.0
+    else:
+        assert rep.avg_execution_price <= 300.0
+
+
+def test_paper_portfolio_default_slice_count_and_portfolio_bt_metrics(tmp_path: Path):    
+    pf = PaperPortfolio(db_path=tmp_path / "pf_def_slice.db")
+    pf.buy(
+        symbol="ASELS",
+        shares=200,
+        price=80.0,
+        stop_loss=74.0,
+        tp1=88.0,
+        tp2=96.0,
+        execution_algo="VWAP",
+        num_slices=1,
+        adv_shares=100_000,
+        daily_volatility=0.03,
+    )
+    summary = pf.get_summary()
+    assert summary["open_position_count"] == 1
+    pf.sell(
+        symbol="ASELS",
+        price=85.0,
+        shares=200,
+        execution_algo="TWAP",
+        num_slices=1,
+        adv_shares=100_000,
+        daily_volatility=0.03,
+    )
+    assert pf.get_summary()["open_position_count"] == 0
+
+    prov = DemoMarketDataProvider()
+    bench = prov.get_benchmark(timeframe="1d").df
+    raw = prov.get_many_ohlcv(["THYAO", "ASELS", "TUPRS", "GARAN"], timeframe="1d")
+    pbt = run_portfolio_backtest(
+        {k: v.df for k, v in raw.items()},
+        bench,
+        universe_name="impact_metrics",
+        use_market_impact=True,
+        algo_mode="VWAP",
+        num_slices=8,
+    )
+    assert pbt.algo_mode == "VWAP"
+    assert pbt.avg_slippage_bps >= 0.0
+    assert pbt.total_impact_cost_try >= 0.0
+
+
+def test_api_liquidity_profile_and_terminal_ui_elements(tmp_path: Path):
+    cfg = BotConfig(db_path=tmp_path / "api_ui.db", cache_db_path=tmp_path / "api_ui_c.db")
+    client = TestClient(create_app(config=cfg))
+
+    prof_resp = client.get("/api/execution/liquidity-profile?num_slices=12&price=310.0")
+    assert prof_resp.status_code == 200
+    prof = prof_resp.json()
+    assert prof["num_slices"] == 12
+    assert prof["tick_size"] == 0.25
+    assert len(prof["profile"]) == 12
+
+    sim_demo = client.post(
+        "/api/execution/simulate-impact",
+        json={"symbol": "THYAO", "side": "SELL", "shares": 25000, "algo_mode": "TWAP", "num_slices": 6, "demo": True},
+    )
+    assert sim_demo.status_code == 200
+    sdata = sim_demo.json()
+    assert sdata["data_source"] == "demo_ohlcv"
+    assert len(sdata["slices"]) == 6
+
+    html_resp = client.get("/")
+    assert html_resp.status_code == 200
+    html = html_resp.text
+    for marker in ("exec-impact-card", "exec-u-chart", "exec-algo", "btn-exec-to-paper", "exec-slice-tbody"):
+        assert marker in html
+
+    js_resp = client.get("/static/app.js")
+    assert js_resp.status_code == 200
+    assert "runExecImpactSimulation" in js_resp.text
+    assert "renderExecUShapeChart" in js_resp.text
