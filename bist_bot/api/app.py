@@ -31,7 +31,12 @@ from bist_bot.ai_analyst import (
 from bist_bot.alerts_store import AlertsStore
 from bist_bot.alpha_engine import AlphaEngine, build_digest_message
 from bist_bot.backtest.engine import run_backtest
-from bist_bot.backtest.market_impact import simulate_order_execution
+from bist_bot.backtest.market_impact import (
+    compare_execution_algorithms,
+    get_bist_tick_size,
+    get_intraday_liquidity_curve,
+    simulate_order_execution,
+)
 from bist_bot.backtest.portfolio_engine import run_portfolio_backtest, run_walk_forward
 from bist_bot.brokers import list_broker_statuses
 from bist_bot.config import BotConfig, DEFAULT_CONFIG
@@ -562,7 +567,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.29",
+            "ui_version": "7.30",
         }
 
     @app.get("/api/health")
@@ -573,7 +578,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.29",
+            "ui_version": "7.30",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -1118,12 +1123,25 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         return _run_scheduled_digest(slot=slot, send_telegram=send_telegram, demo=demo)
 
+    @app.get("/api/execution/liquidity-profile")
+    def api_execution_liquidity_profile(
+        num_slices: int = Query(8, ge=2, le=48),
+        price: float | None = Query(None, gt=0),
+    ) -> dict[str, Any]:
+        return {
+            "session": "10:00-18:00",
+            "num_slices": num_slices,
+            "tick_size": get_bist_tick_size(price) if price is not None else None,
+            "profile": get_intraday_liquidity_curve(num_slices),
+        }
+
     @app.post("/api/execution/simulate-impact")
     def api_simulate_execution_impact(req: ExecutionImpactRequest) -> dict[str, Any]:
         sym = normalize_symbol(req.symbol)
         ref_px = req.reference_price
         adv_sh = req.adv_shares
         vol = req.daily_volatility
+        data_source = "manual_params"
         if ref_px is None or adv_sh is None or vol is None:
             prov = _get_provider(req.demo)
             try:
@@ -1131,6 +1149,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             except Exception:
                 ohlcv = None
             if ohlcv is not None and not ohlcv.empty:
+                data_source = "demo_ohlcv" if req.demo else "live_ohlcv"
                 if ref_px is None:
                     ref_px = float(ohlcv["Close"].iloc[-1])
                 if adv_sh is None and "Volume" in ohlcv.columns:
@@ -1140,31 +1159,32 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
                     vol = float(rets.std()) if len(rets) > 2 else 0.025
         if ref_px is None or ref_px <= 0:
             raise HTTPException(status_code=400, detail=f"{sym} için geçerli referans fiyat bulunamadı.")
-        primary = simulate_order_execution(
+        eff_vol = vol if vol is not None else 0.025
+        eff_algo = req.algo_mode.upper()
+        cmp_res = compare_execution_algorithms(
             symbol=sym,
             side=req.side.upper(),
             shares=req.shares,
             reference_price=ref_px,
             adv_shares=adv_sh,
-            daily_volatility=vol if vol is not None else 0.025,
-            algo_mode=req.algo_mode.upper(),
+            daily_volatility=eff_vol,
             num_slices=req.num_slices,
         )
-        comparison = {
-            mode: simulate_order_execution(
-                symbol=sym,
-                side=req.side.upper(),
-                shares=req.shares,
-                reference_price=ref_px,
-                adv_shares=adv_sh,
-                daily_volatility=vol if vol is not None else 0.025,
-                algo_mode=mode,
-                num_slices=1 if mode == "INSTANT" else req.num_slices,
-            ).total_slippage_bps
-            for mode in ("INSTANT", "TWAP", "VWAP")
-        }
+        primary = cmp_res["reports"][eff_algo]
         out = primary.to_dict()
-        out["algo_comparison_bps"] = comparison
+        out["data_source"] = data_source
+        out["algo_comparison_bps"] = cmp_res["algo_comparison_bps"]
+        out["algo_comparison_details"] = cmp_res["algo_comparison_details"]
+        out["recommended_algo"] = cmp_res["recommended_algo"]
+        out["recommendation_tr"] = cmp_res["recommendation_tr"]
+        out["max_savings_bps"] = cmp_res["max_savings_bps"]
+        out["max_savings_try"] = cmp_res["max_savings_try"]
+        out["intraday_profile"] = cmp_res["intraday_profile"]
+        out["cost_decomposition_try"] = {
+            "half_spread": primary.half_spread_cost_try,
+            "temporary": primary.temporary_impact_cost_try,
+            "permanent": primary.permanent_impact_cost_try,
+        }
         return out
 
     @app.get("/api/kap/radar")

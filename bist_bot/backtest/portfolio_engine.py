@@ -146,7 +146,11 @@ def run_portfolio_backtest(
         else:
             adv_map[sym] = pd.Series(1_000_000.0, index=idf.index)
 
+    impact_slip_bps_list: list[float] = []
+    impact_cost_total_try = 0.0
+
     def _calc_exec_px(sym: str, row: pd.Series, side: str, shares_qty: int, s_idx: int) -> tuple[float, float]:
+        nonlocal impact_cost_total_try
         ref_px = float(row["Open"])
         if not use_market_impact or shares_qty <= 0 or ref_px <= 0:
             px = ref_px * (1.0 + slip) if side == "BUY" else ref_px * (1.0 - slip)
@@ -164,6 +168,8 @@ def run_portfolio_backtest(
             algo_mode=algo_norm,
             num_slices=num_slices,
         )
+        impact_slip_bps_list.append(rep.total_slippage_bps)
+        impact_cost_total_try += rep.total_impact_cost_try
         return rep.avg_execution_price, rep.total_slippage_bps
 
     daily_ppf = (1.0 + max(0.0, annual_ppf_rate_pct) / 100.0) ** (1.0 / 252.0) - 1.0
@@ -532,6 +538,9 @@ def run_portfolio_backtest(
         monte_carlo=mc.to_dict(),
         equity_curve=equity_curve,
         trades=trades[-80:],
+        algo_mode=algo_norm,
+        avg_slippage_bps=round(float(np.mean(impact_slip_bps_list)) if impact_slip_bps_list else (slip * 10_000.0), 2),
+        total_impact_cost_try=round(impact_cost_total_try, 2),
     )
 
 

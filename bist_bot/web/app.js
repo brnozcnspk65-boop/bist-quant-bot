@@ -5,7 +5,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v729";
+  const CACHE_KEY = "bistq_mkt_v730";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
 
   let _bootDismissed = false;
@@ -4601,10 +4601,241 @@
     } catch (err) { console.error("VIOP Hedge error:", err); }
   }
 
+  /* -------------------- EPIC-13: Institutional Execution & Market Impact Simulator -------------------- */
+
+  let _lastExecReport = null;
+  let _execPaperAlgo = "VWAP";
+
+  function setExecPaperAlgo(mode) {
+    const m = ["INSTANT", "TWAP", "VWAP"].includes(String(mode).toUpperCase()) ? String(mode).toUpperCase() : "VWAP";
+    _execPaperAlgo = m;
+    const sel = $("#exec-algo");
+    if (sel && sel.value !== m) sel.value = m;
+    $$(".exec-algo-pill").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.execMode === m);
+    });
+    const btnPaper = $("#btn-exec-to-paper");
+    if (btnPaper) {
+      const lbl = m === "INSTANT" ? "Piyasa" : m;
+      btnPaper.textContent = `Sanal Portföye Uygula (${lbl})`;
+    }
+  }
+
+  function renderExecUShapeChart(items, isSliceData = false, algoMode = "VWAP") {
+    const svg = $("#exec-u-chart");
+    const tip = $("#exec-slice-tooltip");
+    if (!svg || !Array.isArray(items) || !items.length) return;
+    const W = 600, H = 175, padL = 34, padR = 14, padT = 16, padB = 30;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const n = items.length;
+    const volVals = items.map((d) => Number(isSliceData ? (d.volume_fraction || 0) * 100 : (d.volume_pct || 0)));
+    const shVals = items.map((d) => Number(isSliceData ? (d.share_fraction || 0) * 100 : (d.volume_pct || 0)));
+    const maxY = Math.max(8, ...volVals, ...shVals) * 1.18;
+    const step = plotW / Math.max(1, n);
+    const barW = Math.max(8, Math.min(34, step * 0.62));
+    let out = "";
+    [0, 0.5, 1].forEach((frac) => {
+      const y = (padT + plotH * (1 - frac)).toFixed(1);
+      const lbl = (maxY * frac).toFixed(0) + "%";
+      out += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="rgba(148,163,184,0.18)" stroke-dasharray="3 3"/>`;
+      out += `<text x="${padL - 5}" y="${Number(y) + 3}" text-anchor="end" font-size="9" fill="rgba(148,163,184,0.85)">${lbl}</text>`;
+    });
+    const linePts = [];
+    items.forEach((d, idx) => {
+      const cx = padL + step * idx + step / 2;
+      const vPct = volVals[idx];
+      const sPct = shVals[idx];
+      const vy = padT + plotH * (1 - vPct / maxY);
+      linePts.push(`${cx.toFixed(1)},${vy.toFixed(1)}`);
+      const bh = Math.max(2, (sPct / maxY) * plotH);
+      const by = padT + plotH - bh;
+      const fillColor = algoMode === "VWAP" ? "#10b981" : (algoMode === "TWAP" ? "#38bdf8" : "#f59e0b");
+      out += `<rect class="exec-slice-rect" data-idx="${idx}" x="${(cx - barW / 2).toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${fillColor}" fill-opacity="0.78"/>`;
+      const showLbl = n <= 12 || idx % 2 === 0 || idx === n - 1;
+      if (showLbl) {
+        out += `<text x="${cx.toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="9" fill="rgba(148,163,184,0.9)">${esc(d.time_label || "")}</text>`;
+      }
+    });
+    if (linePts.length > 1) {
+      out += `<polyline fill="none" stroke="#f8fafc" stroke-opacity="0.75" stroke-width="1.8" points="${linePts.join(" ")}"/>`;
+      items.forEach((d, idx) => {
+        const [px, py] = linePts[idx].split(",");
+        out += `<circle cx="${px}" cy="${py}" r="2.6" fill="#f8fafc"/>`;
+      });
+    }
+    svg.innerHTML = out;
+    $$(".exec-slice-rect", svg).forEach((el) => {
+      const showTip = () => {
+        const d = items[Number(el.dataset.idx)];
+        if (!d || !tip) return;
+        if (isSliceData) {
+          tip.textContent = `${d.time_label} · ${fmtInt(d.shares)} lot · Pay: %${fmtNum((d.share_fraction || 0) * 100, 1)} · Likidite: %${fmtNum((d.volume_fraction || 0) * 100, 1)} · Katılım: %${fmtNum(d.local_participation_pct, 2)} · Geçici: ${fmtNum(d.slice_temp_impact_bps, 2)} bps · ₺${fmtNum(d.slice_price, 2)}`;
+        } else {
+          tip.textContent = `${d.time_label} · BIST Hacim Payı: %${fmtNum(d.volume_pct, 2)} · Kümülatif: %${fmtNum(d.cumulative_pct, 1)} · ${d.intensity_label || ""}`;
+        }
+      };
+      el.addEventListener("mouseenter", showTip);
+      el.addEventListener("click", showTip);
+    });
+  }
+
+  function renderExecImpactReport(data) {
+    _lastExecReport = data;
+    const srcMap = { live_ohlcv: "Canlı ADV/Vol", demo_ohlcv: "Demo Veri", manual_params: "Manuel Parametre" };
+    if ($("#exec-src-badge")) $("#exec-src-badge").textContent = srcMap[data.data_source] || "BIST 10:00-18:00";
+    if ($("#exec-kpi-slip")) $("#exec-kpi-slip").textContent = `${fmtNum(data.total_slippage_bps, 2)} bps`;
+    if ($("#exec-kpi-cost")) $("#exec-kpi-cost").textContent = `₺${fmtInt(data.total_impact_cost_try)}`;
+    if ($("#exec-kpi-save")) $("#exec-kpi-save").textContent = `${fmtNum(data.savings_vs_instant_bps, 1)} bps (₺${fmtInt(data.savings_vs_instant_try)})`;
+    if ($("#exec-kpi-part")) $("#exec-kpi-part").textContent = `%${fmtNum(data.participation_rate_pct, 2)}`;
+    if ($("#exec-kpi-avgpx")) $("#exec-kpi-avgpx").textContent = `₺${fmtNum(data.avg_execution_price, 2)}`;
+    if ($("#exec-kpi-tick")) $("#exec-kpi-tick").textContent = `₺${fmtNum(data.tick_size, 2)}`;
+    if ($("#exec-rec-text") && data.recommendation_tr) $("#exec-rec-text").textContent = data.recommendation_tr;
+    if ($("#exec-rec-algo")) $("#exec-rec-algo").textContent = data.recommended_algo || data.algo_mode;
+    const totBps = Math.max(0.01, Number(data.total_slippage_bps || 0));
+    const sp = Number(data.half_spread_bps || 0);
+    const tm = Number(data.temporary_impact_bps || 0);
+    const pm = Number(data.permanent_impact_bps || 0);
+    const dec = data.cost_decomposition_try || {};
+    if ($("#exec-brk-total")) $("#exec-brk-total").textContent = `${fmtNum(totBps, 2)} bps`;
+    if ($("#exec-seg-spread")) $("#exec-seg-spread").style.width = `${(sp / totBps * 100).toFixed(1)}%`;
+    if ($("#exec-seg-temp")) $("#exec-seg-temp").style.width = `${(tm / totBps * 100).toFixed(1)}%`;
+    if ($("#exec-seg-perm")) $("#exec-seg-perm").style.width = `${(pm / totBps * 100).toFixed(1)}%`;
+    if ($("#exec-leg-spread")) $("#exec-leg-spread").textContent = `${fmtNum(sp, 1)} bps (₺${fmtInt(dec.half_spread || 0)})`;
+    if ($("#exec-leg-temp")) $("#exec-leg-temp").textContent = `${fmtNum(tm, 1)} bps (₺${fmtInt(dec.temporary || 0)})`;
+    if ($("#exec-leg-perm")) $("#exec-leg-perm").textContent = `${fmtNum(pm, 1)} bps (₺${fmtInt(dec.permanent || 0)})`;
+    const cmpWrap = $("#exec-algo-compare");
+    if (cmpWrap && data.algo_comparison_bps) {
+      const cmpBps = data.algo_comparison_bps;
+      const details = data.algo_comparison_details || {};
+      const maxBps = Math.max(1, ...Object.values(cmpBps).map((v) => Number(v || 0)));
+      const colors = { INSTANT: "#f59e0b", TWAP: "#38bdf8", VWAP: "#10b981" };
+      cmpWrap.innerHTML = ["INSTANT", "TWAP", "VWAP"].map((m) => {
+        const b = Number(cmpBps[m] || 0);
+        const costTry = details[m]?.total_impact_cost_try;
+        const w = Math.max(4, (b / maxBps) * 100).toFixed(1);
+        const activeTag = m === data.algo_mode ? " ★" : "";
+        return `<div class="exec-cmp-row"><strong class="mono">${m}${activeTag}</strong><div class="exec-cmp-track"><div class="exec-cmp-fill" style="width:${w}%;background:${colors[m]}"></div></div><span class="mono">${fmtNum(b, 1)} bps${costTry !== undefined ? ` · ₺${fmtInt(costTry)}` : ""}</span></div>`;
+      }).join("");
+    }
+    if (Array.isArray(data.slices) && data.slices.length > 0) {
+      renderExecUShapeChart(data.slices, true, data.algo_mode);
+      const tbody = $("#exec-slice-tbody");
+      if (tbody) {
+        tbody.innerHTML = data.slices.map((s) =>
+          `<tr><td>${esc(s.time_label)}</td><td>${fmtInt(s.shares)}</td><td>${fmtNum((s.share_fraction || 0) * 100, 1)}%</td><td>${fmtNum((s.volume_fraction || 0) * 100, 1)}%</td><td>${fmtNum(s.local_participation_pct, 2)}%</td><td>${fmtNum(s.slice_temp_impact_bps, 2)}</td><td>₺${fmtNum(s.slice_price, 2)}</td></tr>`
+        ).join("");
+      }
+    }
+    setExecPaperAlgo(data.algo_mode);
+  }
+
+  async function loadInitialLiquidityProfile() {
+    const slices = Number($("#exec-slices")?.value || 8);
+    try {
+      const res = await api(`/api/execution/liquidity-profile?num_slices=${slices}`);
+      if (res && Array.isArray(res.profile)) {
+        renderExecUShapeChart(res.profile, false, $("#exec-algo")?.value || "VWAP");
+      }
+    } catch (err) { console.error("Liquidity profile error:", err); }
+  }
+
+  async function runExecImpactSimulation(silent = false) {
+    const sym = ($("#exec-sym")?.value || "THYAO").trim().toUpperCase();
+    const side = $("#exec-side")?.value || "BUY";
+    const shares = Math.max(1, parseInt($("#exec-shares")?.value || "50000", 10));
+    const algoMode = $("#exec-algo")?.value || "VWAP";
+    const numSlices = Math.max(2, parseInt($("#exec-slices")?.value || "8", 10));
+    const refPxRaw = Number($("#exec-ref-px")?.value);
+    const advRaw = Number($("#exec-adv")?.value);
+    const volRaw = Number($("#exec-vol")?.value);
+    const payload = { symbol: sym, side, shares, algo_mode: algoMode, num_slices: numSlices };
+    if (Number.isFinite(refPxRaw) && refPxRaw > 0) payload.reference_price = refPxRaw;
+    if (Number.isFinite(advRaw) && advRaw > 0) payload.adv_shares = advRaw;
+    if (Number.isFinite(volRaw) && volRaw > 0) payload.daily_volatility = volRaw / 100;
+    try {
+      const data = await api("/api/execution/simulate-impact", { method: "POST", body: JSON.stringify(payload) });
+      renderExecImpactReport(data);
+      if (!silent) toast(`${sym} ${algoMode} icra simülasyonu tamamlandı (${fmtNum(data.total_slippage_bps, 1)} bps)`, "success");
+    } catch (err) {
+      if (!silent) toast(`Simülasyon hatası: ${err.message}`, "error");
+    }
+  }
+
+  async function sendExecOrderToPaper() {
+    if (!_lastExecReport) {
+      await runExecImpactSimulation(true);
+    }
+    if (!_lastExecReport) return;
+    const r = _lastExecReport;
+    const algo = _execPaperAlgo;
+    const slices = algo === "INSTANT" ? 1 : r.num_slices;
+    if (!confirm(`${r.symbol} için ${fmtInt(r.total_shares)} adet ${r.side} emri ${algo} (${slices} dilim) modunda sanal portföye gönderilecek. Onaylıyor musunuz?`)) return;
+    try {
+      const advRaw = Number($("#exec-adv")?.value);
+      const volRaw = Number($("#exec-vol")?.value);
+      const common = {
+        symbol: r.symbol,
+        shares: r.total_shares,
+        price: r.reference_price,
+        chat_id: state.chatId,
+        execution_algo: algo,
+        num_slices: slices,
+        adv_shares: Number.isFinite(advRaw) && advRaw > 0 ? advRaw : r.adv_shares,
+        daily_volatility: Number.isFinite(volRaw) && volRaw > 0 ? volRaw / 100 : r.daily_volatility
+      };
+      if (r.side === "BUY") {
+        await api("/api/portfolio/buy", {
+          method: "POST",
+          body: JSON.stringify({
+            ...common,
+            stop_loss: +(r.reference_price * 0.94).toFixed(2),
+            tp1: +(r.reference_price * 1.10).toFixed(2),
+            tp2: +(r.reference_price * 1.18).toFixed(2),
+            note: `EXEC_SIM_${algo}`
+          })
+        });
+      } else {
+        await api("/api/portfolio/sell", {
+          method: "POST",
+          body: JSON.stringify({ ...common, reason: `EXEC_SIM_${algo}` })
+        });
+      }
+      toast(`${r.symbol} ${algo} sanal portföy emri uygulandı`, "success");
+      refreshViopHedge();
+    } catch (err) {
+      toast(`Emir hatası: ${err.message}`, "error");
+    }
+  }
+
+  function initExecImpactSimulator() {
+    const card = $("#exec-impact-card");
+    if (!card) return;
+    $("#btn-exec-sim")?.addEventListener("click", () => runExecImpactSimulation(false));
+    $("#exec-slices")?.addEventListener("input", (e) => {
+      if ($("#exec-slices-lbl")) $("#exec-slices-lbl").textContent = e.target.value;
+      loadInitialLiquidityProfile();
+    });
+    $("#exec-algo")?.addEventListener("change", (e) => {
+      setExecPaperAlgo(e.target.value);
+      runExecImpactSimulation(true);
+    });
+    $("#exec-side")?.addEventListener("change", () => runExecImpactSimulation(true));
+    $$(".exec-algo-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setExecPaperAlgo(btn.dataset.execMode);
+        runExecImpactSimulation(true);
+      });
+    });
+    $("#btn-exec-to-paper")?.addEventListener("click", sendExecOrderToPaper);
+    loadInitialLiquidityProfile();
+    runExecImpactSimulation(true);
+  }
+
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v7.29";
+    if (hdrVer) hdrVer.textContent = "v7.30";
     const tgScheme = tg?.initData ? tg?.colorScheme : null;
     const savedTheme = localStorage.getItem("bistq_theme") || tgScheme || "dark";
     applyTheme(savedTheme);
@@ -4624,6 +4855,7 @@
     loadEvolutionStatus();
     loadLocalFavNotes();
     refreshViopHedge();
+    initExecImpactSimulator();
 
     const cached = readMarketCache();
     if (cached) {
