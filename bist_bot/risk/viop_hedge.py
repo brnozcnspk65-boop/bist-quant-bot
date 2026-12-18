@@ -48,16 +48,18 @@ class VIOPHedgingEngine:
 
     def get_recommendation(self, positions: list[dict], total_equity: float, regime: MarketRegime, viop_price: float, ohlcv_map: dict[str, pd.DataFrame], benchmark_df: pd.DataFrame) -> HedgeRecommendation:
         p_beta, item_betas = self.calculate_portfolio_beta(positions, ohlcv_map, benchmark_df)
+        port_val = sum(float(p.get("shares", 0)) * float(p.get("last_price", 0.0)) for p in positions)
+        if port_val < 25000:
+            return HedgeRecommendation(portfolio_beta=p_beta, hedge_ratio=0.0, required_contracts=0, viop_price=viop_price, notional_value_try=0.0, margin_required_try=0.0, regime_multiplier=1.0, summary_tr=f"Portföy büyüklüğü korunma için yetersiz (₺{port_val:,.0f} < ₺25.000).", item_betas=item_betas)
         if regime.state == "BULL":
             base_ratio = 0.10 if regime.vol_regime != "LOW_VOL" else 0.0
         elif regime.state == "CAUTION":
             base_ratio = 0.45
         else:
             base_ratio = 0.85
-        corr_mult = 1.3 if p_beta < 0.5 and regime.vol_regime in ("HIGH_VOL", "CRISIS") else 1.0
-        vol_mult = 1.25 if regime.vol_regime in ("HIGH_VOL", "CRISIS") else 1.0
+        corr_mult = 1.35 if p_beta < 0.6 and regime.vol_regime in ("HIGH_VOL", "CRISIS") else 1.0
+        vol_mult = 1.3 if regime.vol_regime == "CRISIS" else (1.15 if regime.vol_regime == "HIGH_VOL" else 1.0)
         hedge_ratio = min(1.0, base_ratio * vol_mult * corr_mult)
-        port_val = sum(float(p.get("shares", 0)) * float(p.get("last_price", 0.0)) for p in positions)
         raw_n = (p_beta * port_val * hedge_ratio) / (max(1.0, viop_price) * self.contract_size)
         contracts = int(math.ceil(raw_n))
         notional = contracts * viop_price * self.contract_size

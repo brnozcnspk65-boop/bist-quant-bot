@@ -148,10 +148,10 @@
         "bist_bot/brokers/base.py",
         "bist_bot/api/app.py"
       ],
-      "status": "IN_PROGRESS",
+      "status": "COMPLETED",
       "priority": 11,
       "auto_generated": true,
-      "last_version": "7.25"
+      "last_version": "7.26"
     },
     {
       "id": "EPIC-12",
@@ -545,6 +545,19 @@
         "bist_bot/web/app.js",
         "bist_bot/web/index.html",
         "tests/test_viop_hedge.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-11"
+    },
+    {
+      "version": "7.26",
+      "date": "2026-12-18",
+      "tier": "MAJOR",
+      "goal": "VIOP Dinamik Korunma Motoru & Beta-Nötr Optimizasyonu — VIOP hedging motoru 25k TRY alt limit ve piyasa rejimine duyarlı adaptif katsayılarla güçlendirildi; PaperPortfolio entegrasyonu tamamlandı.",
+      "files": [
+        "bist_bot/risk/viop_hedge.py",
+        "bist_bot/web/app.js",
+        "bist_bot/web/index.html"
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-11"
