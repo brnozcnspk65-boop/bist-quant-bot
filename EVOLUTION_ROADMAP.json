@@ -163,10 +163,10 @@
         "bist_bot/alpha_engine.py",
         "bist_bot/api/app.py"
       ],
-      "status": "IN_PROGRESS",
+      "status": "COMPLETED",
       "priority": 12,
       "auto_generated": true,
-      "last_version": "7.27"
+      "last_version": "7.28"
     },
     {
       "id": "EPIC-13",
@@ -572,6 +572,20 @@
         "bist_bot/alpha_engine.py",
         "bist_bot/api/app.py",
         "bist_bot/data/fundamentals.py",
+        "bist_bot/data/kap_news.py",
+        "tests/test_kap_catalyst.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-12"
+    },
+    {
+      "version": "7.28",
+      "date": "2026-12-18",
+      "tier": "MAJOR",
+      "goal": "EPIC-12 KAP Katalizör, Temettü ve Geri Alım Arbitraj Motoru — KAP olay akışı, pay geri alım oranları, nakit temettü arbitrajı ve post-announcement drift analizi AlphaEngine, AI Analist, REST API ve Web Terminal ile uçtan",
+      "files": [
+        "bist_bot/ai_analyst.py",
+        "bist_bot/api/app.py",
         "bist_bot/data/kap_news.py",
         "tests/test_kap_catalyst.py"
       ],

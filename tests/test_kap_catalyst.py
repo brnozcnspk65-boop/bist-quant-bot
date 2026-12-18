@@ -1,9 +1,10 @@
-"""Unit tests for KAP Catalyst Scanner, Dividend/Buyback Arbitrage & Post-Announcement Drift (v7.27)."""
+"""Unit tests for KAP Catalyst Scanner, Dividend/Buyback Arbitrage & Post-Announcement Drift (v7.28)."""
 
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
+from bist_bot.ai_analyst import generate_ai_stock_brief
 from bist_bot.api.app import create_app
 from bist_bot.config import BotConfig
 from bist_bot.data.fundamentals import FundamentalProfile, FundamentalProvider
@@ -68,6 +69,30 @@ def test_fundamental_corporate_event_profile(tmp_path):
     prof = prov._score_profile(prof)
     assert "corporate_event_profile" in prof.to_dict()
     assert prof.corporate_event_profile["event_score"] > 0
+
+
+def test_ai_brief_with_kap_context():
+    rpt = {
+        "symbol": "THYAO",
+        "name": "Türk Hava Yolları",
+        "price": 312.5,
+        "change_pct": 2.4,
+        "signal": "BUY",
+        "signal_tr": "AL",
+        "composite_score": 78.5,
+        "fundamentals": {
+            "dividend_yield_pct": 4.2,
+            "buyback_completion_pct": 50.0,
+            "upcoming_ex_dividend_date": "2025-04-15",
+        },
+        "kap_catalysts": {
+            "label_tr": "Pozitif KAP Haber Akışı",
+            "headlines": [{"title": "THYAO yeni uçak siparişi ve kapasite artışı bildirdi"}],
+        },
+    }
+    brief = generate_ai_stock_brief(rpt)
+    assert brief["symbol"] == "THYAO"
+    assert any("KAP" in b for b in brief["summary_bullets"])
 
 
 def test_kap_radar_api_endpoints(tmp_path):

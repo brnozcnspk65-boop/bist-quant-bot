@@ -394,6 +394,8 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "as_of": data["as_of"],
         }
 
+    app = FastAPI(title="BIST Quant API", version=__version__)
+
     @asynccontextmanager
     async def _lifespan(_app: FastAPI):
         asyncio.create_task(asyncio.to_thread(warmup_db_connection, cfg.db_path))
@@ -533,7 +535,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.27",
+            "ui_version": "7.28",
         }
 
     @app.get("/api/health")
@@ -544,7 +546,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.27",
+            "ui_version": "7.28",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
