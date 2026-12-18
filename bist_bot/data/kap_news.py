@@ -120,15 +120,22 @@ def compute_arbitrage_score(dividend_yield_pct: float | None = None, buyback_com
     div = dividend_yield_pct or 0.0
     if div >= 5.0:
         sc += 20.0; reasons.append(f"Yüksek temettü verimi (%{div:.1f}) arbitraj fırsatı")
-    elif div >= 2.5: sc += 10.0
+    elif div >= 2.5:
+        sc += 10.0; reasons.append(f"Makul temettü verimi (%{div:.1f})")
     bb = buyback_completion_pct or 0.0
     if 10.0 <= bb <= 90.0:
         sc += 18.0; reasons.append(f"Aktif pay geri alım programı (%{bb:.0f} tamamlandı)")
-    elif bb > 0: sc += 8.0
+    elif bb > 0:
+        sc += 8.0; reasons.append(f"Geri alım programı mevcut (%{bb:.0f})")
     bon = bonus_potential_pct or 0.0
     if bon >= 200.0:
         sc += 12.0; reasons.append(f"Yüksek bedelsiz sermaye potansiyeli (%{bon:.0f})")
-    sc += catalyst_score * 0.25
+    elif bon >= 100.0:
+        sc += 6.0
+    if catalyst_score >= 15.0:
+        sc += min(15.0, catalyst_score * 0.25); reasons.append(f"Pozitif KAP haber akışı (Skor +{catalyst_score:.0f})")
+    elif catalyst_score <= -15.0:
+        sc += max(-20.0, catalyst_score * 0.25); reasons.append(f"Negatif KAP/VBTS riski (Skor {catalyst_score:.0f})")
     sc = float(max(0.0, min(100.0, sc)))
     return {"arbitrage_score": round(sc, 1), "grade": "A" if sc >= 75.0 else ("B" if sc >= 55.0 else "C"), "reasons": reasons}
 

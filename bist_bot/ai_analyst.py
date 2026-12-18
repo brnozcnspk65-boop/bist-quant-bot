@@ -142,14 +142,23 @@ def _build_quant_narrative(report: dict[str, Any], regime: dict[str, Any] | None
     if usd_parts:
         bullets.append(f"💵 Dolar & Yapay Zekâ: {' | '.join(usd_parts)}.")
 
-    # 4. KAP & Safety Guard
+    # 4. KAP & Corporate Catalyst
     kap_heads = kap.get("headlines") or []
+    div_y = fund.get("dividend_yield_pct")
+    bb_pct = fund.get("buyback_completion_pct")
+    ex_date = fund.get("upcoming_ex_dividend_date")
+    cat_notes = []
+    if div_y and div_y >= 2.5:
+        cat_notes.append(f"Temettü Verimi %{div_y:.1f}" + (f" (Tarih: {ex_date})" if ex_date else ""))
+    if bb_pct and bb_pct > 0:
+        cat_notes.append(f"Pay Geri Alımı %{bb_pct:.0f} tamamlandı")
     vbts = bool(safe.get("vbts_risk") or kap.get("has_vbts_news"))
     if vbts:
         bullets.append("🚨 Risk & Tedbir: Yüksek oynaklık veya VBTS/brüt takas tedbir riski tespit edildi; agresif pozisyon boyutu önerilmez.")
-    elif kap_heads:
-        top_title = str(kap_heads[0].get("title") or "")[:95]
-        bullets.append(f"📰 KAP / Haber Akışı ({kap.get('label_tr', 'Nötr')}): \"{top_title}\"")
+    elif cat_notes or kap_heads:
+        top_title = str(kap_heads[0].get("title") or "")[:85] if kap_heads else "KAP Bildirimi"
+        extra = f" | {', '.join(cat_notes)}" if cat_notes else ""
+        bullets.append(f"📰 KAP & Katalizör ({kap.get('label_tr', 'Nötr Stream')}): \"{top_title}\"{extra}.")
     else:
         bullets.append("🛡️ Güvenlik Kalkanı: Likidite ve volatilite normal sınırlar içinde; olağandışı tedbir sinyali görünmüyor.")
 
