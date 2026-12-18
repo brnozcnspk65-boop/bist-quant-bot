@@ -225,6 +225,10 @@ class PaperPortfolio:
         tp2: float,
         note: str = "",
         chat_id: str | None = None,
+        execution_algo: str = "INSTANT",
+        num_slices: int = 1,
+        adv_shares: float | None = None,
+        daily_volatility: float = 0.025,
     ) -> dict[str, Any]:
         """Open or add to a paper BIST position with risk & sector guardrails."""
         cid = self._clean_chat(chat_id)
@@ -242,7 +246,23 @@ class PaperPortfolio:
                 f"Maksimum açık pozisyon sınırına ulaşıldı ({self.config.risk.max_open_positions})."
             )
 
-        exec_price = round(price * (1.0 + self.config.risk.slippage_rate), 2)
+        algo_norm = str(execution_algo or "INSTANT").strip().upper()
+        if algo_norm in ("TWAP", "VWAP") or adv_shares is not None:
+            from bist_bot.backtest.market_impact import simulate_order_execution
+
+            rep = simulate_order_execution(
+                symbol=clean,
+                side="BUY",
+                shares=shares,
+                reference_price=price,
+                adv_shares=adv_shares,
+                daily_volatility=daily_volatility,
+                algo_mode=algo_norm if algo_norm in ("INSTANT", "TWAP", "VWAP") else "INSTANT",
+                num_slices=max(1, int(num_slices or 8)),
+            )
+            exec_price = rep.avg_execution_price
+        else:
+            exec_price = round(price * (1.0 + self.config.risk.slippage_rate), 2)
         gross = shares * exec_price
         commission = round(gross * self.config.risk.commission_rate, 2)
         total_cost = gross + commission
@@ -305,6 +325,10 @@ class PaperPortfolio:
         shares: int | None = None,
         reason: str = "MANUAL_SELL",
         chat_id: str | None = None,
+        execution_algo: str = "INSTANT",
+        num_slices: int = 1,
+        adv_shares: float | None = None,
+        daily_volatility: float = 0.025,
     ) -> dict[str, Any]:
         """Close full or partial paper BIST position."""
         cid = self._clean_chat(chat_id)
@@ -320,7 +344,23 @@ class PaperPortfolio:
         if sell_shares <= 0:
             raise ValueError("Satış adedi pozitif olmalıdır.")
 
-        exec_price = round(price * (1.0 - self.config.risk.slippage_rate), 2)
+        algo_norm = str(execution_algo or "INSTANT").strip().upper()
+        if algo_norm in ("TWAP", "VWAP") or adv_shares is not None:
+            from bist_bot.backtest.market_impact import simulate_order_execution
+
+            rep = simulate_order_execution(
+                symbol=clean,
+                side="SELL",
+                shares=sell_shares,
+                reference_price=price,
+                adv_shares=adv_shares,
+                daily_volatility=daily_volatility,
+                algo_mode=algo_norm if algo_norm in ("INSTANT", "TWAP", "VWAP") else "INSTANT",
+                num_slices=max(1, int(num_slices or 8)),
+            )
+            exec_price = rep.avg_execution_price
+        else:
+            exec_price = round(price * (1.0 - self.config.risk.slippage_rate), 2)
         gross = sell_shares * exec_price
         commission = round(gross * self.config.risk.commission_rate, 2)
         proceeds = gross - commission

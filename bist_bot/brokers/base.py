@@ -23,6 +23,10 @@ class OrderRequest:
     tp2: float | None = None
     note: str = ""
     is_viop: bool = False
+    execution_algo: str = "INSTANT"
+    num_slices: int = 1
+    adv_shares: float | None = None
+    daily_volatility: float = 0.025
 
 
 @dataclass
@@ -34,6 +38,9 @@ class OrderReceipt:
     shares: int
     executed_price: float
     message: str
+    execution_algo: str = "INSTANT"
+    num_slices: int = 1
+    slippage_bps: float = 0.0
 
 
 class BrokerAdapter(ABC):
@@ -58,8 +65,33 @@ class PaperBrokerAdapter(BrokerAdapter):
         return float(self.portfolio.get_summary()["total_equity"])
 
     def place_order(self, order: OrderRequest) -> OrderReceipt:
+        from bist_bot.backtest.market_impact import simulate_order_execution
+
+        algo = str(order.execution_algo or "INSTANT").strip().upper()
+        if algo not in ("INSTANT", "TWAP", "VWAP"):
+            algo = "INSTANT"
+        slices = max(1, int(order.num_slices or (8 if algo in ("TWAP", "VWAP") else 1)))
+        executed_price = order.price
+        slippage_bps = 0.0
+
         try:
-            if order.side.upper() == "BUY":
+            side_u = order.side.upper()
+            if side_u in ("BUY", "SELL") and (algo in ("TWAP", "VWAP") or order.adv_shares is not None):
+                rep = simulate_order_execution(
+                    symbol=order.symbol,
+                    side=side_u,
+                    shares=order.shares,
+                    reference_price=order.price,
+                    adv_shares=order.adv_shares,
+                    daily_volatility=order.daily_volatility,
+                    algo_mode=algo,
+                    num_slices=slices,
+                )
+                executed_price = rep.avg_execution_price
+                slippage_bps = rep.total_slippage_bps
+                slices = rep.num_slices
+
+            if side_u == "BUY":
                 self.portfolio.buy(
                     symbol=order.symbol,
                     shares=order.shares,
@@ -68,22 +100,30 @@ class PaperBrokerAdapter(BrokerAdapter):
                     tp1=order.tp1 or round(order.price * 1.10, 2),
                     tp2=order.tp2 or round(order.price * 1.18, 2),
                     note=order.note,
+                    execution_algo=algo,
+                    num_slices=slices,
+                    adv_shares=order.adv_shares,
+                    daily_volatility=order.daily_volatility,
                 )
-            elif order.side.upper() == "SELL":
+            elif side_u == "SELL":
                 self.portfolio.sell(
                     symbol=order.symbol,
                     price=order.price,
                     shares=order.shares,
                     reason=order.note or "BROKER_SELL",
+                    execution_algo=algo,
+                    num_slices=slices,
+                    adv_shares=order.adv_shares,
+                    daily_volatility=order.daily_volatility,
                 )
-            elif order.side.upper() == "VIOP_SHORT":
+            elif side_u == "VIOP_SHORT":
                 self.portfolio.viop_short(
                     symbol=order.symbol,
                     contracts=order.shares,
                     price=order.price,
                     chat_id=order.note,
                 )
-            elif order.side.upper() == "VIOP_CLOSE":
+            elif side_u == "VIOP_CLOSE":
                 self.portfolio.viop_close(
                     symbol=order.symbol,
                     price=order.price,
@@ -96,10 +136,13 @@ class PaperBrokerAdapter(BrokerAdapter):
                 accepted=True,
                 broker="paper_sqlite",
                 symbol=order.symbol,
-                side=order.side.upper(),
+                side=side_u,
                 shares=order.shares,
-                executed_price=order.price,
-                message="Sanal portföy emri başarıyla işlendi.",
+                executed_price=executed_price,
+                message=f"Sanal portföy emri başarıyla işlendi ({algo}, {slices} dilim, {slippage_bps:.1f} bps).",
+                execution_algo=algo,
+                num_slices=slices,
+                slippage_bps=round(slippage_bps, 2),
             )
         except Exception as exc:
             return OrderReceipt(
@@ -110,4 +153,7 @@ class PaperBrokerAdapter(BrokerAdapter):
                 shares=order.shares,
                 executed_price=order.price,
                 message=str(exc),
+                execution_algo=algo,
+                num_slices=slices,
+                slippage_bps=round(slippage_bps, 2),
             )
