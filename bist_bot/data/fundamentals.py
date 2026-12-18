@@ -44,6 +44,10 @@ class FundamentalProfile:
     pillar_scores: dict[str, float] = field(default_factory=dict)
     piotroski_breakdown: dict[str, bool] = field(default_factory=dict)
     inflation_value_trap: dict[str, Any] = field(default_factory=dict)
+    buyback_completion_pct: float | None = None  # Geri Alım Tamamlama Oranı %
+    bonus_potential_pct: float | None = None     # Bedelsiz Sermaye Potansiyeli %
+    upcoming_ex_dividend_date: str | None = None # Yaklaşan Temettü Tarihi
+    corporate_event_profile: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -580,6 +584,18 @@ class FundamentalProvider:
         if p.inflation_value_trap.get("is_trap"):
             notes.append(f"⚠️ Değer tuzağı riski ({p.inflation_value_trap.get('severity', 'MEDIUM')})")
 
+        p.corporate_event_profile = {
+            "dividend_yield_pct": p.dividend_yield_pct,
+            "buyback_completion_pct": p.buyback_completion_pct,
+            "bonus_potential_pct": p.bonus_potential_pct,
+            "upcoming_ex_dividend_date": p.upcoming_ex_dividend_date,
+            "event_score": round(
+                (p.dividend_yield_pct or 0.0) * 5.0
+                + (min(100.0, p.buyback_completion_pct or 0.0)) * 0.3
+                + (min(500.0, p.bonus_potential_pct or 0.0)) * 0.05,
+                1,
+            ),
+        }
         p.highlights = notes[:4]
         return p
 

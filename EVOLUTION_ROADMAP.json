@@ -163,9 +163,10 @@
         "bist_bot/alpha_engine.py",
         "bist_bot/api/app.py"
       ],
-      "status": "PENDING",
+      "status": "IN_PROGRESS",
       "priority": 12,
-      "auto_generated": true
+      "auto_generated": true,
+      "last_version": "7.27"
     },
     {
       "id": "EPIC-13",
@@ -561,6 +562,21 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-11"
+    },
+    {
+      "version": "7.27",
+      "date": "2026-12-18",
+      "tier": "MAJOR",
+      "goal": "KAP Katalizör, Temettü Arbitrajı & Drift Analizi — KAP bildirimlerini yapılandırılmış olay sınıflarına (nakit temettü, pay geri alımı, bedelsiz, yeni sözleşme) ayıran sınıflandırıcı, temettü/geri alım arbitraj radarı ve ",
+      "files": [
+        "bist_bot/alpha_engine.py",
+        "bist_bot/api/app.py",
+        "bist_bot/data/fundamentals.py",
+        "bist_bot/data/kap_news.py",
+        "tests/test_kap_catalyst.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-12"
     }
   ]
 }
