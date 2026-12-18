@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from bist_bot.backtest.market_impact import simulate_order_execution
 from bist_bot.config import BotConfig, DEFAULT_CONFIG
 from bist_bot.indicators.technical import compute_indicators
 from bist_bot.risk.manager import build_trade_plan
@@ -35,6 +36,8 @@ class BacktestTrade:
     exit_reason: str
     holding_bars: int
     entry_score: float
+    slippage_bps: float = 0.0
+    algo_mode: str = "INSTANT"
 
 
 @dataclass
@@ -63,6 +66,9 @@ class BacktestResult:
     avg_holding_bars: float
     equity_curve: list[dict[str, Any]]
     trades: list[dict[str, Any]]
+    algo_mode: str = "INSTANT"
+    avg_slippage_bps: float = 0.0
+    total_impact_cost_try: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -80,6 +86,9 @@ def run_backtest(
     config: BotConfig | None = None,
     precomputed_ind: pd.DataFrame | None = None,
     precomputed_bench_bull: pd.Series | None = None,
+    use_market_impact: bool = False,
+    algo_mode: str = "INSTANT",
+    num_slices: int = 8,
 ) -> BacktestResult:
     """Execute an event-driven bar-by-bar backtest on a single BIST stock."""
     cfg = config or DEFAULT_CONFIG
@@ -102,6 +111,35 @@ def run_backtest(
     cash = float(initial_capital)
     comm = cfg.risk.commission_rate
     slip = cfg.risk.slippage_rate
+    algo_norm = str(algo_mode or "INSTANT").strip().upper()
+    if algo_norm not in ("INSTANT", "TWAP", "VWAP"):
+        algo_norm = "INSTANT"
+
+    if "Volume" in ind.columns:
+        adv_series = ind["Volume"].rolling(20, min_periods=1).mean().shift(1).bfill().fillna(1_000_000.0)
+    else:
+        adv_series = pd.Series(1_000_000.0, index=ind.index)
+    vol_series = (ind["ATR"] / ind["Close"].replace(0.0, np.nan)).fillna(0.025).clip(lower=0.005, upper=0.12)
+    slip_samples_bps: list[float] = []
+    total_impact_cost_try = 0.0
+
+    def _exec_fill(ref_price: float, side: str, shares_qty: int, bar_idx: int) -> tuple[float, float, float]:
+        if not use_market_impact or shares_qty <= 0 or ref_price <= 0:
+            px = ref_price * (1.0 + slip) if side == "BUY" else ref_price * (1.0 - slip)
+            bps = slip * 10_000.0
+            cost_try = shares_qty * ref_price * slip
+            return px, bps, cost_try
+        rep = simulate_order_execution(
+            symbol=symbol,
+            side=side,
+            shares=shares_qty,
+            reference_price=ref_price,
+            adv_shares=max(1.0, float(adv_series.iloc[bar_idx])),
+            daily_volatility=float(vol_series.iloc[bar_idx]),
+            algo_mode=algo_norm,
+            num_slices=num_slices,
+        )
+        return rep.avg_execution_price, rep.total_slippage_bps, rep.total_impact_cost_try
 
     # Open position state
     pos_shares = 0
@@ -109,6 +147,7 @@ def run_backtest(
     pos_entry_idx = 0
     pos_entry_date = ""
     pos_entry_score = 0.0
+    pos_entry_slip_bps = 0.0
     pos_stop = 0.0
     pos_initial_risk = 0.0
     pos_tp1 = 0.0
@@ -137,7 +176,9 @@ def run_backtest(
 
         # 1. Execute pending next-bar Open actions from previous bar's signal
         if pending_exit_reason and pos_shares > 0:
-            exec_price = open_p * (1.0 - slip)
+            exec_price, exit_bps, exit_imp_cost = _exec_fill(open_p, "SELL", pos_shares, i)
+            slip_samples_bps.append(exit_bps)
+            total_impact_cost_try += exit_imp_cost
             gross = pos_shares * exec_price
             fee = gross * comm
             cash += gross - fee
@@ -157,15 +198,17 @@ def run_backtest(
                     exit_reason=pending_exit_reason,
                     holding_bars=i - pos_entry_idx,
                     entry_score=round(pos_entry_score, 1),
+                    slippage_bps=round(pos_entry_slip_bps + exit_bps, 2),
+                    algo_mode=algo_norm,
                 )
             )
             pos_shares = 0
             pending_exit_reason = None
 
         if pending_entry_score is not None and pos_shares == 0:
-            exec_price = open_p * (1.0 + slip)
+            est_px = open_p * (1.0 + slip)
             plan = build_trade_plan(
-                entry_price=exec_price,
+                entry_price=est_px,
                 atr_value=atr_p,
                 equity_try=cash,
                 regime_multiplier=1.0,
@@ -173,19 +216,27 @@ def run_backtest(
             )
             # For single-stock backtest comparability vs Buy & Hold, deploy up to 90% of cash
             # while honoring ATR stop-loss distance (max ~5% equity risk per swing)
-            max_afford = int((cash * 0.90) // (exec_price * (1.0 + comm)))
+            max_afford = int((cash * 0.90) // (est_px * (1.0 + comm)))
             risk_budget_shares = int((cash * 0.05) // max(plan.risk_per_share, 0.01))
             shares = min(max_afford, max(plan.suggested_shares, risk_budget_shares))
             if shares > 0:
+                exec_price, entry_bps, entry_imp_cost = _exec_fill(open_p, "BUY", shares, i)
                 cost = shares * exec_price
                 fee = cost * comm
-                if cash >= cost + fee:
+                if cash < cost + fee and use_market_impact:
+                    shares = int((cash * 0.98) // (exec_price * (1.0 + comm)))
+                    cost = shares * exec_price
+                    fee = cost * comm
+                if shares > 0 and cash >= cost + fee:
+                    slip_samples_bps.append(entry_bps)
+                    total_impact_cost_try += entry_imp_cost
                     cash -= cost + fee
                     pos_shares = shares
                     pos_entry_price = exec_price
                     pos_entry_idx = i
                     pos_entry_date = date_str
                     pos_entry_score = pending_entry_score
+                    pos_entry_slip_bps = entry_bps
                     pos_stop = plan.stop_loss
                     pos_initial_risk = max(exec_price - plan.stop_loss, 0.01)
                     pos_tp1 = plan.take_profit_1
@@ -375,4 +426,7 @@ def run_backtest(
         avg_holding_bars=round(avg_hold, 1),
         equity_curve=equity_curve,
         trades=[asdict(t) for t in trades],
+        algo_mode=algo_norm,
+        avg_slippage_bps=round(float(np.mean(slip_samples_bps)) if slip_samples_bps else slip * 10_000.0, 2),
+        total_impact_cost_try=round(total_impact_cost_try, 2),
     )

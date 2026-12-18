@@ -178,9 +178,10 @@
         "bist_bot/brokers/base.py",
         "bist_bot/paper/portfolio.py"
       ],
-      "status": "PENDING",
+      "status": "IN_PROGRESS",
       "priority": 13,
-      "auto_generated": true
+      "auto_generated": true,
+      "last_version": "7.29"
     },
     {
       "id": "EPIC-14",
@@ -591,6 +592,24 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-12"
+    },
+    {
+      "version": "7.29",
+      "date": "2026-12-18",
+      "tier": "MAJOR",
+      "goal": "EPIC-13: Almgren-Chriss Piyasa Etkisi ve VWAP/TWAP İcra — BIST için Almgren-Chriss karekök piyasa etkisi, hisse bazlı makas (bid-ask spread) ve U-tipi gün içi hacim profiline dayalı VWAP/TWAP emir dilimleme simülatörü ge",
+      "files": [
+        "bist_bot/api/app.py",
+        "bist_bot/backtest/__init__.py",
+        "bist_bot/backtest/engine.py",
+        "bist_bot/backtest/market_impact.py",
+        "bist_bot/backtest/portfolio_engine.py",
+        "bist_bot/brokers/base.py",
+        "bist_bot/paper/portfolio.py",
+        "tests/test_market_impact.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-13"
     }
   ]
 }

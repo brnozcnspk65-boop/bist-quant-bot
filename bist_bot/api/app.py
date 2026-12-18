@@ -31,6 +31,7 @@ from bist_bot.ai_analyst import (
 from bist_bot.alerts_store import AlertsStore
 from bist_bot.alpha_engine import AlphaEngine, build_digest_message
 from bist_bot.backtest.engine import run_backtest
+from bist_bot.backtest.market_impact import simulate_order_execution
 from bist_bot.backtest.portfolio_engine import run_portfolio_backtest, run_walk_forward
 from bist_bot.brokers import list_broker_statuses
 from bist_bot.config import BotConfig, DEFAULT_CONFIG
@@ -71,6 +72,9 @@ class BacktestRequest(BaseModel):
     buy_threshold: float = Field(35.0, ge=0, le=90)
     sell_threshold: float = Field(-30.0, ge=-90, le=0)
     use_regime_filter: bool = True
+    use_market_impact: bool = False
+    algo_mode: str = Field("INSTANT", pattern="^(INSTANT|TWAP|VWAP|instant|twap|vwap)$")
+    num_slices: int = Field(8, ge=1, le=32)
     demo: bool = False
 
 
@@ -84,6 +88,21 @@ class PortfolioBacktestRequest(BaseModel):
     annual_ppf_rate_pct: float = Field(42.0, ge=0.0, le=100.0)
     enable_mean_reversion: bool = True
     max_correlation: float = Field(0.78, ge=0.3, le=1.0)
+    use_market_impact: bool = False
+    algo_mode: str = Field("INSTANT", pattern="^(INSTANT|TWAP|VWAP|instant|twap|vwap)$")
+    num_slices: int = Field(8, ge=1, le=32)
+    demo: bool = False
+
+
+class ExecutionImpactRequest(BaseModel):
+    symbol: str = Field(..., examples=["THYAO"])
+    side: str = Field("BUY", pattern="^(BUY|SELL|buy|sell)$")
+    shares: int = Field(..., gt=0)
+    reference_price: float | None = Field(None, gt=0)
+    adv_shares: float | None = Field(None, gt=0)
+    daily_volatility: float | None = Field(None, gt=0, le=0.25)
+    algo_mode: str = Field("VWAP", pattern="^(INSTANT|TWAP|VWAP|instant|twap|vwap)$")
+    num_slices: int = Field(8, ge=1, le=32)
     demo: bool = False
 
 
@@ -145,6 +164,10 @@ class PaperBuyRequest(BaseModel):
     tp2: float = Field(..., gt=0)
     note: str = ""
     chat_id: str | None = None
+    execution_algo: str = Field("INSTANT", pattern="^(INSTANT|TWAP|VWAP|instant|twap|vwap)$")
+    num_slices: int = Field(1, ge=1, le=32)
+    adv_shares: float | None = Field(None, gt=0)
+    daily_volatility: float = Field(0.025, gt=0, le=0.25)
 
 
 class PaperSellRequest(BaseModel):
@@ -153,6 +176,10 @@ class PaperSellRequest(BaseModel):
     shares: int | None = None
     reason: str = "MANUAL_SELL"
     chat_id: str | None = None
+    execution_algo: str = Field("INSTANT", pattern="^(INSTANT|TWAP|VWAP|instant|twap|vwap)$")
+    num_slices: int = Field(1, ge=1, le=32)
+    adv_shares: float | None = Field(None, gt=0)
+    daily_volatility: float = Field(0.025, gt=0, le=0.25)
 
 class ViopShortRequest(BaseModel):
     symbol: str = "XU0301!"
@@ -535,7 +562,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.28",
+            "ui_version": "7.29",
         }
 
     @app.get("/api/health")
@@ -546,7 +573,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.28",
+            "ui_version": "7.29",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -1090,6 +1117,55 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         demo: bool = Query(False),
     ) -> dict[str, Any]:
         return _run_scheduled_digest(slot=slot, send_telegram=send_telegram, demo=demo)
+
+    @app.post("/api/execution/simulate-impact")
+    def api_simulate_execution_impact(req: ExecutionImpactRequest) -> dict[str, Any]:
+        sym = normalize_symbol(req.symbol)
+        ref_px = req.reference_price
+        adv_sh = req.adv_shares
+        vol = req.daily_volatility
+        if ref_px is None or adv_sh is None or vol is None:
+            prov = _get_provider(req.demo)
+            try:
+                ohlcv = prov.get_ohlcv(sym, timeframe="1d").df
+            except Exception:
+                ohlcv = None
+            if ohlcv is not None and not ohlcv.empty:
+                if ref_px is None:
+                    ref_px = float(ohlcv["Close"].iloc[-1])
+                if adv_sh is None and "Volume" in ohlcv.columns:
+                    adv_sh = float(ohlcv["Volume"].tail(20).mean())
+                if vol is None:
+                    rets = ohlcv["Close"].pct_change().dropna().tail(20)
+                    vol = float(rets.std()) if len(rets) > 2 else 0.025
+        if ref_px is None or ref_px <= 0:
+            raise HTTPException(status_code=400, detail=f"{sym} için geçerli referans fiyat bulunamadı.")
+        primary = simulate_order_execution(
+            symbol=sym,
+            side=req.side.upper(),
+            shares=req.shares,
+            reference_price=ref_px,
+            adv_shares=adv_sh,
+            daily_volatility=vol if vol is not None else 0.025,
+            algo_mode=req.algo_mode.upper(),
+            num_slices=req.num_slices,
+        )
+        comparison = {
+            mode: simulate_order_execution(
+                symbol=sym,
+                side=req.side.upper(),
+                shares=req.shares,
+                reference_price=ref_px,
+                adv_shares=adv_sh,
+                daily_volatility=vol if vol is not None else 0.025,
+                algo_mode=mode,
+                num_slices=1 if mode == "INSTANT" else req.num_slices,
+            ).total_slippage_bps
+            for mode in ("INSTANT", "TWAP", "VWAP")
+        }
+        out = primary.to_dict()
+        out["algo_comparison_bps"] = comparison
+        return out
 
     @app.get("/api/kap/radar")
     def api_kap_radar(

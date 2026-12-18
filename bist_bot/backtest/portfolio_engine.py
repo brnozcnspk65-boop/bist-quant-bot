@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from bist_bot.backtest.engine import run_backtest
+from bist_bot.backtest.market_impact import simulate_order_execution
 from bist_bot.config import BotConfig, DEFAULT_CONFIG
 from bist_bot.indicators.technical import compute_indicators
 from bist_bot.risk.manager import build_trade_plan
@@ -47,6 +48,9 @@ class PortfolioBacktestResult:
     monte_carlo: dict[str, Any] = field(default_factory=dict)
     equity_curve: list[dict[str, Any]] = field(default_factory=list)
     trades: list[dict[str, Any]] = field(default_factory=list)
+    algo_mode: str = "INSTANT"
+    avg_slippage_bps: float = 0.0
+    total_impact_cost_try: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -98,6 +102,9 @@ def run_portfolio_backtest(
     max_correlation: float = 0.78,          # 60-day correlation guard across open positions
     config: BotConfig | None = None,
     settings: RuntimeSettings | None = None,
+    use_market_impact: bool = False,
+    algo_mode: str = "INSTANT",
+    num_slices: int = 8,
 ) -> PortfolioBacktestResult:
     """Run synchronized dual-strategy BIST portfolio simulation with Cash PPF yield & correlation guard."""
     cfg = config or DEFAULT_CONFIG
@@ -129,6 +136,36 @@ def run_portfolio_backtest(
     cash = float(initial_capital)
     comm = risk_cfg.commission_rate
     slip = risk_cfg.slippage_rate
+    algo_norm = str(algo_mode or "INSTANT").strip().upper()
+    if algo_norm not in ("INSTANT", "TWAP", "VWAP"):
+        algo_norm = "INSTANT"
+    adv_map: dict[str, pd.Series] = {}
+    for sym, idf in ind_map.items():
+        if "Volume" in idf.columns:
+            adv_map[sym] = idf["Volume"].rolling(20, min_periods=1).mean().shift(1).bfill().fillna(1_000_000.0)
+        else:
+            adv_map[sym] = pd.Series(1_000_000.0, index=idf.index)
+
+    def _calc_exec_px(sym: str, row: pd.Series, side: str, shares_qty: int, s_idx: int) -> tuple[float, float]:
+        ref_px = float(row["Open"])
+        if not use_market_impact or shares_qty <= 0 or ref_px <= 0:
+            px = ref_px * (1.0 + slip) if side == "BUY" else ref_px * (1.0 - slip)
+            return px, slip * 10_000.0
+        atr_val = float(row["ATR"]) if "ATR" in row.index else ref_px * 0.025
+        vol_est = max(0.005, min(0.12, atr_val / max(ref_px, 0.01)))
+        adv_val = max(1.0, float(adv_map[sym].iloc[s_idx]))
+        rep = simulate_order_execution(
+            symbol=sym,
+            side=side,
+            shares=shares_qty,
+            reference_price=ref_px,
+            adv_shares=adv_val,
+            daily_volatility=vol_est,
+            algo_mode=algo_norm,
+            num_slices=num_slices,
+        )
+        return rep.avg_execution_price, rep.total_slippage_bps
+
     daily_ppf = (1.0 + max(0.0, annual_ppf_rate_pct) / 100.0) ** (1.0 / 252.0) - 1.0
     ppf_earned = 0.0
 
@@ -180,9 +217,10 @@ def run_portfolio_backtest(
         # 1. Execute pending sells at Open
         for sym, reason in list(pending_sells.items()):
             if sym in positions and dt in pos_idx_map[sym]:
-                row = ind_map[sym].iloc[pos_idx_map[sym][dt]]
+                s_idx = pos_idx_map[sym][dt]
+                row = ind_map[sym].iloc[s_idx]
                 pos = positions.pop(sym)
-                exec_px = float(row["Open"]) * (1.0 - slip)
+                exec_px, _ = _calc_exec_px(sym, row, "SELL", pos["shares"], s_idx)
                 gross = pos["shares"] * exec_px
                 fee = gross * comm
                 cash += gross - fee
@@ -242,11 +280,12 @@ def run_portfolio_backtest(
                 if blocked_corr:
                     continue
 
-            row = ind_map[sym].iloc[pos_idx_map[sym][dt]]
-            exec_px = float(row["Open"]) * (1.0 + slip)
+            s_idx = pos_idx_map[sym][dt]
+            row = ind_map[sym].iloc[s_idx]
+            est_px = float(row["Open"]) * (1.0 + slip)
             atr_v = float(row["ATR"])
             plan = build_trade_plan(
-                entry_price=exec_px,
+                entry_price=est_px,
                 atr_value=atr_v,
                 equity_try=total_eq_now,
                 regime_multiplier=0.55 if strat_type == "MEAN_REV" else regime_mult,
@@ -259,10 +298,16 @@ def run_portfolio_backtest(
             sec_room = max(0.0, total_eq_now * (max_sector_pct / 100.0) - sec_used)
             size_mult = 0.50 if strat_type == "MEAN_REV" else regime_mult
             alloc_budget = min(cash * 0.98, slot_cap, sec_room, max(plan.position_value_try, slot_cap * 0.65 * size_mult))
-            shares = int(alloc_budget // (exec_px * (1.0 + comm)))
+            shares = int(alloc_budget // (est_px * (1.0 + comm)))
             if shares <= 0:
                 continue
+            exec_px, _ = _calc_exec_px(sym, row, "BUY", shares, s_idx)
             cost = shares * exec_px
+            if cash < cost + cost * comm and use_market_impact:
+                shares = int((cash * 0.98) // (exec_px * (1.0 + comm)))
+                if shares <= 0:
+                    continue
+                cost = shares * exec_px
             fee = cost * comm
             if cash >= cost + fee:
                 cash -= cost + fee
