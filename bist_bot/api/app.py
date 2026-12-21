@@ -567,7 +567,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.30",
+            "ui_version": "7.31",
         }
 
     @app.get("/api/health")
@@ -578,7 +578,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.30",
+            "ui_version": "7.31",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -1071,7 +1071,19 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
                 card = signal_tracker.get_scorecard(limit=limit)
             except Exception:
                 pass
+        if "calibration" not in card:
+            card["calibration"] = signal_tracker.get_performance_calibration_multipliers()
         return card
+
+    @app.get("/api/signals/calibration")
+    def api_signals_calibration(
+        min_samples: int = Query(1, ge=1, le=20),
+        prior_strength: float = Query(4.0, ge=1.0, le=20.0),
+    ) -> dict[str, Any]:
+        return signal_tracker.get_performance_calibration_multipliers(
+            min_samples=min_samples,
+            prior_strength=prior_strength,
+        )
 
     @app.get("/api/favorites/notes")
     def api_get_favorite_notes(chat_id: str | None = None) -> dict[str, Any]:

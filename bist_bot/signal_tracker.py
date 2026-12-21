@@ -19,6 +19,27 @@ from bist_bot.db import UnifiedDB
 class SignalTracker:
     """Tracks historical and live forward performance of BIST Quant signals."""
 
+    SETUP_TO_CATEGORY: dict[str, str] = {
+        "VCP_SQUEEZE": "BREAKOUT",
+        "GAP_BREAKOUT": "BREAKOUT",
+        "BREAKOUT": "BREAKOUT",
+        "SECTOR_LEADER": "TREND",
+        "MOMENTUM": "TREND",
+        "TREND": "TREND",
+        "TREND_PULLBACK": "PULLBACK",
+        "PULLBACK": "PULLBACK",
+        "DIP_REVERSAL": "MEAN_REVERSION",
+        "MEAN_REVERSION": "MEAN_REVERSION",
+        "SMART_MONEY": "SMART_MONEY",
+    }
+    CATEGORY_LABELS_TR: dict[str, str] = {
+        "BREAKOUT": "⚡ Kırılım (Breakout)",
+        "TREND": "🟢 Trend / Lider",
+        "PULLBACK": "🎯 Geri Çekilme (Pullback)",
+        "MEAN_REVERSION": "🔄 Dip Dönüşü (Mean Rev.)",
+        "SMART_MONEY": "🏦 Akıllı Para (Smart Money)",
+    }
+
     def __init__(self, db_path: Path | None = None, config: BotConfig | None = None) -> None:
         self.config = config or DEFAULT_CONFIG
         self.db_path = Path(db_path) if db_path else self.config.db_path
@@ -204,6 +225,264 @@ class SignalTracker:
             }
         return stats
 
+    @staticmethod
+    def _confidence_tier(multiplier: float) -> tuple[str, str]:
+        if multiplier >= 1.12:
+            return "HIGH", "🟢 Güçlü"
+        if multiplier >= 1.03:
+            return "POSITIVE", "✅ Pozitif"
+        if multiplier <= 0.88:
+            return "LOW", "🔴 Zayıf"
+        if multiplier <= 0.97:
+            return "CAUTION", "⚠️ Temkinli"
+        return "NEUTRAL", "⚪ Nötr"
+
+    def _compute_bayesian_bucket(
+        self,
+        items: list[dict[str, Any]],
+        label_tr: str,
+        key_name: str,
+        key_value: str,
+        min_samples: int = 1,
+        prior_strength: float = 4.0,
+        prior_win_rate: float = 0.50,
+    ) -> dict[str, Any]:
+        total_count = len(items)
+        tp_hits = sum(1 for x in items if x["status"] in ("TP1_HIT", "TP2_HIT"))
+        stops = sum(1 for x in items if x["status"] == "STOP_HIT")
+        open_count = sum(1 for x in items if x["status"] == "OPEN")
+        closed_items = [x for x in items if x["status"] in ("TP1_HIT", "TP2_HIT", "STOP_HIT")]
+        closed_count = len(closed_items)
+        if closed_count > 0:
+            closed_wr = round((tp_hits / closed_count) * 100.0, 1)
+            avg_closed_ret = round(sum(float(x["current_return_pct"]) for x in closed_items) / closed_count, 2)
+            posterior_wr = (tp_hits + prior_strength * prior_win_rate) / (closed_count + prior_strength)
+        else:
+            closed_wr = round(prior_win_rate * 100.0, 1)
+            avg_closed_ret = 0.0
+            posterior_wr = prior_win_rate
+        if closed_count < min_samples:
+            mult = 1.0
+        else:
+            ret_edge = max(-0.10, min(0.10, avg_closed_ret / 35.0))
+            raw_mult = 1.0 + (posterior_wr - prior_win_rate) * 0.85 + ret_edge
+            mult = round(max(0.70, min(1.30, raw_mult)), 3)
+        tier_code, tier_tr = self._confidence_tier(mult)
+        return {
+            key_name: key_value,
+            "label_tr": label_tr,
+            "total_count": total_count,
+            "open_count": open_count,
+            "closed_count": closed_count,
+            "tp_hits": tp_hits,
+            "stops": stops,
+            "closed_win_rate_pct": closed_wr,
+            "posterior_win_rate_pct": round(posterior_wr * 100.0, 1),
+            "avg_closed_return_pct": avg_closed_ret,
+            "multiplier": mult,
+            "tier": tier_code,
+            "tier_tr": tier_tr,
+        }
+
+    def get_performance_calibration_multipliers(
+        self,
+        min_samples: int = 1,
+        prior_strength: float = 4.0,
+        prior_win_rate: float = 0.50,
+    ) -> dict[str, Any]:
+        """Derive Bayesian-shrunk 0.70x-1.30x confidence multipliers from real TP1/Stop outcomes."""
+        rows = self.db.fetchall(
+            "SELECT setup_type, sector, status, current_return_pct, max_return_pct FROM signal_journal"
+        )
+        raw_labels = {
+            "VCP_SQUEEZE": "⚡ Sıkışma Kırılımı (VCP)",
+            "GAP_BREAKOUT": "🚀 Gap & Momentum Kırılımı",
+            "TREND_PULLBACK": "🎯 Trend Pullback",
+            "SECTOR_LEADER": "👑 Sektör Lideri + Değer",
+            "DIP_REVERSAL": "🔄 Onaylı Dip Dönüşü",
+            "MOMENTUM": "🟢 Trend / Momentum AL",
+            "GENERAL": "📊 Genel Sinyal",
+            **self.CATEGORY_LABELS_TR,
+        }
+        setup_buckets: dict[str, list[dict[str, Any]]] = {}
+        cat_buckets: dict[str, list[dict[str, Any]]] = {k: [] for k in self.CATEGORY_LABELS_TR}
+        sector_buckets: dict[str, list[dict[str, Any]]] = {}
+        for r in rows:
+            st = str(r.get("setup_type") or "GENERAL").upper()
+            setup_buckets.setdefault(st, []).append(r)
+            cat = self.SETUP_TO_CATEGORY.get(st)
+            if cat:
+                cat_buckets.setdefault(cat, []).append(r)
+            sec = str(r.get("sector") or "").strip()
+            if sec:
+                sector_buckets.setdefault(sec, []).append(r)
+
+        setup_details: dict[str, dict[str, Any]] = {}
+        setup_multipliers: dict[str, float] = {}
+        for st, items in setup_buckets.items():
+            det = self._compute_bayesian_bucket(
+                items,
+                label_tr=raw_labels.get(st, st),
+                key_name="setup_type",
+                key_value=st,
+                min_samples=min_samples,
+                prior_strength=prior_strength,
+                prior_win_rate=prior_win_rate,
+            )
+            setup_details[st] = det
+            setup_multipliers[st] = det["multiplier"]
+
+        category_details: dict[str, dict[str, Any]] = {}
+        category_multipliers: dict[str, float] = {}
+        for cat, items in cat_buckets.items():
+            det = self._compute_bayesian_bucket(
+                items,
+                label_tr=self.CATEGORY_LABELS_TR.get(cat, cat),
+                key_name="category",
+                key_value=cat,
+                min_samples=min_samples,
+                prior_strength=prior_strength,
+                prior_win_rate=prior_win_rate,
+            )
+            category_details[cat] = det
+            category_multipliers[cat] = det["multiplier"]
+
+        sector_details: dict[str, dict[str, Any]] = {}
+        sector_multipliers: dict[str, float] = {}
+        for sec, items in sector_buckets.items():
+            det = self._compute_bayesian_bucket(
+                items,
+                label_tr=sec,
+                key_name="sector",
+                key_value=sec,
+                min_samples=min_samples,
+                prior_strength=prior_strength,
+                prior_win_rate=prior_win_rate,
+            )
+            sector_details[sec] = det
+            sector_multipliers[sec] = det["multiplier"]
+
+        total_signals = len(rows)
+        total_tp = sum(1 for r in rows if r["status"] in ("TP1_HIT", "TP2_HIT"))
+        total_stop = sum(1 for r in rows if r["status"] == "STOP_HIT")
+        total_closed = total_tp + total_stop
+        closed_wr = round((total_tp / total_closed) * 100.0, 1) if total_closed > 0 else round(prior_win_rate * 100.0, 1)
+
+        active_setups = [d for d in setup_details.values() if d["closed_count"] >= min_samples]
+        active_sectors = [d for d in sector_details.values() if d["closed_count"] >= min_samples]
+        best_setup = max(active_setups, key=lambda x: x["multiplier"]) if active_setups else None
+        worst_setup = min(active_setups, key=lambda x: x["multiplier"]) if active_setups else None
+        best_sector = max(active_sectors, key=lambda x: x["multiplier"]) if active_sectors else None
+        worst_sector = min(active_sectors, key=lambda x: x["multiplier"]) if active_sectors else None
+
+        return {
+            "setup_multipliers": setup_multipliers,
+            "category_multipliers": category_multipliers,
+            "sector_multipliers": sector_multipliers,
+            "setup_details": setup_details,
+            "category_details": category_details,
+            "sector_details": sector_details,
+            "setup_category_map": dict(self.SETUP_TO_CATEGORY),
+            "summary": {
+                "total_signals": total_signals,
+                "closed_signals": total_closed,
+                "tp_hit_count": total_tp,
+                "stop_hit_count": total_stop,
+                "closed_win_rate_pct": closed_wr,
+                "calibration_active": total_closed >= min_samples,
+                "bounds": [0.70, 1.30],
+                "prior_strength": prior_strength,
+                "best_setup": best_setup["setup_type"] if best_setup else None,
+                "worst_setup": worst_setup["setup_type"] if worst_setup else None,
+                "best_sector": best_sector["sector"] if best_sector else None,
+                "worst_sector": worst_sector["sector"] if worst_sector else None,
+            },
+        }
+
+    def resolve_calibration_factor(
+        self,
+        setup_type: str,
+        sector: str = "",
+        calibration: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Resolve combined setup + sector multiplier (0.70x-1.30x) and Turkish rationale."""
+        cal = calibration or self.get_performance_calibration_multipliers()
+        st = str(setup_type or "GENERAL").upper()
+        sec = str(sector or "").strip()
+        cat = self.SETUP_TO_CATEGORY.get(st, "TREND")
+
+        s_det = (cal.get("setup_details") or {}).get(st)
+        if s_det and s_det.get("closed_count", 0) > 0:
+            setup_mult = float(s_det["multiplier"])
+            s_tp = int(s_det["tp_hits"])
+            s_stop = int(s_det["stops"])
+        else:
+            c_det = (cal.get("category_details") or {}).get(cat)
+            setup_mult = float(c_det["multiplier"]) if c_det else 1.0
+            s_tp = int(c_det["tp_hits"]) if c_det else 0
+            s_stop = int(c_det["stops"]) if c_det else 0
+
+        sec_det = (cal.get("sector_details") or {}).get(sec)
+        sec_mult = float(sec_det["multiplier"]) if (sec_det and sec_det.get("closed_count", 0) > 0) else 1.0
+        sec_tp = int(sec_det["tp_hits"]) if sec_det else 0
+        sec_stop = int(sec_det["stops"]) if sec_det else 0
+
+        combined_mult = round(max(0.70, min(1.30, setup_mult * sec_mult)), 3)
+        score_delta_pct = round((combined_mult - 1.0) * 100.0, 1)
+        if score_delta_pct >= 3.0:
+            reason_tr = (
+                f"Karne Kalibrasyonu +%{score_delta_pct:.0f} bonus "
+                f"(Setup {setup_mult:.2f}x [{s_tp} TP/{s_stop} Stop], "
+                f"Sektör {sec_mult:.2f}x [{sec_tp} TP/{sec_stop} Stop])"
+            )
+        elif score_delta_pct <= -3.0:
+            reason_tr = (
+                f"Karne Kalibrasyonu %{score_delta_pct:.0f} penaltı "
+                f"(Setup {setup_mult:.2f}x [{s_tp} TP/{s_stop} Stop], "
+                f"Sektör {sec_mult:.2f}x [{sec_tp} TP/{sec_stop} Stop])"
+            )
+        else:
+            reason_tr = f"Karne Kalibrasyonu nötr (Setup {setup_mult:.2f}x, Sektör {sec_mult:.2f}x)"
+
+        return {
+            "setup_type": st,
+            "category": cat,
+            "sector": sec,
+            "setup_multiplier": setup_mult,
+            "sector_multiplier": sec_mult,
+            "combined_multiplier": combined_mult,
+            "score_delta_pct": score_delta_pct,
+            "reason_tr": reason_tr,
+        }
+
+    def format_calibration_matrix_html(self, max_sectors: int = 6) -> str:
+        """Format setup and sector TP1/Stop calibration matrix as Telegram HTML."""
+        cal = self.get_performance_calibration_multipliers()
+        cat_details = list((cal.get("category_details") or {}).values())
+        sec_details = sorted(
+            [d for d in (cal.get("sector_details") or {}).values() if d["total_count"] > 0],
+            key=lambda x: (x["closed_count"], x["multiplier"]),
+            reverse=True,
+        )[:max_sectors]
+        lines = ["🎯 <b>Kurulum Başarı Matrisi (TP1 / Stop Kalibrasyonu)</b>"]
+        for d in cat_details:
+            lines.append(
+                f"• {d['label_tr']}: {d['tier_tr']} <b>{d['multiplier']:.2f}x</b> "
+                f"({d['tp_hits']} TP / {d['stops']} Stop · %{d['closed_win_rate_pct']:.0f})"
+            )
+        if sec_details:
+            lines.append("")
+            lines.append("🏭 <b>Sektör İtibar Matrisi</b>")
+            for d in sec_details:
+                lines.append(
+                    f"• <b>{d['sector']}</b>: {d['tier_tr']} <b>{d['multiplier']:.2f}x</b> "
+                    f"({d['tp_hits']} TP / {d['stops']} Stop · %{d['closed_win_rate_pct']:.0f})"
+                )
+        cal_sum = cal.get("summary") or {}
+        if not cal_sum.get("calibration_active"):
+            lines.append("<i>Henüz kapanan TP1/Stop kaydı yok; tüm katsayılar nötr (1.00x).</i>")
+        return "\n".join(lines)
+
     def sync_with_screener(self, screener_items: list[dict[str, Any]], max_new_per_day: int = 12) -> dict[str, int]:
         """Record today's top fresh BUY/MR signals and evaluate all open journal entries."""
         if not screener_items:
@@ -328,6 +607,7 @@ class SignalTracker:
         items_out = [{**r, "status_tr": status_labels.get(r["status"], r["status"])} for r in rows]
         setup_stats = self.get_setup_performance()
         sector_stats = self.get_sector_performance()
+        calibration = self.get_performance_calibration_multipliers()
 
         active_adapted = [s for s in setup_stats.values() if s["count"] >= 3]
         if active_adapted:
@@ -356,6 +636,7 @@ class SignalTracker:
             },
             "setup_stats": setup_stats,
             "sector_stats": sector_stats,
+            "calibration": calibration,
             "learning_summary_tr": learn_summary,
             "items": items_out,
         }

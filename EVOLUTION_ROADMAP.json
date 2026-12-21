@@ -65,8 +65,9 @@
         "bist_bot/notifications/telegram_bot.py",
         "tests/test_bist_bot.py"
       ],
-      "status": "PENDING",
-      "priority": 5
+      "status": "IN_PROGRESS",
+      "priority": 5,
+      "last_version": "7.31"
     },
     {
       "id": "EPIC-6",
@@ -627,6 +628,21 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-13"
+    },
+    {
+      "version": "7.31",
+      "date": "2026-12-21",
+      "tier": "STANDARD",
+      "goal": "Dinamik TP1/Stop Performans Kalibratörü (EPIC-5) — SignalTracker içine gerçek TP1/Stop kapanışlarına dayalı Bayesyen kurulum ve sektör kalibratörü (0.70x-1.30x) eklendi ve AlphaEngine puanlama ile Telegram bülten/karne ç",
+      "files": [
+        "bist_bot/alpha_engine.py",
+        "bist_bot/api/app.py",
+        "bist_bot/notifications/telegram_bot.py",
+        "bist_bot/signal_tracker.py",
+        "tests/test_signal_calibration.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-5"
     }
   ]
 }

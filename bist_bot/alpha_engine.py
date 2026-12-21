@@ -46,6 +46,7 @@ def _classify_stage1_candidate(
     leading_sectors: set[str],
     setup_multipliers: dict[str, float],
     sector_multipliers: dict[str, float] | None = None,
+    calibration_details: dict[str, Any] | None = None,
 ) -> tuple[float, str, list[str]]:
     """Score a screener item on early high-R:R alpha setups (anti-chasing + self-learning)."""
     sub = str(it.get("submarket") or "")
@@ -129,10 +130,27 @@ def _classify_stage1_candidate(
             return -999.0, "SKIP", []
 
     best_type, best_val, best_notes = max(setups, key=lambda x: x[1])
-    # Self-learning empirical multipliers from SignalTracker (setup + sector)
+    best_notes = list(best_notes)
+    # Dynamic Bayesian calibration multipliers from SignalTracker (setup + category + sector)
     setup_mult = float(setup_multipliers.get(best_type, 1.0))
+    if setup_mult == 1.0 and calibration_details:
+        cat_map = calibration_details.get("setup_category_map") or {}
+        cat_key = cat_map.get(best_type)
+        cat_mults = calibration_details.get("category_multipliers") or {}
+        if cat_key and cat_key in cat_mults:
+            setup_mult = float(cat_mults[cat_key])
     sec_mult = float((sector_multipliers or {}).get(sector, 1.0))
-    learn_mult = max(0.78, min(1.32, setup_mult * sec_mult))
+    learn_mult = round(max(0.70, min(1.30, setup_mult * sec_mult)), 3)
+    if learn_mult >= 1.04:
+        delta_pct = (learn_mult - 1.0) * 100.0
+        best_notes.append(
+            f"Karne kalibrasyon bonusu +%{delta_pct:.0f} (Setup {setup_mult:.2f}x, Sektör {sec_mult:.2f}x)"
+        )
+    elif learn_mult <= 0.96:
+        delta_pct = (learn_mult - 1.0) * 100.0
+        best_notes.append(
+            f"Karne kalibrasyon penaltısı %{delta_pct:.0f} (Setup {setup_mult:.2f}x, Sektör {sec_mult:.2f}x)"
+        )
     # Catalyst & quality bonuses (BIST100, dividend star, KAP catalyst power & drift momentum)
     tier_bonus = 6.0 if it.get("is_bist100") else (3.0 if sub == "STARS" else 0.0)
     catalyst_bonus = 3.0 if it.get("dividend_star") else 0.0
@@ -215,17 +233,34 @@ class AlphaEngine:
         leading_sectors = {str(s["sector"]) for s in ranked_sectors[:6] if s.get("sector")}
         top_sector_names = [str(s["sector"]) for s in ranked_sectors[:4] if s.get("sector")]
 
-        # Self-learning empirical weights from SignalTracker (setup + sector feedback)
+        # Self-learning empirical weights & TP1/Stop Bayesian calibration from SignalTracker
         setup_perf = self.signal_tracker.get_setup_performance()
         sector_perf = self.signal_tracker.get_sector_performance()
         setup_multipliers = {k: float(v.get("weight_multiplier", 1.0)) for k, v in setup_perf.items()}
         sector_multipliers = {k: float(v.get("weight_multiplier", 1.0)) for k, v in sector_perf.items()}
+        calibration: dict[str, Any] = {}
+        if hasattr(self.signal_tracker, "get_performance_calibration_multipliers"):
+            try:
+                calibration = self.signal_tracker.get_performance_calibration_multipliers()
+                for k, det in (calibration.get("setup_details") or {}).items():
+                    if int(det.get("closed_count", 0)) > 0:
+                        setup_multipliers[k] = float(det["multiplier"])
+                for k, det in (calibration.get("sector_details") or {}).items():
+                    if int(det.get("closed_count", 0)) > 0:
+                        sector_multipliers[k] = float(det["multiplier"])
+            except Exception:
+                calibration = {}
+        self._last_calibration = calibration
 
         # Stage 1: Score all 649 stocks & shortlist top 7 sector-diversified candidates (fast <15ms)
         stage1: list[tuple[float, str, list[str], dict[str, Any]]] = []
         for it in items:
             s1, stype, snotes = _classify_stage1_candidate(
-                it, leading_sectors, setup_multipliers, sector_multipliers=sector_multipliers
+                it,
+                leading_sectors,
+                setup_multipliers,
+                sector_multipliers=sector_multipliers,
+                calibration_details=calibration or None,
             )
             if s1 > 0:
                 stage1.append((s1, stype, snotes, it))
@@ -554,12 +589,55 @@ def _build_alpha_council_headline(
     return fallback
 
 
+def _calibration_badge_tr(pick: dict[str, Any], calibration: dict[str, Any] | None = None) -> str:
+    """Format compact calibrated confidence badge (Setup Güveni / Sektör İtibarı)."""
+    setup_type = str(pick.get("setup_type") or "").upper()
+    sector = str(pick.get("sector") or "").strip()
+    cal = calibration or {}
+
+    s_mult = pick.get("setup_calibration_mult")
+    sec_mult = pick.get("sector_calibration_mult")
+    if s_mult is None:
+        setup_mults = cal.get("setup_multipliers") or {}
+        cat_map = cal.get("setup_category_map") or {}
+        cat_mults = cal.get("category_multipliers") or {}
+        if setup_type in setup_mults:
+            s_mult = setup_mults[setup_type]
+        elif setup_type in cat_map and cat_map[setup_type] in cat_mults:
+            s_mult = cat_mults[cat_map[setup_type]]
+        else:
+            s_mult = 1.0
+    if sec_mult is None:
+        sec_mults = cal.get("sector_multipliers") or {}
+        sec_mult = sec_mults.get(sector, 1.0)
+
+    s_val = float(s_mult)
+    sec_val = float(sec_mult)
+    cal_active = bool((cal.get("summary") or {}).get("calibration_active"))
+    if s_val == 1.0 and sec_val == 1.0 and not cal_active:
+        return ""
+
+    def _icon(val: float) -> str:
+        if val >= 1.12:
+            return "🟢"
+        if val >= 1.03:
+            return "✅"
+        if val <= 0.88:
+            return "🔴"
+        if val <= 0.97:
+            return "⚠️"
+        return "⚪"
+
+    return f"🎯 Setup Güveni: {_icon(s_val)} {s_val:.2f}x | Sektör İtibarı: {_icon(sec_val)} {sec_val:.2f}x"
+
+
 def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
     """Format Top 5 AI Alpha Picks into crisp, mobile-readable Telegram HTML."""
     picks = alpha_data.get("picks") or []
     reg = alpha_data.get("regime") or {}
+    cal = alpha_data.get("calibration") or {}
     lines = [
-        "💎 <b>BIST QUANT v7.30 — AI ALTIN FIRSATLAR</b>",
+        "💎 <b>BIST QUANT v7.31 — AI ALTIN FIRSATLAR</b>",
         f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",
@@ -571,11 +649,15 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
         mtf_sc = float(p.get("mtf_confluence") or (82.0 if p.get("mtf_aligned") else 65.0))
         mtf_ic = f"✅ MTF %{mtf_sc:.0f}" if p.get("mtf_aligned") else "⚠️ 1G"
         gap_badge = f" · 🚀 Gap %{p['gap_pct']:+.1f}" if p.get("gap_pct") and abs(p["gap_pct"]) >= 0.8 else ""
-        lines.append(
-            f"{idx}. <b>{p['symbol']}</b> · ₺{p['price']:.2f} ({p['change_pct']:+.1f}%){gap_badge} | <b>Alpha {p['alpha_score']:.0f}/100</b>\n"
-            f"   {p['setup_label_tr']} | ML: <b>%{p['win_probability_pct']:.0f}</b> | EV: <b>{p['expected_value_pct']:+.2f}%</b> | R:R {p['rr_ratio']}x ({mtf_ic})\n"
-            f"   🛡️ Stop ₺{tp['stop_loss']:.2f} | 🎯 H1 ₺{tp['take_profit_1']:.2f} (+%{tp['tp1_gain_pct']:.1f}) | H2 ₺{tp['take_profit_2']:.2f}"
-        )
+        cal_badge = _calibration_badge_tr(p, cal)
+        block = [
+            f"{idx}. <b>{p['symbol']}</b> · ₺{p['price']:.2f} ({p['change_pct']:+.1f}%){gap_badge} | <b>Alpha {p['alpha_score']:.0f}/100</b>",
+            f"   {p['setup_label_tr']} | ML: <b>%{p['win_probability_pct']:.0f}</b> | EV: <b>{p['expected_value_pct']:+.2f}%</b> | R:R {p['rr_ratio']}x ({mtf_ic})",
+            f"   🛡️ Stop ₺{tp['stop_loss']:.2f} | 🎯 H1 ₺{tp['take_profit_1']:.2f} (+%{tp['tp1_gain_pct']:.1f}) | H2 ₺{tp['take_profit_2']:.2f}",
+        ]
+        if cal_badge:
+            block.append(f"   {cal_badge}")
+        lines.append("\n".join(block))
     lines.append("\n<i>👇 Aşağıdaki hisse butonlarına dokunarak AI yorum, analiz veya alarm kurabilirsin.</i>")
     return "\n".join(lines)
 
@@ -591,6 +673,7 @@ def build_digest_message(
     is_morning = slot == "morning"
     title = "☀️ <b>SABAH AÇILIŞ AI ALPHA BÜLTENİ (09:45)</b>" if is_morning else "🌆 <b>GÜN SONU AI ALPHA KAPANIŞ ÖZETİ (18:15)</b>"
     reg = alpha_data.get("regime") or {}
+    cal = alpha_data.get("calibration") or {}
     picks = (alpha_data.get("picks") or [])[:5]
     lines = [
         title,
@@ -601,9 +684,11 @@ def build_digest_message(
     ]
     for p in picks[:4]:
         tp = p["trade_plan"]
-        lines.append(
-            f"• <b>{p['symbol']}</b> ₺{p['price']:.2f} | {p['setup_label_tr']} | ML %{p['win_probability_pct']:.0f} | EV {p['expected_value_pct']:+.1f}% | H1 ₺{tp['take_profit_1']:.2f}"
-        )
+        cal_badge = _calibration_badge_tr(p, cal)
+        row = f"• <b>{p['symbol']}</b> ₺{p['price']:.2f} | {p['setup_label_tr']} | ML %{p['win_probability_pct']:.0f} | EV {p['expected_value_pct']:+.1f}% | H1 ₺{tp['take_profit_1']:.2f}"
+        if cal_badge:
+            row = f"{row}\n  {cal_badge}"
+        lines.append(row)
     if watchlist_syms:
         lines.append(f"\n⭐ <b>Takip Listen:</b> {', '.join(watchlist_syms[:8])}")
     if portfolio_summary:
@@ -613,6 +698,11 @@ def build_digest_message(
     if scorecard_summary and scorecard_summary.get("total_signals", 0) > 0:
         lines.append(
             f"🏆 <b>Canlı Karne:</b> {scorecard_summary['total_signals']} sinyal | Başarı %{scorecard_summary['win_rate_pct']:.1f} | Ort. {scorecard_summary['avg_return_pct']:+.2f}%"
+        )
+    cal_sum = cal.get("summary") or {}
+    if cal_sum.get("calibration_active"):
+        lines.append(
+            f"🎯 <b>Dinamik Kalibrasyon:</b> {cal_sum['closed_signals']} kapanan sinyal (TP %{cal_sum['closed_win_rate_pct']:.1f}, bant 0.70x–1.30x)"
         )
     lines.append("\n<i>⚠️ İstatistiksel analiz amaçlıdır, yatırım tavsiyesi değildir.</i>")
     return "\n".join(lines)
