@@ -119,11 +119,11 @@ class InteractiveTelegramBot:
             ],
         ]
         if self.public_base_url.startswith("https://"):
-            app_url = f"{self.public_base_url}/?v=7310"
+            app_url = f"{self.public_base_url}/?v=7320"
             btn = (
-                {"text": "📈 BIST Quant v7.31 Uygulamasını Aç", "web_app": {"url": app_url}}
+                {"text": "📈 BIST Quant v7.32 Uygulamasını Aç", "web_app": {"url": app_url}}
                 if is_private
-                else {"text": "📈 BIST Quant v7.31 Uygulamasını Aç", "url": app_url}
+                else {"text": "📈 BIST Quant v7.32 Uygulamasını Aç", "url": app_url}
             )
             rows.append([btn])
         return {"inline_keyboard": rows}
@@ -215,13 +215,29 @@ class InteractiveTelegramBot:
 
     def _scorecard_with_calibration(self) -> str:
         base_html = self._cmd_scorecard()
+        badge_line = ""
+        try:
+            sc = self.signal_tracker.get_scorecard(limit=10)
+            sm = sc.get("summary") or {}
+            cal_sm = (sc.get("calibration") or {}).get("summary") or {}
+            active_lbl = "🟢 Aktif" if cal_sm.get("calibration_active") else "⚪ Isınma"
+            closed_cnt = int(sm.get("closed_count", cal_sm.get("closed_signals", 0)) or 0)
+            closed_wr = float(sm.get("closed_win_rate_pct", 0.0) or 0.0)
+            exp_pct = float(sm.get("expectancy_pct", 0.0) or 0.0)
+            pf_val = float(sm.get("profit_factor", 0.0) or 0.0)
+            badge_line = (
+                f"\n🎯 <b>Kalibrasyon Rozeti:</b> {active_lbl} ({closed_cnt} kapalı) · "
+                f"Kapalı WR %{closed_wr:.1f} · Beklenti {exp_pct:+.2f}% · Kâr Faktörü {pf_val:.2f}x"
+            )
+        except Exception:
+            badge_line = ""
         try:
             matrix_html = self.signal_tracker.format_calibration_matrix_html()
             if matrix_html:
-                return f"{base_html}\n\n{matrix_html}"
+                return f"{base_html}{badge_line}\n\n{matrix_html}"
         except Exception:
             pass
-        return base_html
+        return f"{base_html}{badge_line}"
 
     def handle_command(self, text: str, sender_chat_id: str | None = None) -> str:
         """Backward-compatible text-only command handler."""
@@ -429,6 +445,11 @@ class InteractiveTelegramBot:
                 demo=is_demo,
                 override_provider=self.provider,
             )
+            if "calibration" not in alpha_res:
+                try:
+                    alpha_res = {**alpha_res, "calibration": self.signal_tracker.get_performance_calibration_multipliers()}
+                except Exception:
+                    pass
             msg = build_digest_message(
                 slot="morning",
                 alpha_data=alpha_res,
@@ -547,7 +568,7 @@ class InteractiveTelegramBot:
     def _help_text(self) -> str:
         return "\n".join(
             [
-                "🤖 <b>BIST Quant v7.31 — AI Alpha &amp; Otonom Evrim Merkezi</b>",
+                "🤖 <b>BIST Quant v7.32 — AI Alpha &amp; Otonom Evrim Merkezi</b>",
                 "",
                 "👇 <b>Aşağıdaki butonlardan tek dokunuşla seçim yapabilirsin!</b>",
                 "",
@@ -1199,7 +1220,7 @@ class InteractiveTelegramBot:
             if reply_markup:
                 body["reply_markup"] = reply_markup
             if self.public_base_url.startswith("https://") and cmd_head in ("/start", "/yardim", "/help", "/menu"):
-                app_url = f"{self.public_base_url}/?v=7310"
+                app_url = f"{self.public_base_url}/?v=7320"
                 if is_private and chat_id.isdigit():
                     try:
                         httpx.post(
@@ -1208,7 +1229,7 @@ class InteractiveTelegramBot:
                                 "chat_id": int(chat_id),
                                 "menu_button": {
                                     "type": "web_app",
-                                    "text": "📈 BIST Quant v7.31",
+                                    "text": "📈 BIST Quant v7.32",
                                     "web_app": {"url": app_url},
                                 },
                             },
@@ -1276,11 +1297,11 @@ class InteractiveTelegramBot:
             {"command": "alarm", "description": "🔔 Fiyat / AL alarmı kur"},
         ]
         httpx.post(f"{api_base}/setMyCommands", json={"commands": cmds}, timeout=10.0)
-        app_url = f"{base_url}/?v=7310"
+        app_url = f"{base_url}/?v=7320"
         try:
             httpx.post(
                 f"{api_base}/setChatMenuButton",
-                json={"menu_button": {"type": "web_app", "text": "📈 BIST Quant v7.31", "web_app": {"url": app_url}}},
+                json={"menu_button": {"type": "web_app", "text": "📈 BIST Quant v7.32", "web_app": {"url": app_url}}},
                 timeout=10.0,
             )
         except Exception:
@@ -1293,7 +1314,7 @@ class InteractiveTelegramBot:
                         "chat_id": int(self.allowed_chat_id),
                         "menu_button": {
                             "type": "web_app",
-                            "text": "📈 BIST Quant v7.31",
+                            "text": "📈 BIST Quant v7.32",
                             "web_app": {"url": app_url},
                         },
                     },

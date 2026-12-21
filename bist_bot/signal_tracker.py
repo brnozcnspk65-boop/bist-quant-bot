@@ -257,10 +257,21 @@ class SignalTracker:
             closed_wr = round((tp_hits / closed_count) * 100.0, 1)
             avg_closed_ret = round(sum(float(x["current_return_pct"]) for x in closed_items) / closed_count, 2)
             posterior_wr = (tp_hits + prior_strength * prior_win_rate) / (closed_count + prior_strength)
+            win_rets = [float(x["current_return_pct"]) for x in closed_items if x["status"] in ("TP1_HIT", "TP2_HIT")]
+            loss_rets = [abs(float(x["current_return_pct"])) for x in closed_items if x["status"] == "STOP_HIT"]
+            avg_win = (sum(win_rets) / len(win_rets)) if win_rets else 0.0
+            avg_loss = (sum(loss_rets) / len(loss_rets)) if loss_rets else 0.0
+            p_win = tp_hits / closed_count
+            expectancy_pct = round(p_win * avg_win - (1.0 - p_win) * avg_loss, 2)
+            total_win_ret = sum(win_rets)
+            total_loss_ret = sum(loss_rets)
+            profit_factor = round(total_win_ret / total_loss_ret, 2) if total_loss_ret > 0 else (9.99 if total_win_ret > 0 else 0.0)
         else:
             closed_wr = round(prior_win_rate * 100.0, 1)
             avg_closed_ret = 0.0
             posterior_wr = prior_win_rate
+            expectancy_pct = 0.0
+            profit_factor = 0.0
         if closed_count < min_samples:
             mult = 1.0
         else:
@@ -279,6 +290,8 @@ class SignalTracker:
             "closed_win_rate_pct": closed_wr,
             "posterior_win_rate_pct": round(posterior_wr * 100.0, 1),
             "avg_closed_return_pct": avg_closed_ret,
+            "expectancy_pct": expectancy_pct,
+            "profit_factor": profit_factor,
             "multiplier": mult,
             "tier": tier_code,
             "tier_tr": tier_tr,
@@ -598,6 +611,23 @@ class SignalTracker:
         avg_max = round(sum(float(r["max_return_pct"]) for r in all_rows) / total, 2) if total > 0 else 0.0
         best = max(all_rows, key=lambda r: float(r["max_return_pct"])) if all_rows else None
 
+        closed_rows = [r for r in all_rows if r["status"] in ("TP1_HIT", "TP2_HIT", "STOP_HIT")]
+        closed_count = len(closed_rows)
+        closed_wins = [float(r["current_return_pct"]) for r in closed_rows if r["status"] in ("TP1_HIT", "TP2_HIT")]
+        closed_losses = [abs(float(r["current_return_pct"])) for r in closed_rows if r["status"] == "STOP_HIT"]
+        closed_wr = round((len(closed_wins) / closed_count) * 100.0, 1) if closed_count > 0 else 0.0
+        if closed_count > 0:
+            p_win = len(closed_wins) / closed_count
+            avg_w = (sum(closed_wins) / len(closed_wins)) if closed_wins else 0.0
+            avg_l = (sum(closed_losses) / len(closed_losses)) if closed_losses else 0.0
+            expectancy_pct = round(p_win * avg_w - (1.0 - p_win) * avg_l, 2)
+            sum_w = sum(closed_wins)
+            sum_l = sum(closed_losses)
+            profit_factor = round(sum_w / sum_l, 2) if sum_l > 0 else (9.99 if sum_w > 0 else 0.0)
+        else:
+            expectancy_pct = 0.0
+            profit_factor = 0.0
+
         status_labels = {
             "OPEN": "Açık Takip",
             "TP1_HIT": "🎯 TP1 Ulaştı",
@@ -608,6 +638,7 @@ class SignalTracker:
         setup_stats = self.get_setup_performance()
         sector_stats = self.get_sector_performance()
         calibration = self.get_performance_calibration_multipliers()
+        cal_active = bool((calibration.get("summary") or {}).get("calibration_active"))
 
         active_adapted = [s for s in setup_stats.values() if s["count"] >= 3]
         if active_adapted:
@@ -616,6 +647,8 @@ class SignalTracker:
                 f"🧠 Adaptif Motor aktif: En verimli strateji {top_st['label_tr']} "
                 f"(%{top_st['win_rate_pct']:.0f} başarı, {top_st['weight_multiplier']:.2f}x ağırlık)."
             )
+            if cal_active:
+                learn_summary += f" Kapalı WR %{closed_wr:.1f}, Beklenti {expectancy_pct:+.2f}%, PF {profit_factor:.2f}x."
         else:
             learn_summary = (
                 "🧠 Adaptif Öğrenme hazır: Her strateji 3+ gerçek sinyale ulaştığında kazanan kurulumların ve sektörlerin ağırlığı otomatik artar."
@@ -625,10 +658,15 @@ class SignalTracker:
             "summary": {
                 "total_signals": total,
                 "open_count": opens,
+                "closed_count": closed_count,
                 "tp1_hit_count": tp1,
                 "tp2_hit_count": tp2,
                 "stop_hit_count": stops,
                 "win_rate_pct": win_rate,
+                "closed_win_rate_pct": closed_wr,
+                "expectancy_pct": expectancy_pct,
+                "profit_factor": profit_factor,
+                "calibration_active": cal_active,
                 "avg_return_pct": avg_ret,
                 "avg_max_return_pct": avg_max,
                 "best_symbol": best["symbol"] if best else None,

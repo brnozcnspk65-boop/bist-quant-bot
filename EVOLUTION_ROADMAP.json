@@ -65,9 +65,9 @@
         "bist_bot/notifications/telegram_bot.py",
         "tests/test_bist_bot.py"
       ],
-      "status": "IN_PROGRESS",
+      "status": "COMPLETED",
       "priority": 5,
-      "last_version": "7.31"
+      "last_version": "7.32"
     },
     {
       "id": "EPIC-6",
@@ -196,6 +196,54 @@
       ],
       "status": "PENDING",
       "priority": 14,
+      "auto_generated": true
+    },
+    {
+      "id": "EPIC-15",
+      "title": "BIST Mikro-Yapı Likidite & Emir Defteri (LOB) Dengesizliği Takipçisi",
+      "description": "BIST Pay Piyasası derinlik verilerini kullanarak alış/satış kademeleri arasındaki dengesizliği (Order Book Imbalance) ve spread dinamiklerini analiz eden, anlık likidite şoklarını önceden tespit eden mikro-yapı motoru.",
+      "target_files": [
+        "bist_bot/data/base.py",
+        "bist_bot/indicators/technical.py"
+      ],
+      "status": "PENDING",
+      "priority": 15,
+      "auto_generated": true
+    },
+    {
+      "id": "EPIC-16",
+      "title": "Kurumsal Stres Testi & 'Kara Kuğu' Senaryo Analiz Motoru",
+      "description": "Portföyü tarihsel kriz senaryolarına (2008, 2020, kur şokları) ve sentetik Monte Carlo streslerine tabi tutan, Value-at-Risk (VaR) ve Expected Shortfall (ES) metriklerini kurumsal standartta hesaplayan risk modülü.",
+      "target_files": [
+        "bist_bot/backtest/portfolio_engine.py",
+        "bist_bot/api/app.py"
+      ],
+      "status": "PENDING",
+      "priority": 16,
+      "auto_generated": true
+    },
+    {
+      "id": "EPIC-17",
+      "title": "Bayesyen Hiperparametre Optimizasyonu & Dinamik Walk-Forward Validatörü",
+      "description": "Genetik algoritmaların ötesine geçerek Optuna tabanlı Bayesyen optimizasyon ile strateji parametrelerini optimize eden ve aşırı öğrenmeyi (overfitting) engellemek için çok katmanlı Walk-Forward analizini otomatize eden yapı.",
+      "target_files": [
+        "bist_bot/evolution.py",
+        "bist_bot/backtest/engine.py"
+      ],
+      "status": "PENDING",
+      "priority": 17,
+      "auto_generated": true
+    },
+    {
+      "id": "EPIC-18",
+      "title": "Çok Kanallı Finansal Duyarlılık (Sentiment) & Sosyal Medya Momentum Analizörü",
+      "description": "Finansal haber akışları ve sosyal medya metinlerini NLP ile işleyerek BIST hisseleri üzerindeki perakende ve kurumsal duyarlılığı (sentiment) skorlayan, fiyat hareketleri ile duyarlılık arasındaki sapmaları (divergence) bulan alfa motoru.",
+      "target_files": [
+        "bist_bot/ai_analyst.py",
+        "bist_bot/ml/meta_labeler.py"
+      ],
+      "status": "PENDING",
+      "priority": 18,
       "auto_generated": true
     }
   ],
@@ -639,6 +687,22 @@
         "bist_bot/api/app.py",
         "bist_bot/notifications/telegram_bot.py",
         "bist_bot/signal_tracker.py",
+        "tests/test_signal_calibration.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-5"
+    },
+    {
+      "version": "7.32",
+      "date": "2026-12-21",
+      "tier": "STANDARD",
+      "goal": "Sinyal Karnesi Bayesian Kalibrasyon Entegrasyonu — SignalTracker'daki kapalı TP1/Stop sinyallerinden üretilen win-rate, matematiksel beklenti (expectancy) ve kâr faktörü çarpanları Alpha Engine sonuç çıktısına, AI Konsey",
+      "files": [
+        "bist_bot/alpha_engine.py",
+        "bist_bot/notifications/telegram_bot.py",
+        "bist_bot/signal_tracker.py",
+        "bist_bot/web/app.js",
+        "bist_bot/web/index.html",
         "tests/test_signal_calibration.py"
       ],
       "outcome": "MERGED",

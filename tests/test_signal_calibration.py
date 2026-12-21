@@ -97,6 +97,13 @@ def test_bayesian_calibration_multipliers_bounds_and_categories(tmp_path: Path) 
     sc = tracker.get_scorecard(limit=20)
     assert "calibration" in sc
     assert sc["calibration"]["summary"]["closed_signals"] == 12
+    assert sc["summary"]["closed_count"] == 12
+    assert sc["summary"]["closed_win_rate_pct"] == pytest.approx(50.0)
+    assert sc["summary"]["expectancy_pct"] == pytest.approx(1.25)
+    assert sc["summary"]["profit_factor"] == pytest.approx(1.45)
+    assert sc["summary"]["calibration_active"] is True
+    assert sc["calibration"]["setup_details"]["VCP_SQUEEZE"]["expectancy_pct"] == pytest.approx(8.0)
+    assert sc["calibration"]["setup_details"]["DIP_REVERSAL"]["expectancy_pct"] == pytest.approx(-5.5)
 
 
 def test_alpha_engine_stage1_applies_calibration_bonus_and_penalty() -> None:
@@ -128,12 +135,17 @@ def test_alpha_engine_stage1_applies_calibration_bonus_and_penalty() -> None:
         {"Havacılık"},
         {st_neutral: 0.78},
         sector_multipliers={"Havacılık": 0.90},
+        calibration_details={
+            "setup_details": {
+                st_neutral: {"closed_count": 5, "closed_win_rate_pct": 20.0, "expectancy_pct": -3.2}
+            }
+        },
     )
     assert st_bonus == st_neutral
     assert s_bonus > s_neutral
     assert s_pen < s_neutral
     assert any("kalibrasyon bonusu" in n for n in notes_bonus)
-    assert any("kalibrasyon penaltısı" in n for n in notes_pen)
+    assert any("kalibrasyon penaltısı" in n and "WR %20" in n and "Exp -3.2%" in n for n in notes_pen)
     assert not any("kalibrasyon" in n for n in notes_neutral)
 
 
@@ -191,9 +203,39 @@ def test_telegram_alpha_digest_and_karne_matrix(tmp_path: Path) -> None:
     )
     karne_txt = bot.handle_command("/karne", sender_chat_id="123")
     assert "Sinyal Performans Karnesi" in karne_txt
+    assert "Kalibrasyon Rozeti" in karne_txt
+    assert "Beklenti" in karne_txt
+    assert "Kâr Faktörü" in karne_txt
     assert "Kurulum Başarı Matrisi" in karne_txt
     assert "Sektör İtibar Matrisi" in karne_txt
     assert "Havacılık" in karne_txt
+
+
+def test_alpha_engine_generate_picks_includes_calibration(tmp_path: Path) -> None:
+    from bist_bot.data.bist_screener import AllBistScreener
+    from bist_bot.data.kap_news import KAPNewsMonitor
+
+    cfg = BotConfig(db_path=tmp_path / "ae_cal.db", cache_db_path=tmp_path / "ae_cal_cache.db")
+    tracker = SignalTracker(db_path=cfg.db_path, config=cfg)
+    for i in range(4):
+        _seed_closed_trade(tracker, f"CALW{i}", "VCP_SQUEEZE", "Havacılık", "TP1_HIT", 8.5, f"2025-07-0{i + 1}")
+    for i in range(4):
+        _seed_closed_trade(tracker, f"CALL{i}", "DIP_REVERSAL", "Tekstil", "STOP_HIT", -5.0, f"2025-07-1{i}")
+
+    engine = AlphaEngine(
+        screener=AllBistScreener(config=cfg),
+        provider=DemoMarketDataProvider(),
+        kap_monitor=KAPNewsMonitor(config=cfg),
+        signal_tracker=tracker,
+    )
+    res = engine.generate_picks(top_n=3, force_refresh=True, demo=True, override_provider=DemoMarketDataProvider())
+    assert "calibration" in res
+    assert res["calibration"]["summary"]["calibration_active"] is True
+    assert res["calibration"]["summary"]["closed_signals"] == 8
+    assert "Karne kalibrasyonu aktif" in res["ai_council_note"]
+    for p in res["picks"]:
+        assert "calibration" in p
+        assert 0.70 <= float(p["calibration"]["combined_multiplier"]) <= 1.30
 
 
 def test_api_calibration_and_scorecard_endpoints(tmp_path: Path) -> None:
@@ -212,4 +254,7 @@ def test_api_calibration_and_scorecard_endpoints(tmp_path: Path) -> None:
     assert r_sc.status_code == 200
     sc_j = r_sc.json()
     assert "summary" in sc_j
+    assert "expectancy_pct" in sc_j["summary"]
+    assert "profit_factor" in sc_j["summary"]
+    assert "closed_win_rate_pct" in sc_j["summary"]
     assert "calibration" in sc_j
