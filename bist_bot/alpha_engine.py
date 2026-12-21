@@ -141,15 +141,22 @@ def _classify_stage1_candidate(
             setup_mult = float(cat_mults[cat_key])
     sec_mult = float((sector_multipliers or {}).get(sector, 1.0))
     learn_mult = round(max(0.70, min(1.30, setup_mult * sec_mult)), 3)
+    cal_extra = ""
+    if calibration_details:
+        s_det = (calibration_details.get("setup_details") or {}).get(best_type) or {}
+        if int(s_det.get("closed_count", 0)) > 0:
+            cal_extra = f", WR %{float(s_det.get('closed_win_rate_pct', 0.0)):.0f}"
+            if s_det.get("expectancy_pct") is not None:
+                cal_extra += f", Exp {float(s_det['expectancy_pct']):+.1f}%"
     if learn_mult >= 1.04:
         delta_pct = (learn_mult - 1.0) * 100.0
         best_notes.append(
-            f"Karne kalibrasyon bonusu +%{delta_pct:.0f} (Setup {setup_mult:.2f}x, Sektör {sec_mult:.2f}x)"
+            f"Karne kalibrasyon bonusu +%{delta_pct:.0f} (Setup {setup_mult:.2f}x, Sektör {sec_mult:.2f}x{cal_extra})"
         )
     elif learn_mult <= 0.96:
         delta_pct = (learn_mult - 1.0) * 100.0
         best_notes.append(
-            f"Karne kalibrasyon penaltısı %{delta_pct:.0f} (Setup {setup_mult:.2f}x, Sektör {sec_mult:.2f}x)"
+            f"Karne kalibrasyon penaltısı %{delta_pct:.0f} (Setup {setup_mult:.2f}x, Sektör {sec_mult:.2f}x{cal_extra})"
         )
     # Catalyst & quality bonuses (BIST100, dividend star, KAP catalyst power & drift momentum)
     tier_bonus = 6.0 if it.get("is_bist100") else (3.0 if sub == "STARS" else 0.0)
@@ -504,8 +511,21 @@ class AlphaEngine:
             if len(picks) >= top_n:
                 break
 
+        # Attach resolved Bayesian calibration telemetry to each final Alpha pick
+        if picks and calibration and hasattr(self.signal_tracker, "resolve_calibration_factor"):
+            for cand in picks:
+                if "calibration" not in cand:
+                    try:
+                        cand["calibration"] = self.signal_tracker.resolve_calibration_factor(
+                            str(cand.get("setup_type") or "GENERAL"),
+                            str(cand.get("sector") or ""),
+                            calibration=calibration,
+                        )
+                    except Exception:
+                        pass
+
         # Optional Gemini AI Executive Synthesis for Top Picks when API key is configured
-        ai_headline = _build_alpha_council_headline(picks, regime, top_sector_names)
+        ai_headline = _build_alpha_council_headline(picks, regime, top_sector_names, calibration=calibration)
 
         # Record Alpha Picks in SignalTracker for real forward self-learning
         if not demo and picks:
@@ -533,6 +553,7 @@ class AlphaEngine:
             ],
             "setup_learning": setup_perf,
             "sector_learning": sector_perf,
+            "calibration": calibration,
             "ai_council_note": ai_headline,
             "picks": picks,
         }
@@ -544,6 +565,7 @@ def _build_alpha_council_headline(
     picks: list[dict[str, Any]],
     regime: dict[str, Any],
     leading_sectors: list[str],
+    calibration: dict[str, Any] | None = None,
 ) -> str:
     """Create a 1-2 sentence Turkish AI Council summary (Gemini if configured, else Quant Council)."""
     reg_lbl = str(regime.get("label_tr") or "Temkinli")
@@ -553,9 +575,17 @@ def _build_alpha_council_headline(
 
     avg_p = sum(p["win_probability_pct"] for p in picks) / len(picks)
     avg_ev = sum(p["expected_value_pct"] for p in picks) / len(picks)
+    cal_note = ""
+    cal_sm = (calibration or {}).get("summary") or {}
+    if cal_sm.get("calibration_active"):
+        closed_n = int(cal_sm.get("closed_signals", 0) or 0)
+        tp_n = int(cal_sm.get("tp_hit_count", 0) or 0)
+        wr_pct = (tp_n / closed_n * 100.0) if closed_n > 0 else 0.0
+        best_st = cal_sm.get("best_setup") or "—"
+        cal_note = f" Karne kalibrasyonu aktif ({closed_n} kapalı işlem, TP1 WR %{wr_pct:.0f}, lider kurulum: {best_st})."
     fallback = (
         f"Piyasa rejimi {reg_lbl}; akıllı para rotasyonunda öne çıkan sektörler: {sec_txt}. "
-        f"Seçilen {len(picks)} aday 3'lü Topluluk ML + adaptif öğrenme filtresinden geçti (Ort. Kazanma Olasılığı %{avg_p:.0f}, Ort. Beklenen Getiri {avg_ev:+.2f}%)."
+        f"Seçilen {len(picks)} aday 3'lü Topluluk ML + adaptif öğrenme filtresinden geçti (Ort. Kazanma Olasılığı %{avg_p:.0f}, Ort. Beklenen Getiri {avg_ev:+.2f}%).{cal_note}"
     )
 
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
@@ -637,7 +667,7 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
     reg = alpha_data.get("regime") or {}
     cal = alpha_data.get("calibration") or {}
     lines = [
-        "💎 <b>BIST QUANT v7.31 — AI ALTIN FIRSATLAR</b>",
+        "💎 <b>BIST QUANT v7.32 — AI ALTIN FIRSATLAR</b>",
         f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",

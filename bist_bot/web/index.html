@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=7310" />
+  <link rel="stylesheet" href="/static/styles.css?v=7320" />
   <script defer src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -77,7 +77,7 @@
         </span>
         <div class="brand-row">
           <h1 class="brand-title">BIST Quant</h1>
-          <span class="brand-ver mono" id="hdr-ver">v7.31</span>
+          <span class="brand-ver mono" id="hdr-ver">v7.32</span>
         </div>
         <span class="brand-count mono" id="hdr-count" title="Aktif BIST enstrümanı">649</span>
       </div>
@@ -792,7 +792,7 @@
       <div id="tool-settings" class="tool-pane tool-stack hidden">
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">Sistem Altyapısı &amp; Mobil Uygulama (v7.31)</h3>
+            <h3 class="card-title">Sistem Altyapısı &amp; Mobil Uygulama (v7.32)</h3>
             <button id="btn-pwa-install" class="btn btn-buy btn-sm hidden" type="button">Telefona Kur</button>
           </div>
           <div class="sys-strip">
@@ -969,6 +969,53 @@
           </div>
         </div>
 
+        <div class="card" id="sigcal-card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Sinyal Karnesi &amp; Kalibrasyon Matrisi</h3>
+              <span id="sigcal-status-badge" class="mono" style="font-size:11px;opacity:.75">Yükleniyor…</span>
+            </div>
+            <button id="btn-sigcal-refresh" class="btn btn-secondary btn-sm" type="button">Yenile</button>
+          </div>
+          <p id="sigcal-learning-note" style="font-size:12px;margin:0 0 10px;opacity:.85">Adaptif TP1/Stop kalibrasyon verileri yükleniyor…</p>
+          <div class="form-grid" style="margin-bottom:10px">
+            <div class="field"><span>Kapalı Başarı (WR)</span><strong id="sigcal-wr" class="mono">—</strong></div>
+            <div class="field"><span>Beklenti (Exp %)</span><strong id="sigcal-exp" class="mono">—</strong></div>
+            <div class="field"><span>Kâr Faktörü (PF)</span><strong id="sigcal-pf" class="mono">—</strong></div>
+            <div class="field"><span>Kapalı / TP1-Stop</span><strong id="sigcal-closed" class="mono">—</strong></div>
+          </div>
+          <div style="overflow-x:auto;margin-bottom:10px">
+            <table style="width:100%;border-collapse:collapse;font-size:12px">
+              <thead>
+                <tr style="opacity:.7;text-align:left;border-bottom:1px solid rgba(148,163,184,.2)">
+                  <th style="padding:6px 4px">Kurulum</th>
+                  <th style="padding:6px 4px">TP1/Stop</th>
+                  <th style="padding:6px 4px">WR %</th>
+                  <th style="padding:6px 4px">Exp %</th>
+                  <th style="padding:6px 4px">Çarpan</th>
+                  <th style="padding:6px 4px">Durum</th>
+                </tr>
+              </thead>
+              <tbody id="sigcal-setup-tbody"><tr><td colspan="6" style="padding:8px 4px;text-align:center;opacity:.6">Veri bekleniyor…</td></tr></tbody>
+            </table>
+          </div>
+          <div style="overflow-x:auto">
+            <table style="width:100%;border-collapse:collapse;font-size:12px">
+              <thead>
+                <tr style="opacity:.7;text-align:left;border-bottom:1px solid rgba(148,163,184,.2)">
+                  <th style="padding:6px 4px">Sektör</th>
+                  <th style="padding:6px 4px">TP1/Stop</th>
+                  <th style="padding:6px 4px">WR %</th>
+                  <th style="padding:6px 4px">Exp %</th>
+                  <th style="padding:6px 4px">Çarpan</th>
+                  <th style="padding:6px 4px">Durum</th>
+                </tr>
+              </thead>
+              <tbody id="sigcal-sector-tbody"><tr><td colspan="6" style="padding:8px 4px;text-align:center;opacity:.6">Veri bekleniyor…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-header">
             <h3 class="card-title">Risk &amp; Strateji Ayarları</h3>
@@ -1024,6 +1071,6 @@
     </button>
   </nav>
 
-  <script defer src="/static/app.js?v=7310"></script>
+  <script defer src="/static/app.js?v=7320"></script>
 </body>
 </html>

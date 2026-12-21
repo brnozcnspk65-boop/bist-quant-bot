@@ -5,7 +5,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v731";
+  const CACHE_KEY = "bistq_mkt_v732";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
 
   let _bootDismissed = false;
@@ -4832,10 +4832,81 @@
     runExecImpactSimulation(true);
   }
 
+  function renderCalRows(tbody, detailsMap, emptyText) {
+    if (!tbody) return;
+    const entries = Object.values(detailsMap || {}).filter((d) => d && (Number(d.closed_count) > 0 || Number(d.total_count) > 0));
+    if (!entries.length) {
+      tbody.innerHTML = `<tr><td colspan="6" style="padding:8px 4px;text-align:center;opacity:.6">${esc(emptyText)}</td></tr>`;
+      return;
+    }
+    entries.sort((a, b) => (Number(b.multiplier) || 1) - (Number(a.multiplier) || 1));
+    tbody.innerHTML = entries.slice(0, 8).map((d) => {
+      const mult = num(d.multiplier, 1.0);
+      const barPct = Math.max(8, Math.min(100, Math.round(((mult - 0.70) / 0.60) * 100)));
+      const barColor = mult >= 1.03 ? "#10b981" : mult <= 0.97 ? "#ef4444" : "#64748b";
+      const expVal = num(d.expectancy_pct, 0.0);
+      const expCls = chgClass(expVal);
+      return `
+        <tr style="border-bottom:1px solid rgba(148,163,184,.12)">
+          <td style="padding:6px 4px;font-weight:600">${esc(d.label_tr || d.setup_type || d.sector || "—")}</td>
+          <td class="mono" style="padding:6px 4px">${esc(d.tp_hits ?? 0)}/${esc(d.stops ?? 0)}</td>
+          <td class="mono" style="padding:6px 4px">%${fmtNum(d.closed_win_rate_pct ?? 50, 1)}</td>
+          <td class="mono ${expCls}" style="padding:6px 4px">${expVal > 0 ? "+" : ""}${fmtNum(expVal, 2)}%</td>
+          <td class="mono" style="padding:6px 4px;min-width:78px">
+            <div>${fmtNum(mult, 2)}x</div>
+            <div style="height:4px;border-radius:99px;background:rgba(148,163,184,.2);overflow:hidden;margin-top:2px"><div style="height:100%;width:${barPct}%;background:${barColor}"></div></div>
+          </td>
+          <td style="padding:6px 4px;white-space:nowrap">${esc(d.tier_tr || "⚪ Nötr")}</td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  function renderSignalCalibrationCard(data) {
+    const sm = data?.summary || {};
+    const cal = data?.calibration || {};
+    const calSm = cal?.summary || {};
+    const active = Boolean(calSm.calibration_active || sm.calibration_active);
+    const closedCnt = Number(sm.closed_count ?? calSm.closed_signals ?? 0);
+    const tpCnt = Number((sm.tp1_hit_count ?? 0) + (sm.tp2_hit_count ?? 0)) || Number(calSm.tp_hit_count ?? 0);
+    const stCnt = Number(sm.stop_hit_count ?? calSm.stop_hit_count ?? 0);
+    const badge = $("#sigcal-status-badge");
+    if (badge) badge.textContent = active ? `🟢 Aktif · ${closedCnt} kapalı işlem ([0.70x–1.30x])` : "⚪ Isınma · Kapalı TP1/Stop sinyali bekleniyor";
+    const note = $("#sigcal-learning-note");
+    if (note && data?.learning_summary_tr) note.textContent = data.learning_summary_tr;
+    if ($("#sigcal-wr")) $("#sigcal-wr").textContent = closedCnt > 0 ? `%${fmtNum(sm.closed_win_rate_pct ?? 0, 1)}` : "—";
+    const expVal = num(sm.expectancy_pct, null);
+    const expEl = $("#sigcal-exp");
+    if (expEl) {
+      expEl.textContent = closedCnt > 0 && expVal !== null ? `${expVal > 0 ? "+" : ""}${fmtNum(expVal, 2)}%` : "—";
+      expEl.className = `mono ${expVal !== null && closedCnt > 0 ? chgClass(expVal) : ""}`;
+    }
+    if ($("#sigcal-pf")) $("#sigcal-pf").textContent = closedCnt > 0 ? `${fmtNum(sm.profit_factor ?? 0, 2)}x` : "—";
+    if ($("#sigcal-closed")) $("#sigcal-closed").textContent = `${closedCnt} (${tpCnt}/${stCnt})`;
+    renderCalRows($("#sigcal-setup-tbody"), cal.setup_details || {}, "Kapalı kurulum sinyali bulunmuyor.");
+    renderCalRows($("#sigcal-sector-tbody"), cal.sector_details || {}, "Kapalı sektör sinyali bulunmuyor.");
+  }
+
+  async function loadSignalCalibrationMatrix(silent = true) {
+    try {
+      const data = await api("/api/signals/scorecard?limit=30");
+      renderSignalCalibrationCard(data);
+      if (!silent) toast("Sinyal karnesi kalibrasyon matrisi güncellendi", "success");
+    } catch (err) {
+      if (!silent) toast(`Karne yükleme hatası: ${err.message}`, "error");
+    }
+  }
+
+  function initSignalCalibrationMatrix() {
+    if (!$("#sigcal-card")) return;
+    $("#btn-sigcal-refresh")?.addEventListener("click", () => loadSignalCalibrationMatrix(false));
+    loadSignalCalibrationMatrix(true);
+  }
+
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v7.31";
+    if (hdrVer) hdrVer.textContent = "v7.32";
     const tgScheme = tg?.initData ? tg?.colorScheme : null;
     const savedTheme = localStorage.getItem("bistq_theme") || tgScheme || "dark";
     applyTheme(savedTheme);
@@ -4856,6 +4927,7 @@
     loadLocalFavNotes();
     refreshViopHedge();
     initExecImpactSimulator();
+    initSignalCalibrationMatrix();
 
     const cached = readMarketCache();
     if (cached) {
