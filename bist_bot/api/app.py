@@ -53,6 +53,7 @@ from bist_bot.data.yahoo_provider import YahooFinanceProvider, _is_bist_session_
 from bist_bot.db import get_db_backend_label, is_postgres_active, warmup_db_connection
 from bist_bot.indicators.technical import compute_indicators, detect_chart_markers
 from bist_bot.ml.cross_sectional_ranker import build_cross_sectional_leaderboard
+from bist_bot.ml.drift_monitor import get_active_drift_meta_state
 from bist_bot.ml.meta_labeler import evaluate_meta_probability
 from bist_bot.notifications.telegram import TelegramNotifier
 from bist_bot.notifications.telegram_bot import InteractiveTelegramBot
@@ -274,6 +275,14 @@ class EvolutionCodeTriggerRequest(BaseModel):
     idea: str = ""
     idea_text: str = ""
     auto_merge: bool = True
+
+
+class DriftRecalibrateRequest(BaseModel):
+    symbol: str = Field("THYAO")
+    period: str = Field("2y")
+    n_folds: int = Field(3, ge=2, le=5)
+    force: bool = True
+    demo: bool = False
 
 
 def _detect_public_base_url() -> str:
@@ -567,7 +576,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.32",
+            "ui_version": "7.33",
         }
 
     @app.get("/api/health")
@@ -578,7 +587,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.32",
+            "ui_version": "7.33",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -626,6 +635,56 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return evolution_engine.trigger_github_self_evolve(
             idea_text=(req.idea or req.idea_text),
             auto_merge=req.auto_merge,
+        )
+
+    @app.get("/api/ml/drift-status")
+    def api_ml_drift_status(
+        symbol: str = Query("THYAO"),
+        demo: bool = Query(False),
+        live_check: bool = Query(False),
+    ) -> dict[str, Any]:
+        state = evolution_engine.get_ml_drift_status()
+        if live_check:
+            prov = _get_provider(demo)
+            clean = normalize_symbol(symbol)
+            check = evolution_engine.check_ml_drift_and_recalibrate(
+                provider=prov,
+                signal_tracker=signal_tracker,
+                symbols=[clean],
+                period="2y",
+                auto_recalibrate=False,
+                force_recalibrate=False,
+                persist=False,
+            )
+            return {
+                "status": check["status"],
+                "active_state": check["active_state"],
+                "drift_report": check["drift_report"],
+                "checked_symbol": clean,
+                "demo": demo,
+            }
+        active = get_active_drift_meta_state()
+        return {
+            "status": state.get("drift_status", active.drift_status),
+            "active_state": state,
+            "checked_symbol": normalize_symbol(symbol),
+            "demo": demo,
+        }
+
+    @app.post("/api/ml/drift-recalibrate")
+    def api_ml_drift_recalibrate(req: DriftRecalibrateRequest | None = None) -> dict[str, Any]:
+        payload = req or DriftRecalibrateRequest()
+        prov = _get_provider(payload.demo)
+        clean = normalize_symbol(payload.symbol)
+        return evolution_engine.check_ml_drift_and_recalibrate(
+            provider=prov,
+            signal_tracker=signal_tracker,
+            symbols=[clean],
+            period=payload.period,
+            n_folds=payload.n_folds,
+            auto_recalibrate=True,
+            force_recalibrate=payload.force,
+            persist=True,
         )
 
     @app.get("/api/universe")
