@@ -36,6 +36,7 @@ from bist_bot.ml.cross_sectional_ranker import (
     enrich_items_with_cross_sectional_alpha,
     winsorize_array,
 )
+from bist_bot.ml.drift_monitor import DriftAwareMetaState, get_active_drift_meta_state
 
 _ML_CACHE: dict[str, tuple[float, "MetaLabelResult"]] = {}
 
@@ -76,6 +77,12 @@ class MetaLabelResult:
     cross_alpha_score: float | None = None
     alpha_decile: str | None = None
     cross_sectional_adjustment_pct: float = 0.0
+    drift_status: str = "STABLE"
+    drift_score: float = 0.0
+    effective_threshold_pct: float = 52.0
+    active_tp_atr_mult: float = 2.0
+    active_sl_atr_mult: float = 1.5
+    active_horizon: int = 15
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -167,8 +174,14 @@ def _triple_barrier_labels(
     return pd.Series(labels, index=df.index)
 
 
-def _make_ensemble() -> list[tuple[float, Any]]:
+def _make_ensemble(weights: dict[str, float] | None = None) -> list[tuple[float, Any]]:
     """Ultra-fast, low-RAM 3-model tabular ensemble (zero OpenMP thread explosion on Render Free Tier)."""
+    w = weights or {}
+    w_et = float(np.clip(w.get("extra_trees", 0.45), 0.05, 0.85))
+    w_lr = float(np.clip(w.get("logreg", 0.35), 0.05, 0.85))
+    w_nb = float(np.clip(w.get("gnb", 0.20), 0.05, 0.85))
+    total_w = w_et + w_lr + w_nb
+    w_et, w_lr, w_nb = w_et / total_w, w_lr / total_w, w_nb / total_w
     et = ExtraTreesClassifier(
         n_estimators=24,
         max_depth=4,
@@ -184,15 +197,16 @@ def _make_ensemble() -> list[tuple[float, Any]]:
         StandardScaler(),
         GaussianNB(var_smoothing=1e-2),
     )
-    return [(0.45, et), (0.35, lr), (0.20, nb)]
+    return [(w_et, et), (w_lr, lr), (w_nb, nb)]
 
 
 def _fit_predict_ensemble(
     X_tr: pd.DataFrame,
     y_tr: pd.Series,
     X_eval: pd.DataFrame,
+    ensemble_weights: dict[str, float] | None = None,
 ) -> tuple[np.ndarray, list[np.ndarray]]:
-    models = _make_ensemble()
+    models = _make_ensemble(weights=ensemble_weights)
     blended = np.zeros(len(X_eval), dtype=float)
     per_model: list[np.ndarray] = []
     w_sum = 0.0
@@ -247,7 +261,18 @@ def _apply_cross_sectional_calibration(
         cross_alpha_score=cal["cross_alpha_score"],
         alpha_decile=cal["alpha_decile"],
         cross_sectional_adjustment_pct=cal["adjustment_pct"],
+        drift_status=res.drift_status,
+        drift_score=res.drift_score,
+        effective_threshold_pct=round(float(prob_threshold), 1),
+        active_tp_atr_mult=res.active_tp_atr_mult,
+        active_sl_atr_mult=res.active_sl_atr_mult,
+        active_horizon=res.active_horizon,
     )
+
+
+def clear_ml_cache() -> None:
+    """Invalidate cached Meta-Labeler predictions (e.g., after drift recalibration)."""
+    _ML_CACHE.clear()
 
 
 def evaluate_meta_probability(
@@ -259,8 +284,20 @@ def evaluate_meta_probability(
     ind: pd.DataFrame | None = None,
     cross_alpha_score: float | None = None,
     alpha_decile: str | None = None,
+    tp_atr_mult: float | None = None,
+    sl_atr_mult: float | None = None,
+    drift_state: DriftAwareMetaState | None = None,
 ) -> MetaLabelResult:
     """Train purged historical Triple-Barrier 3-Model Ensemble ML and score the latest bar (cached 30m)."""
+    active_state = drift_state if drift_state is not None else get_active_drift_meta_state()
+    eff_tp = round(float(tp_atr_mult if tp_atr_mult is not None else active_state.tp_atr_mult), 3)
+    eff_sl = round(float(sl_atr_mult if sl_atr_mult is not None else active_state.sl_atr_mult), 3)
+    eff_horizon = int(active_state.max_holding if horizon == 15 and active_state.max_holding else horizon)
+    eff_threshold = round(max(float(prob_threshold), float(active_state.prob_threshold)), 1)
+    eff_weights = active_state.ensemble_weights
+    d_status = str(active_state.drift_status or "STABLE")
+    d_score = round(float(active_state.composite_drift_score or 0.0), 1)
+
     if df is None or len(df) < 150:
         base_res = MetaLabelResult(
             symbol=symbol,
@@ -273,19 +310,53 @@ def evaluate_meta_probability(
             top_features=[],
             model_agreement_pct=50.0,
             auc_reliable=False,
+            drift_status=d_status,
+            drift_score=d_score,
+            effective_threshold_pct=eff_threshold,
+            active_tp_atr_mult=eff_tp,
+            active_sl_atr_mult=eff_sl,
+            active_horizon=eff_horizon,
         )
-        return _apply_cross_sectional_calibration(base_res, cross_alpha_score, alpha_decile, prob_threshold)
+        return _apply_cross_sectional_calibration(base_res, cross_alpha_score, alpha_decile, eff_threshold)
 
     last_dt = str(df.index[-1])[:10]
-    cache_key = f"{symbol}:{len(df)}:{last_dt}:{horizon}"
+    w_sig = f"{eff_weights.get('extra_trees', 0.45):.2f}-{eff_weights.get('logreg', 0.35):.2f}-{eff_weights.get('gnb', 0.20):.2f}"
+    cache_key = f"{symbol}:{len(df)}:{last_dt}:{eff_horizon}:{eff_tp}:{eff_sl}:{w_sig}"
     now = time.time()
     hit = _ML_CACHE.get(cache_key)
     if hit is not None and (now - hit[0]) < 1800.0:
-        return _apply_cross_sectional_calibration(hit[1], cross_alpha_score, alpha_decile, prob_threshold)
+        cached_res = hit[1]
+        passed_now = cached_res.win_probability_pct >= eff_threshold
+        if cached_res.win_probability_pct >= 62.0 and cached_res.auc_reliable:
+            verdict_now = "Yüksek Topluluk ML Onayı (Güçlü)"
+        elif passed_now:
+            verdict_now = "Dengeli Topluluk ML Onayı"
+        else:
+            verdict_now = "Düşük ML Olasılığı (Sahte Kırılım Riski)"
+        refreshed = MetaLabelResult(
+            symbol=cached_res.symbol,
+            win_probability_pct=cached_res.win_probability_pct,
+            passed_filter=passed_now,
+            verdict_tr=verdict_now,
+            oos_accuracy_pct=cached_res.oos_accuracy_pct,
+            oos_auc=cached_res.oos_auc,
+            samples_trained=cached_res.samples_trained,
+            top_features=cached_res.top_features,
+            model_agreement_pct=cached_res.model_agreement_pct,
+            ensemble_models=cached_res.ensemble_models,
+            auc_reliable=cached_res.auc_reliable,
+            drift_status=d_status,
+            drift_score=d_score,
+            effective_threshold_pct=eff_threshold,
+            active_tp_atr_mult=eff_tp,
+            active_sl_atr_mult=eff_sl,
+            active_horizon=eff_horizon,
+        )
+        return _apply_cross_sectional_calibration(refreshed, cross_alpha_score, alpha_decile, eff_threshold)
 
     ind_df = ind if ind is not None else compute_indicators(df, benchmark_df=benchmark_df)
     X_all = _build_feature_frame(ind_df)
-    y_all = _triple_barrier_labels(ind_df, horizon=horizon)
+    y_all = _triple_barrier_labels(ind_df, tp_atr_mult=eff_tp, sl_atr_mult=eff_sl, horizon=eff_horizon)
 
     valid_mask = ~y_all.isna()
     X_valid = X_all[valid_mask]
@@ -303,24 +374,30 @@ def evaluate_meta_probability(
             top_features=[],
             model_agreement_pct=50.0,
             auc_reliable=False,
+            drift_status=d_status,
+            drift_score=d_score,
+            effective_threshold_pct=eff_threshold,
+            active_tp_atr_mult=eff_tp,
+            active_sl_atr_mult=eff_sl,
+            active_horizon=eff_horizon,
         )
 
     # Purged chronological split (72% train, embargo = horizon, ~28% OOS validation)
     split = int(len(X_valid) * 0.72)
-    embargo = min(horizon, max(5, len(X_valid) - split - 15))
+    embargo = min(eff_horizon, max(5, len(X_valid) - split - 15))
     X_tr, y_tr = X_valid.iloc[:split], y_valid.iloc[:split]
     X_te, y_te = X_valid.iloc[split + embargo :], y_valid.iloc[split + embargo :]
 
     oos_acc = 50.0
     oos_auc = 0.5
     if len(X_te) >= 15 and y_tr.nunique() == 2 and y_te.nunique() == 2:
-        probs_te, _ = _fit_predict_ensemble(X_tr, y_tr, X_te)
+        probs_te, _ = _fit_predict_ensemble(X_tr, y_tr, X_te, ensemble_weights=eff_weights)
         preds_te = (probs_te >= 0.5).astype(int)
         oos_acc = round(float(accuracy_score(y_te, preds_te) * 100.0), 1)
         oos_auc = round(float(roc_auc_score(y_te, probs_te)), 3)
 
     # Final fit on all purged completed historical barriers (strictly excluding last `horizon` bars!)
-    latest_arr, per_model = _fit_predict_ensemble(X_valid, y_valid, X_all.iloc[[-1]])
+    latest_arr, per_model = _fit_predict_ensemble(X_valid, y_valid, X_all.iloc[[-1]], ensemble_weights=eff_weights)
     latest_prob = float(latest_arr[0] * 100.0)
 
     # Shrink extreme probability slightly toward 50% if OOS AUC is weak (statistical humility)
@@ -344,10 +421,10 @@ def evaluate_meta_probability(
         for k, v in corrs.sort_values(ascending=False).head(4).items()
     ]
 
-    passed = latest_prob >= prob_threshold
+    passed = latest_prob >= eff_threshold
     if latest_prob >= 62.0 and auc_reliable:
         verdict = "Yüksek Topluluk ML Onayı (Güçlü)"
-    elif latest_prob >= prob_threshold:
+    elif latest_prob >= eff_threshold:
         verdict = "Dengeli Topluluk ML Onayı"
     else:
         verdict = "Düşük ML Olasılığı (Sahte Kırılım Riski)"
@@ -364,10 +441,16 @@ def evaluate_meta_probability(
         model_agreement_pct=agreement,
         ensemble_models="ExtraTrees + LogReg + GNB",
         auc_reliable=auc_reliable,
+        drift_status=d_status,
+        drift_score=d_score,
+        effective_threshold_pct=eff_threshold,
+        active_tp_atr_mult=eff_tp,
+        active_sl_atr_mult=eff_sl,
+        active_horizon=eff_horizon,
     )
     if len(_ML_CACHE) > 120:
         oldest = min(_ML_CACHE.items(), key=lambda kv: kv[1][0])[0]
         _ML_CACHE.pop(oldest, None)
     _ML_CACHE[cache_key] = (now, result)
-    return _apply_cross_sectional_calibration(result, cross_alpha_score, alpha_decile, prob_threshold)
+    return _apply_cross_sectional_calibration(result, cross_alpha_score, alpha_decile, eff_threshold)
 

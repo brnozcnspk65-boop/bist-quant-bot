@@ -29,6 +29,7 @@ from bist_bot.data.base import MarketDataProvider
 from bist_bot.data.bist_screener import AllBistScreener
 from bist_bot.data.kap_news import KAPNewsMonitor
 from bist_bot.indicators.technical import compute_indicators, detect_chart_markers
+from bist_bot.ml.drift_monitor import get_active_drift_meta_state
 from bist_bot.ml.meta_labeler import evaluate_meta_probability
 from bist_bot.signal_tracker import SignalTracker
 
@@ -225,6 +226,17 @@ class AlphaEngine:
         items = scr_data.get("items") or []
         regime = scr_data.get("regime") or {}
         regime_state = str(regime.get("state") or "CAUTION").upper()
+        drift_state = get_active_drift_meta_state()
+        drift_status = str(drift_state.drift_status or "STABLE").upper()
+        if drift_status == "DRIFT_DETECTED":
+            effective_prob_threshold = round(max(58.0, float(drift_state.prob_threshold) + 6.0), 1)
+            drift_guard_active = True
+        elif drift_status == "WATCH":
+            effective_prob_threshold = round(max(55.0, float(drift_state.prob_threshold) + 3.0), 1)
+            drift_guard_active = True
+        else:
+            effective_prob_threshold = round(max(52.0, float(drift_state.prob_threshold)), 1)
+            drift_guard_active = False
 
         # Sector rotation & smart-money leaderboard (top 6 by money_flow_score + rotation phase)
         sectors = scr_data.get("sectors") or []
@@ -376,8 +388,10 @@ class AlphaEngine:
                     df,
                     benchmark_df=bench_df,
                     ind=ind,
+                    prob_threshold=effective_prob_threshold,
                     cross_alpha_score=ca_score,
                     alpha_decile=ca_decile,
+                    drift_state=drift_state,
                 )
                 markers = detect_chart_markers(ind.tail(90), max_markers=8)
                 recent_markers = markers[-3:] if markers else []
@@ -406,7 +420,8 @@ class AlphaEngine:
 
                 # Calibrated Win Probability (blend Fast 3-Model Ensemble ML with trend & pattern confluence)
                 raw_p = float(ml.win_probability_pct)
-                adj_p = raw_p + (3.0 if mtf_aligned else -3.0) + min(5.0, bull_marker_bonus * 0.5)
+                drift_penalty = -3.5 if (drift_status == "DRIFT_DETECTED" and not ml.passed_filter) else (-1.5 if (drift_status == "WATCH" and not ml.passed_filter) else 0.0)
+                adj_p = raw_p + (3.0 if mtf_aligned else -3.0) + min(5.0, bull_marker_bonus * 0.5) + drift_penalty
                 win_prob = round(max(25.0, min(86.0, adj_p)), 1)
                 p = win_prob / 100.0
 
@@ -540,6 +555,15 @@ class AlphaEngine:
             "shortlisted_count": len(shortlist),
             "validated_count": len(validated),
             "regime": regime,
+            "ml_drift": {
+                "status": drift_status,
+                "composite_drift_score": round(float(drift_state.composite_drift_score or 0.0), 1),
+                "drift_guard_active": drift_guard_active,
+                "effective_ml_threshold_pct": effective_prob_threshold,
+                "tp_atr_mult": float(drift_state.tp_atr_mult),
+                "sl_atr_mult": float(drift_state.sl_atr_mult),
+                "max_holding": int(drift_state.max_holding),
+            },
             "leading_sectors": top_sector_names,
             "rotation_leaders": [
                 {
@@ -667,7 +691,7 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
     reg = alpha_data.get("regime") or {}
     cal = alpha_data.get("calibration") or {}
     lines = [
-        "💎 <b>BIST QUANT v7.32 — AI ALTIN FIRSATLAR</b>",
+        "💎 <b>BIST QUANT v7.33 — AI ALTIN FIRSATLAR</b>",
         f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",

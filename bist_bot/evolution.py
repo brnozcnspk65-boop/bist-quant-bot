@@ -465,6 +465,147 @@ class EvolutionEngine:
             "trades": trades_tot,
         }
 
+    def _drift_state_json_path(self) -> Path:
+        return self.genome_json_path.parent / "ml_drift_state.json"
+
+    def get_ml_drift_status(self) -> dict[str, Any]:
+        """Return active DriftAwareMetaState hydrated from DB/JSON if available."""
+        from bist_bot.ml.drift_monitor import DriftAwareMetaState, get_active_drift_meta_state, set_active_drift_meta_state
+
+        json_path = self._drift_state_json_path()
+        state = DriftAwareMetaState.load_db(self.db) or DriftAwareMetaState.load_json(json_path)
+        if state is None:
+            state = get_active_drift_meta_state()
+        else:
+            set_active_drift_meta_state(state)
+        return state.to_dict()
+
+    def check_ml_drift_and_recalibrate(
+        self,
+        df_map: dict[str, Any] | None = None,
+        provider: MarketDataProvider | None = None,
+        signal_tracker: Any | None = None,
+        symbols: list[str] | None = None,
+        period: str = "2y",
+        n_folds: int = 3,
+        auto_recalibrate: bool = True,
+        force_recalibrate: bool = False,
+        persist: bool = True,
+    ) -> dict[str, Any]:
+        """Audit ML feature & realized-return concept drift and trigger walk-forward recalibration."""
+        import pandas as pd
+
+        from bist_bot.ml.drift_monitor import (
+            DriftAwareMetaState,
+            WalkForwardMetaTuner,
+            evaluate_concept_drift,
+            get_active_drift_meta_state,
+            set_active_drift_meta_state,
+        )
+        from bist_bot.ml.meta_labeler import FEATURE_COLS, _build_feature_frame, clear_ml_cache
+
+        json_path = self._drift_state_json_path()
+        current_state = DriftAwareMetaState.load_db(self.db) or DriftAwareMetaState.load_json(json_path) or get_active_drift_meta_state()
+
+        working_map: dict[str, Any] = {}
+        if df_map:
+            working_map = {k: v for k, v in df_map.items() if v is not None and len(v) >= 80}
+        elif provider is not None:
+            syms = symbols or DEFAULT_BENCHMARK_SYMBOLS[:4]
+            try:
+                raw_map = provider.get_many_ohlcv(syms, timeframe="1d", period=period)
+                working_map = {k: v.df for k, v in raw_map.items() if v is not None and v.df is not None and len(v.df) >= 80}
+            except Exception:
+                working_map = {}
+
+        ref_frames: list[Any] = []
+        cur_frames: list[Any] = []
+        best_df = None
+        best_len = 0
+        for _sym, df in working_map.items():
+            if len(df) > best_len:
+                best_len = len(df)
+                best_df = df
+            try:
+                ind = compute_indicators(df)
+                feat = _build_feature_frame(ind)
+                cols = [c for c in FEATURE_COLS if c in feat.columns]
+                if len(feat) >= 80 and cols:
+                    split = int(len(feat) * 0.65)
+                    ref_frames.append(feat[cols].iloc[:split])
+                    cur_frames.append(feat[cols].iloc[split:])
+            except Exception:
+                continue
+
+        ref_df = pd.concat(ref_frames, ignore_index=True) if ref_frames else pd.DataFrame()
+        cur_df = pd.concat(cur_frames, ignore_index=True) if cur_frames else pd.DataFrame()
+
+        ref_returns: list[float] = []
+        cur_returns: list[float] = []
+        if signal_tracker is not None and hasattr(signal_tracker, "db"):
+            try:
+                rows = signal_tracker.db.fetchall(
+                    "SELECT current_return_pct FROM signal_journal ORDER BY created_at ASC"
+                )
+                rets = [float(r["current_return_pct"]) for r in rows if r.get("current_return_pct") is not None]
+                if len(rets) >= 30:
+                    s_idx = int(len(rets) * 0.65)
+                    ref_returns = rets[:s_idx]
+                    cur_returns = rets[s_idx:]
+            except Exception:
+                ref_returns, cur_returns = [], []
+
+        if not cur_returns and best_df is not None and len(best_df) >= 80:
+            r_pct = best_df["Close"].pct_change().dropna() * 100.0
+            s_idx = int(len(r_pct) * 0.65)
+            ref_returns = r_pct.iloc[:s_idx].tolist()
+            cur_returns = r_pct.iloc[s_idx:].tolist()
+
+        report = evaluate_concept_drift(
+            ref_features=ref_df,
+            cur_features=cur_df,
+            ref_returns=ref_returns if len(ref_returns) >= 15 else None,
+            cur_returns=cur_returns if len(cur_returns) >= 15 else None,
+        )
+
+        recalibrated = False
+        triggered_reason = "NO_DRIFT"
+        tuner_details: dict[str, Any] = {}
+        should_tune = bool(force_recalibrate or (auto_recalibrate and report.status == "DRIFT_DETECTED"))
+
+        if should_tune and best_df is not None and len(best_df) >= 150:
+            triggered_reason = "FORCED" if force_recalibrate else f"CONCEPT_DRIFT:{report.status}"
+            tuner = WalkForwardMetaTuner(n_folds=n_folds)
+            updated_state, tuner_details = tuner.recalibrate_from_ohlcv(
+                best_df,
+                current_state=current_state,
+                drift_report=report,
+                persist_json_path=(json_path if persist else None),
+                db=(self.db if persist else None),
+                force=force_recalibrate,
+            )
+            set_active_drift_meta_state(updated_state)
+            clear_ml_cache()
+            current_state = updated_state
+            recalibrated = bool(tuner_details.get("updated", True))
+        else:
+            current_state.drift_status = report.status
+            current_state.composite_drift_score = report.composite_drift_score
+            current_state.notes_tr = report.recommendation_tr
+            set_active_drift_meta_state(current_state)
+            if persist:
+                current_state.save_db(self.db)
+                current_state.save_json(json_path)
+
+        return {
+            "status": report.status,
+            "drift_report": report.to_dict(),
+            "recalibrated": recalibrated,
+            "triggered_reason": triggered_reason,
+            "tuning": tuner_details,
+            "active_state": current_state.to_dict(),
+        }
+
     def run_strategy_tournament(
         self,
         provider: MarketDataProvider,
