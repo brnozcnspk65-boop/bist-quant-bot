@@ -25,6 +25,7 @@ from bist_bot.indicators.technical import (
     detect_support_resistance,
     detect_volume_breakout,
 )
+from bist_bot.microstructure import estimate_ohlcv_microstructure_proxy
 from bist_bot.strategy.gap_mtf_radar import calculate_mtf_confluence
 from bist_bot.risk.manager import TradePlan, build_trade_plan
 from bist_bot.settings_store import RuntimeSettings
@@ -73,6 +74,7 @@ class SignalReport:
     kap_catalysts: dict[str, Any] | None = None
     gap_analysis: dict[str, Any] | None = None
     volume_breakout: dict[str, Any] | None = None
+    microstructure: dict[str, Any] | None = None
     reasons: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     regime_state: str = "BULL"
@@ -498,6 +500,22 @@ def score_symbol(
         reasons.append(
             f"⚡ Aşırı Satım Tepki Kurulumu (Tepki Skoru {mr_sig.score:.0f}/100, Hedef ₺{mr_sig.target_mean_price:.2f})"
         )
+
+    # Microstructure (LOB/OBI/VOI proxy) bounded adjustment
+    micro_proxy = estimate_ohlcv_microstructure_proxy(df)
+    micro_adj = float(np.clip(float(micro_proxy.get("score_adjustment") or 0.0), -4.0, 4.0))
+    if abs(micro_adj) >= 1.5:
+        composite = round(float(np.clip(composite + micro_adj, -100.0, 100.0)), 1)
+        if micro_adj >= 1.5:
+            reasons.append(
+                f"📊 Mikro-yapı alış baskısı (OBI {float(micro_proxy.get('obi_proxy', 0.0)):+.2f}, DPI {float(micro_proxy.get('depth_pressure_index', 50.0)):.0f}/100)"
+            )
+        else:
+            warnings.append(
+                f"📊 Mikro-yapı satış baskısı (OBI {float(micro_proxy.get('obi_proxy', 0.0)):+.2f}, DPI {float(micro_proxy.get('depth_pressure_index', 50.0)):.0f}/100)"
+            )
+    if str(micro_proxy.get("shock_severity") or "NONE") in ("HIGH", "CRITICAL"):
+        warnings.append(f"⚠️ Mikro-yapı likidite şoku tespit edildi ({micro_proxy.get('shock_severity')})")
 
     last = ind.iloc[-1]
     price = float(last["Close"])

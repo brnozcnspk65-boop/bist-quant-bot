@@ -768,3 +768,10 @@ def detect_volume_breakout(df: pd.DataFrame, lookback: int = 20) -> dict[str, An
         "label_tr": label_tr,
     }
 
+
+def compute_microstructure_proxy(df: pd.DataFrame) -> dict[str, Any]:
+    """Compute OHLCV-based order-flow imbalance and spread-shock proxy (zero lookahead)."""
+    from bist_bot.microstructure import estimate_ohlcv_microstructure_proxy
+
+    return estimate_ohlcv_microstructure_proxy(df)
+

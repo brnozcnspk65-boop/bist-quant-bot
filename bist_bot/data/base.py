@@ -21,6 +21,35 @@ class OHLCVResult:
     from_cache: bool = False
 
 
+@dataclass
+class OrderBookSnapshot:
+    """Level-N limit order book snapshot for a BIST equity."""
+
+    symbol: str
+    timestamp: str
+    bids: list[tuple[float, float]]  # [(price, lot_size), ...] descending
+    asks: list[tuple[float, float]]  # [(price, lot_size), ...] ascending
+    source: str = "synthetic"
+    levels: int = 10
+
+
+@dataclass
+class MicrostructureQuote:
+    """Best bid/ask and liquidity snapshot derived from LOB or tick feed."""
+
+    symbol: str
+    bid: float
+    ask: float
+    bid_size: float
+    ask_size: float
+    last_price: float
+    spread_bps: float
+    micro_price: float
+    obi_l1: float
+    timestamp: str = ""
+    source: str = "synthetic"
+
+
 class MarketDataProvider(ABC):
     """Base contract for any OHLCV data source."""
 
@@ -67,3 +96,11 @@ class MarketDataProvider(ABC):
             period=period,
             force_refresh=force_refresh,
         )
+
+    def get_order_book(
+        self,
+        symbol: str,
+        levels: int = 10,
+    ) -> OrderBookSnapshot | None:
+        """Fetch L1-L10 order book snapshot if provider supports L2/LOB feeds."""
+        return None

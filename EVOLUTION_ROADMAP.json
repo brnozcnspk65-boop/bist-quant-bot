@@ -207,9 +207,10 @@
         "bist_bot/data/base.py",
         "bist_bot/indicators/technical.py"
       ],
-      "status": "PENDING",
+      "status": "IN_PROGRESS",
       "priority": 15,
-      "auto_generated": true
+      "auto_generated": true,
+      "last_version": "7.34"
     },
     {
       "id": "EPIC-16",
@@ -725,6 +726,23 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-14"
+    },
+    {
+      "version": "7.34",
+      "date": "2026-12-21",
+      "tier": "MAJOR",
+      "goal": "Mikro-Yapı (LOB) Analiz Motoru, OBI/VOI ve Likidite Şoku — BIST Pay Piyasası için L1/L5/L10 emir defteri (LOB) derinlik dengesizliği (OBI), Cont-Kukanov-Stoikov hacim dengesizliği (VOI), Derinlik Baskı İndeksi (DPI), spr",
+      "files": [
+        "bist_bot/api/app.py",
+        "bist_bot/data/base.py",
+        "bist_bot/indicators/technical.py",
+        "bist_bot/microstructure.py",
+        "bist_bot/strategy/scoring.py",
+        "bist_bot/web/app.js",
+        "tests/test_microstructure.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-15"
     }
   ]
 }
