@@ -52,6 +52,11 @@ from bist_bot.data.kap_news import KAPNewsMonitor
 from bist_bot.data.yahoo_provider import YahooFinanceProvider, _is_bist_session_open
 from bist_bot.db import get_db_backend_label, is_postgres_active, warmup_db_connection
 from bist_bot.indicators.technical import compute_indicators, detect_chart_markers
+from bist_bot.microstructure import (
+    analyze_microstructure,
+    scan_liquidity_shocks,
+    synthesize_lob_from_ohlcv,
+)
 from bist_bot.ml.cross_sectional_ranker import build_cross_sectional_leaderboard
 from bist_bot.ml.drift_monitor import get_active_drift_meta_state
 from bist_bot.ml.meta_labeler import evaluate_meta_probability
@@ -576,7 +581,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.33",
+            "ui_version": "7.34",
         }
 
     @app.get("/api/health")
@@ -587,7 +592,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.33",
+            "ui_version": "7.34",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -875,6 +880,59 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         df_map = {k: v.df for k, v in raw.items()}
         rec = engine.get_recommendation(summary["positions"], summary["total_equity"], regime, viop_px, df_map, bench.df)
         return {"chat_id": cid, "recommendation": rec.__dict__, "regime": regime.state, "vol_regime": regime.vol_regime}
+
+    @app.get("/api/microstructure/depth/{symbol}")
+    def api_microstructure_depth(
+        symbol: str,
+        levels: int = Query(10, ge=1, le=20),
+        demo: bool = Query(False),
+    ) -> dict[str, Any]:
+        """Return L1/L5/L10 order book imbalance (OBI), VOI, DPI and liquidity shock analysis."""
+        clean = normalize_symbol(symbol)
+        prov = _get_provider(demo)
+        res = prov.get_ohlcv(clean, timeframe="1d", period="3mo")
+        if res.df is None or res.df.empty:
+            raise HTTPException(status_code=404, detail=f"Veri bulunamadı: {clean}")
+
+        snap = prov.get_order_book(clean, levels=levels)
+        prev_snap = None
+        if snap is None:
+            if len(res.df) >= 2:
+                prev_snap = synthesize_lob_from_ohlcv(clean, res.df.iloc[:-1], levels=levels)
+            snap = synthesize_lob_from_ohlcv(clean, res.df, levels=levels)
+
+        analysis = analyze_microstructure(clean, snap, prev_snapshot=prev_snap)
+        payload = analysis.to_dict()
+        payload["bids"] = [{"price": round(p, 4), "size": round(s, 0)} for p, s in snap.bids[:levels]]
+        payload["asks"] = [{"price": round(p, 4), "size": round(s, 0)} for p, s in snap.asks[:levels]]
+        payload["data_source"] = snap.source
+        payload["market_open"] = _is_bist_session_open()
+        return payload
+
+    @app.get("/api/microstructure/shocks")
+    def api_microstructure_shocks(
+        limit: int = Query(15, ge=1, le=50),
+        min_severity: str = Query("LOW", pattern="^(NONE|LOW|MEDIUM|HIGH|CRITICAL)$"),
+        demo: bool = Query(False),
+    ) -> dict[str, Any]:
+        """Scan active liquidity shocks and extreme LOB imbalances across BIST equities."""
+        rt = settings_store.load()
+        pf_eq = portfolio.get_summary()["total_equity"]
+        scr_data = bist_screener.screen_all(
+            equity_try=pf_eq,
+            risk_per_trade_pct=rt.risk_per_trade_pct,
+            force_refresh=False,
+            demo=demo,
+        )
+        items = scr_data.get("items") or []
+        shocks = scan_liquidity_shocks(items, min_severity=min_severity, limit=limit)
+        return {
+            "timestamp": datetime.now(ZoneInfo("Europe/Istanbul")).isoformat(),
+            "market_open": _is_bist_session_open(),
+            "min_severity": min_severity,
+            "total_shocks": len(shocks),
+            "items": shocks,
+        }
 
     @app.get("/api/scan")
     def api_scan(

@@ -5,7 +5,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v733";
+  const CACHE_KEY = "bistq_mkt_v734";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
 
   let _bootDismissed = false;
@@ -4903,10 +4903,118 @@
     loadSignalCalibrationMatrix(true);
   }
 
+  let _microPanelEl = null;
+
+  function ensureMicrostructurePanel() {
+    if (_microPanelEl && document.body.contains(_microPanelEl)) return _microPanelEl;
+    const anchor = $("#sigcal-card");
+    if (!anchor || !anchor.parentElement) return null;
+    const card = document.createElement("section");
+    card.setAttribute("data-panel", "microstructure");
+    card.className = anchor.className || "card";
+    card.style.marginTop = "12px";
+    card.innerHTML = [
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">',
+      '  <div>',
+      '    <h3 style="margin:0;font-size:14px">📊 Mikro-Yapı (LOB) Derinlik Radarı &amp; Likidite Şokları</h3>',
+      '    <div data-ms="subtitle" style="font-size:11px;opacity:.75">L1 / L5 / L10 OBI, VOI, Derinlik Baskı İndeksi &amp; Spread Genişleme</div>',
+      '  </div>',
+      '  <div style="display:flex;gap:6px;align-items:center">',
+      '    <input data-ms="sym-input" type="text" value="THYAO" maxlength="8" style="width:76px;padding:4px 6px;border-radius:6px;border:1px solid rgba(148,163,184,.3);background:transparent;color:inherit;text-transform:uppercase;font-size:12px">',
+      '    <button data-ms="refresh-btn" type="button" style="padding:4px 10px;border-radius:6px;border:1px solid rgba(56,189,248,.4);background:rgba(56,189,248,.12);color:inherit;cursor:pointer;font-size:12px">Yenile</button>',
+      '  </div>',
+      '</div>',
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:10px">',
+      '  <div style="padding:8px;border-radius:8px;background:rgba(148,163,184,.08)"><div style="font-size:10px;opacity:.7">OBI L1 / L5 / L10</div><div data-ms="obi" class="mono" style="font-size:13px;font-weight:700">—</div></div>',
+      '  <div style="padding:8px;border-radius:8px;background:rgba(148,163,184,.08)"><div style="font-size:10px;opacity:.7">Derinlik Baskı (DPI)</div><div data-ms="dpi" class="mono" style="font-size:13px;font-weight:700">—</div></div>',
+      '  <div style="padding:8px;border-radius:8px;background:rgba(148,163,184,.08)"><div style="font-size:10px;opacity:.7">VOI (Normalize)</div><div data-ms="voi" class="mono" style="font-size:13px;font-weight:700">—</div></div>',
+      '  <div style="padding:8px;border-radius:8px;background:rgba(148,163,184,.08)"><div style="font-size:10px;opacity:.7">Spread / Genişleme</div><div data-ms="spread" class="mono" style="font-size:13px;font-weight:700">—</div></div>',
+      '  <div style="padding:8px;border-radius:8px;background:rgba(148,163,184,.08)"><div style="font-size:10px;opacity:.7">Mikro-Fiyat</div><div data-ms="mprice" class="mono" style="font-size:13px;font-weight:700">—</div></div>',
+      '  <div style="padding:8px;border-radius:8px;background:rgba(148,163,184,.08)"><div style="font-size:10px;opacity:.7">Likidite Şoku</div><div data-ms="shock" style="font-size:12px;font-weight:700">—</div></div>',
+      '</div>',
+      '<div data-ms="summary" style="font-size:11px;opacity:.85;margin-bottom:8px">Derinlik verisi yükleniyor...</div>',
+      '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11px"><thead><tr style="opacity:.7;text-align:left"><th style="padding:4px">Sembol</th><th style="padding:4px">Şiddet</th><th style="padding:4px">Yön</th><th style="padding:4px">OBI</th><th style="padding:4px">Spread x</th><th style="padding:4px">Not</th></tr></thead><tbody data-ms="shocks-tbody"><tr><td colspan="6" style="padding:6px;opacity:.6">Yükleniyor...</td></tr></tbody></table></div>'
+    ].join("");
+    anchor.parentElement.insertBefore(card, anchor.nextSibling);
+    _microPanelEl = card;
+    return card;
+  }
+
+  function renderMicrostructureDepth(data) {
+    const panel = ensureMicrostructurePanel();
+    if (!panel || !data) return;
+    const obiEl = panel.querySelector('[data-ms="obi"]');
+    if (obiEl) obiEl.textContent = `${fmtNum(data.obi_l1 ?? 0, 2)} / ${fmtNum(data.obi_l5 ?? 0, 2)} / ${fmtNum(data.obi_l10 ?? 0, 2)}`;
+    const dpiEl = panel.querySelector('[data-ms="dpi"]');
+    if (dpiEl) dpiEl.textContent = `${fmtNum(data.depth_pressure_index ?? 50, 1)} / 100`;
+    const voiEl = panel.querySelector('[data-ms="voi"]');
+    if (voiEl) {
+      const vn = Number(data.voi_normalized ?? 0);
+      voiEl.textContent = `${vn > 0 ? "+" : ""}${fmtNum(vn, 2)}`;
+      voiEl.className = `mono ${chgClass(vn)}`;
+    }
+    const sprEl = panel.querySelector('[data-ms="spread"]');
+    if (sprEl) sprEl.textContent = `${fmtNum(data.spread_bps ?? 0, 1)} bps (${fmtNum(data.spread_expansion_ratio ?? 1, 2)}x)`;
+    const mpEl = panel.querySelector('[data-ms="mprice"]');
+    if (mpEl) mpEl.textContent = `₺${fmtNum(data.micro_price ?? 0, 2)}`;
+    const sh = data.liquidity_shock || {};
+    const shEl = panel.querySelector('[data-ms="shock"]');
+    if (shEl) shEl.textContent = `${sh.severity || "NONE"} · ${sh.direction || "NEUTRAL"}`;
+    const sumEl = panel.querySelector('[data-ms="summary"]');
+    if (sumEl) sumEl.textContent = `${data.symbol || ""} · ${data.signal_tr || ""} · ${data.summary_tr || ""}`;
+  }
+
+  function renderMicrostructureShocks(data) {
+    const panel = ensureMicrostructurePanel();
+    if (!panel) return;
+    const tbody = panel.querySelector('[data-ms="shocks-tbody"]');
+    if (!tbody) return;
+    const rows = data?.items || [];
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="6" style="padding:6px;opacity:.65">Aktif likidite şoku tespit edilmedi.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = rows.slice(0, 8).map((r) => {
+      const obi = Number(r.obi_proxy ?? r.obi_l5 ?? 0);
+      return `<tr style="border-top:1px solid rgba(148,163,184,.12)"><td style="padding:4px;font-weight:700">${esc(r.symbol || "")}</td><td style="padding:4px">${esc(r.shock_severity || "LOW")}</td><td style="padding:4px">${esc(r.direction || "NEUTRAL")}</td><td class="mono ${chgClass(obi)}" style="padding:4px">${obi > 0 ? "+" : ""}${fmtNum(obi, 2)}</td><td class="mono" style="padding:4px">${fmtNum(r.spread_expansion_ratio ?? 1, 2)}x</td><td style="padding:4px;opacity:.85">${esc(r.label_tr || "")}</td></tr>`;
+    }).join("");
+  }
+
+  async function loadMicrostructureRadar(symbolOverride = null, silent = true) {
+    const panel = ensureMicrostructurePanel();
+    if (!panel) return;
+    const inp = panel.querySelector('[data-ms="sym-input"]');
+    const sym = String(symbolOverride || inp?.value || state.activeSymbol || "THYAO").toUpperCase().replace(/[^A-Z0-9]/g, "") || "THYAO";
+    if (inp) inp.value = sym;
+    try {
+      const [depth, shocks] = await Promise.all([
+        api(`/api/microstructure/depth/${encodeURIComponent(sym)}?levels=10`),
+        api("/api/microstructure/shocks?limit=8&min_severity=LOW")
+      ]);
+      renderMicrostructureDepth(depth);
+      renderMicrostructureShocks(shocks);
+      if (!silent) toast(`${sym} mikro-yapı derinlik verisi güncellendi`, "success");
+    } catch (err) {
+      if (!silent) toast(`Mikro-yapı hatası: ${err.message}`, "error");
+    }
+  }
+
+  function initMicrostructureRadar() {
+    const panel = ensureMicrostructurePanel();
+    if (!panel) return;
+    const btn = panel.querySelector('[data-ms="refresh-btn"]');
+    const inp = panel.querySelector('[data-ms="sym-input"]');
+    btn?.addEventListener("click", () => loadMicrostructureRadar(inp?.value, false));
+    inp?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") loadMicrostructureRadar(inp?.value, false);
+    });
+    loadMicrostructureRadar(state.activeSymbol || "THYAO", true);
+  }
+
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v7.33";
+    if (hdrVer) hdrVer.textContent = "v7.34";
     const tgScheme = tg?.initData ? tg?.colorScheme : null;
     const savedTheme = localStorage.getItem("bistq_theme") || tgScheme || "dark";
     applyTheme(savedTheme);
@@ -4928,6 +5036,7 @@
     refreshViopHedge();
     initExecImpactSimulator();
     initSignalCalibrationMatrix();
+    initMicrostructureRadar();
 
     const cached = readMarketCache();
     if (cached) {
