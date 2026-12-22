@@ -207,10 +207,10 @@
         "bist_bot/data/base.py",
         "bist_bot/indicators/technical.py"
       ],
-      "status": "IN_PROGRESS",
+      "status": "COMPLETED",
       "priority": 15,
       "auto_generated": true,
-      "last_version": "7.35"
+      "last_version": "7.36"
     },
     {
       "id": "EPIC-16",
@@ -756,6 +756,24 @@
         "bist_bot/strategy/scoring.py",
         "bist_bot/web/app.js",
         "bist_bot/web/index.html"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-15"
+    },
+    {
+      "version": "7.36",
+      "date": "2026-12-22",
+      "tier": "MAJOR",
+      "goal": "v7.36: Mikro-Yapı (LOB) Likidite Koruma ve Radar Entegrasyonu — EPIC-15 kapsamında LOB derinlik dengesi ve likidite şoku verileri Risk Manager boyutlandırmasına ve AlphaEngine sinyal elemesine entegre edildi; canlı derin",
+      "files": [
+        "bist_bot/alpha_engine.py",
+        "bist_bot/api/app.py",
+        "bist_bot/microstructure.py",
+        "bist_bot/risk/manager.py",
+        "bist_bot/strategy/scoring.py",
+        "bist_bot/web/app.js",
+        "bist_bot/web/index.html",
+        "tests/test_microstructure.py"
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-15"

@@ -26,6 +26,7 @@ class TradePlan:
     max_risk_try: float
     estimated_commission_try: float
     sizing_note_tr: str
+    micro_multiplier: float = 1.0
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -43,6 +44,7 @@ def build_trade_plan(
     regime_multiplier: float = 1.0,
     config: RiskConfig | None = None,
     regime: Any | None = None,
+    micro_multiplier: float = 1.0,
 ) -> TradePlan:
     """Compute ATR + structure-aware Stop-Loss, TP1/TP2, and fixed-fractional BIST lot size."""
     cfg = config or RiskConfig()
@@ -103,7 +105,7 @@ def build_trade_plan(
 
     # Dynamic Volatility Targeting scaling factor
     vol_target_scale = min(1.0, 0.035 / (atr_v / entry)) if entry > 0 else 1.0
-    eff_risk_pct = cfg.risk_per_trade_pct * eff_regime_mult * vol_target_scale
+    eff_risk_pct = cfg.risk_per_trade_pct * eff_regime_mult * vol_target_scale * micro_multiplier
     risk_budget_try = equity_try * (eff_risk_pct / 100.0)
     shares_by_risk = int(risk_budget_try // risk_per_share)
 
@@ -123,6 +125,8 @@ def build_trade_plan(
     )
     if nearest_resistance is not None and nearest_resistance < tp1:
         note += f" Dikkat: ₺{nearest_resistance:.2f} direnci TP1 öncesinde yer alıyor."
+    if micro_multiplier < 0.95:
+        note += f" [Likidite Koruması: %{micro_multiplier*100:.0f} boyutlandırma]"
 
     return TradePlan(
         entry_price=round(entry, 2),
@@ -142,4 +146,5 @@ def build_trade_plan(
         max_risk_try=actual_risk_try,
         estimated_commission_try=est_comm,
         sizing_note_tr=note,
+        micro_multiplier=round(micro_multiplier, 2),
     )

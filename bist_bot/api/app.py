@@ -581,7 +581,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.35",
+            "ui_version": "7.36",
         }
 
     @app.get("/api/health")
@@ -592,7 +592,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.35",
+            "ui_version": "7.36",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -880,6 +880,14 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         df_map = {k: v.df for k, v in raw.items()}
         rec = engine.get_recommendation(summary["positions"], summary["total_equity"], regime, viop_px, df_map, bench.df)
         return {"chat_id": cid, "recommendation": rec.__dict__, "regime": regime.state, "vol_regime": regime.vol_regime}
+
+    @app.get("/api/microstructure/radar")
+    def api_microstructure_radar(demo: bool = Query(False), limit: int = 10) -> dict[str, Any]:
+        """Scan all stocks for liquidity shocks and extreme OBI/VOI imbalances."""
+        rt = settings_store.load()
+        data = bist_screener.screen_all(equity_try=portfolio.get_summary()["total_equity"], risk_per_trade_pct=rt.risk_per_trade_pct, demo=demo)
+        shocks = scan_liquidity_shocks(data.get("items", []), min_severity="LOW", limit=limit)
+        return {"shocks": shocks, "count": len(shocks), "timestamp": datetime.now(ZoneInfo("Europe/Istanbul")).isoformat()}
 
     @app.get("/api/microstructure/depth/{symbol}")
     def api_microstructure_depth(

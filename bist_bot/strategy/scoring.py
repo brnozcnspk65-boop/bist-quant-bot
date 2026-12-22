@@ -540,6 +540,7 @@ def score_symbol(
         regime_multiplier=regime_mult,
         config=risk_cfg,
         regime=regime,
+        micro_multiplier=float(micro_proxy.get("liquidity_shock", {}).get("liquidity_multiplier", 1.0)),
     )
 
     sig, sig_tr = classify_signal(
