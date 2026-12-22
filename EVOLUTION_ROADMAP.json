@@ -220,9 +220,10 @@
         "bist_bot/backtest/portfolio_engine.py",
         "bist_bot/api/app.py"
       ],
-      "status": "PENDING",
+      "status": "COMPLETED",
       "priority": 16,
-      "auto_generated": true
+      "auto_generated": true,
+      "last_version": "7.37"
     },
     {
       "id": "EPIC-17",
@@ -777,6 +778,24 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-15"
+    },
+    {
+      "version": "7.37",
+      "date": "2026-12-22",
+      "tier": "MAJOR",
+      "goal": "EPIC-16: Kurumsal Stres Testi ve VaR/ES Motoru — 2008 Küresel Kriz, 2020 COVID-19, Kur/Faiz Şoku, Likidite Kuruması ve Stagflasyon senaryolarını içeren kurumsal stres testi motoru, Student-t şişman kuyruk (fat-tail) ve k",
+      "files": [
+        "bist_bot/api/app.py",
+        "bist_bot/backtest/portfolio_engine.py",
+        "bist_bot/risk/__init__.py",
+        "bist_bot/risk/portfolio_risk.py",
+        "bist_bot/risk/stress_test.py",
+        "bist_bot/web/app.js",
+        "bist_bot/web/index.html",
+        "tests/test_stress_test.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-16"
     }
   ]
 }

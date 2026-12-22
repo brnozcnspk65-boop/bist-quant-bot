@@ -13,7 +13,7 @@ from bist_bot.backtest.market_impact import simulate_order_execution
 from bist_bot.config import BotConfig, DEFAULT_CONFIG
 from bist_bot.indicators.technical import compute_indicators
 from bist_bot.risk.manager import build_trade_plan
-from bist_bot.risk.portfolio_risk import run_monte_carlo
+from bist_bot.risk.portfolio_risk import compute_tail_risk_summary, run_monte_carlo
 from bist_bot.settings_store import RuntimeSettings
 from bist_bot.strategy.mean_reversion import score_mean_reversion
 from bist_bot.strategy.scoring import score_bar
@@ -51,6 +51,11 @@ class PortfolioBacktestResult:
     algo_mode: str = "INSTANT"
     avg_slippage_bps: float = 0.0
     total_impact_cost_try: float = 0.0
+    var_95: float = 0.0
+    var_99: float = 0.0
+    es_95: float = 0.0
+    es_99: float = 0.0
+    stress_summary: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -510,6 +515,7 @@ def run_portfolio_backtest(
         for s, v in sorted(symbol_pnl.items(), key=lambda kv: kv[1], reverse=True)[:8]
     ]
     mc = run_monte_carlo(trades, initial_capital=initial_capital, simulations=1000)
+    stress_summary = compute_tail_risk_summary(rets, portfolio_value=final_equity, horizon_days=1)
 
     return PortfolioBacktestResult(
         universe_name=universe_name,
@@ -541,6 +547,11 @@ def run_portfolio_backtest(
         algo_mode=algo_norm,
         avg_slippage_bps=round(float(np.mean(impact_slip_bps_list)) if impact_slip_bps_list else (slip * 10_000.0), 2),
         total_impact_cost_try=round(impact_cost_total_try, 2),
+        var_95=float(stress_summary.get("var_95_pct", 0.0)),
+        var_99=float(stress_summary.get("var_99_pct", 0.0)),
+        es_95=float(stress_summary.get("es_95_pct", 0.0)),
+        es_99=float(stress_summary.get("es_99_pct", 0.0)),
+        stress_summary=stress_summary,
     )
 
 

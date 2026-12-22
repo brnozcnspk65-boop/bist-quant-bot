@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=7360" />
+  <link rel="stylesheet" href="/static/styles.css?v=7370" />
   <script defer src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -77,7 +77,7 @@
         </span>
         <div class="brand-row">
           <h1 class="brand-title">BIST Quant</h1>
-          <span class="brand-ver mono" id="hdr-ver">v7.36</span>
+          <span class="brand-ver mono" id="hdr-ver">v7.37</span>
         </div>
         <span class="brand-count mono" id="hdr-count" title="Aktif BIST enstrümanı">649</span>
       </div>
@@ -795,7 +795,7 @@
       <div id="tool-settings" class="tool-pane tool-stack hidden">
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">Sistem Altyapısı &amp; Mobil Uygulama (v7.36)</h3>
+            <h3 class="card-title">Sistem Altyapısı &amp; Mobil Uygulama (v7.37)</h3>
             <button id="btn-pwa-install" class="btn btn-buy btn-sm hidden" type="button">Telefona Kur</button>
           </div>
           <div class="sys-strip">
@@ -1019,6 +1019,53 @@
           </div>
         </div>
 
+        <div class="card" id="stress-test-card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Kurumsal Stres Testi &amp; Kara Kuğu</h3>
+              <span id="stress-summary" style="font-size:12px;opacity:.75">Tarihsel kriz senaryoları, Student-t fat-tail &amp; korelasyon şoku</span>
+            </div>
+            <div class="inline-row" style="gap:6px;flex-wrap:wrap">
+              <select id="stress-dist" class="btn btn-secondary btn-sm" style="padding:4px 8px" aria-label="Dağılım modeli">
+                <option value="student_t">Student-t (Şişman Kuyruk)</option>
+                <option value="normal">Normal (Gaussian)</option>
+              </select>
+              <select id="stress-corr" class="btn btn-secondary btn-sm" style="padding:4px 8px" aria-label="Korelasyon şoku">
+                <option value="0.0">Korelasyon +0%</option>
+                <option value="0.35" selected>Korelasyon +35%</option>
+                <option value="0.60">Korelasyon +60%</option>
+              </select>
+              <button id="btn-run-stress" class="btn btn-primary btn-sm" type="button">Stres Testi</button>
+            </div>
+          </div>
+          <div class="kpi-grid" id="stress-var-grid" style="margin:10px 0">
+            <div class="kpi-tile"><span>VaR %95 (10G)</span><strong id="st-var95" class="mono">—</strong></div>
+            <div class="kpi-tile"><span>ES / CVaR %95</span><strong id="st-es95" class="mono">—</strong></div>
+            <div class="kpi-tile"><span>VaR %99 (10G)</span><strong id="st-var99" class="mono neg">—</strong></div>
+            <div class="kpi-tile"><span>ES / CVaR %99</span><strong id="st-es99" class="mono neg">—</strong></div>
+          </div>
+          <div id="stress-meta-bar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px;margin-bottom:8px;opacity:.85">
+            <span id="stress-badge" class="macro-risk-badge tone-caution">Hazır</span>
+            <span id="stress-tail-note">Kriz senaryolarını ve Student-t MC simülasyonunu çalıştırın.</span>
+          </div>
+          <div style="overflow-x:auto">
+            <table style="width:100%;border-collapse:collapse;font-size:12px" aria-label="Tarihsel kriz senaryo tablosu">
+              <thead>
+                <tr style="opacity:.7;text-align:left;border-bottom:1px solid rgba(148,163,184,.2)">
+                  <th style="padding:6px 4px">Senaryo</th>
+                  <th style="padding:6px 4px">BIST</th>
+                  <th style="padding:6px 4px">Kur</th>
+                  <th style="padding:6px 4px">Brüt Kayıp</th>
+                  <th style="padding:6px 4px">VIOP Hedge</th>
+                  <th style="padding:6px 4px">Net Kayıp</th>
+                </tr>
+              </thead>
+              <tbody id="stress-scenarios-tbody"><tr><td colspan="6" style="padding:8px 4px;text-align:center;opacity:.6">Veri bekleniyor…</td></tr></tbody>
+            </table>
+          </div>
+          <div id="stress-component-var" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;font-size:11px"></div>
+        </div>
+
         <div class="card">
           <div class="card-header">
             <h3 class="card-title">Risk &amp; Strateji Ayarları</h3>
@@ -1074,6 +1121,6 @@
     </button>
   </nav>
 
-  <script defer src="/static/app.js?v=7360"></script>
+  <script defer src="/static/app.js?v=7370"></script>
 </body>
 </html>
