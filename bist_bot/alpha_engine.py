@@ -160,10 +160,18 @@ def _classify_stage1_candidate(
         best_notes.append(
             f"Karne kalibrasyon penaltısı %{delta_pct:.0f} (Setup {setup_mult:.2f}x, Sektör {sec_mult:.2f}x{cal_extra})"
         )
-    # Microstructure & Liquidity Shock Guard (v7.35)
+    # Microstructure & Liquidity Shock Guard (v7.36)
     obi = float(it.get("obi_l5") or 0.0)
-    if obi >= 0.7:
-        best_notes.append("🔥 Order Flow Support (Güçlü Alıcı Yığılması)")
+    shock_sev = str(it.get("liquidity_shock_severity") or "NONE")
+    if obi >= 0.65:
+        best_notes.append("🔥 LOB Support (Güçlü Alıcı Yığılması)")
+        best_val += 4.0
+    elif obi <= -0.65:
+        best_notes.append("⚠️ LOB Resistance (Satıcı Baskısı)")
+        best_val -= 6.0
+    if shock_sev in ("HIGH", "CRITICAL"):
+        best_val -= 15.0
+        best_notes.append(f"🛑 Kritik Likidite Şoku ({shock_sev})")
 
     # Catalyst & quality bonuses (BIST100, dividend star, KAP catalyst power & drift momentum)
     tier_bonus = 6.0 if it.get("is_bist100") else (3.0 if sub == "STARS" else 0.0)
@@ -705,7 +713,7 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
     reg = alpha_data.get("regime") or {}
     cal = alpha_data.get("calibration") or {}
     lines = [
-        "💎 <b>BIST QUANT v7.35 — AI ALTIN FIRSATLAR</b>",
+        "💎 <b>BIST QUANT v7.36 — AI ALTIN FIRSATLAR</b>",
         f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",

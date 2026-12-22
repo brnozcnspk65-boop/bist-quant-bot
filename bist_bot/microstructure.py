@@ -192,6 +192,7 @@ class LiquidityShock:
     score: float        # 0..100
     flags: list[str] = field(default_factory=list)
     summary_tr: str = "Normal likidite koşulları"
+    liquidity_multiplier: float = 1.0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -274,6 +275,9 @@ def detect_liquidity_shock(
 
     detected = severity in ("MEDIUM", "HIGH", "CRITICAL") or bool(flags)
     summary_tr = "; ".join(reasons_tr) if reasons_tr else "Normal likidite koşulları"
+    m_map = {"NONE": 1.0, "LOW": 0.9, "MEDIUM": 0.75, "HIGH": 0.45, "CRITICAL": 0.15}
+    l_mult = m_map.get(severity, 1.0)
+    if direction == "VACUUM": l_mult *= 0.5
     return LiquidityShock(
         detected=detected,
         severity=severity,
@@ -281,6 +285,7 @@ def detect_liquidity_shock(
         score=score,
         flags=flags,
         summary_tr=summary_tr,
+        liquidity_multiplier=round(float(l_mult), 2),
     )
 
 

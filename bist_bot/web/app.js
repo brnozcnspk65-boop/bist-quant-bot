@@ -5,7 +5,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v735";
+  const CACHE_KEY = "bistq_mkt_v736";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
 
   let _bootDismissed = false;
@@ -1373,6 +1373,21 @@
     updateQuickCounts();
     applyFiltersAndRender(true);
     if (state.view === "tools") renderSectors();
+    renderLOBDepthBar(data);
+  }
+
+  function renderLOBDepthBar(data) {
+    const container = $("#m-lob-depth-bar");
+    if (!container) return;
+    const items = data?.items || [];
+    const obi = items.length ? (num(items[0].obi_l5, 0)) : 0;
+    const pct = 50 + (obi * 50);
+    container.innerHTML = `
+      <div class="lob-depth-track">
+        <div class="lob-depth-fill" style="width:${pct}%"></div>
+        <div class="lob-depth-label mono">Piyasa OBI: ${obi > 0 ? '+' : ''}${fmtNum(obi, 2)}</div>
+      </div>
+    `;
   }
 
   async function loadMarketData(forceRefresh = false, silent = false, attempt = 0) {
@@ -5026,7 +5041,7 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v7.35";
+    if (hdrVer) hdrVer.textContent = "v7.36";
     const tgScheme = tg?.initData ? tg?.colorScheme : null;
     const savedTheme = localStorage.getItem("bistq_theme") || tgScheme || "dark";
     applyTheme(savedTheme);

@@ -113,6 +113,7 @@ def test_liquidity_shock_detection():
     assert shock.detected is True
     assert shock.severity in ("HIGH", "CRITICAL")
     assert shock.direction == "VACUUM"
+    assert shock.liquidity_multiplier <= 0.5
     assert "SPREAD_BLOWOUT" in shock.flags
     assert "EXTREME_ASK_IMBALANCE" in shock.flags
 
