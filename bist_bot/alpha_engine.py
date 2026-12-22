@@ -17,6 +17,7 @@ Stage 2 (Top 14 -> Top 5 "AI Altın Fırsatlar"):
 from __future__ import annotations
 
 import os
+import pandas as pd
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -159,6 +160,11 @@ def _classify_stage1_candidate(
         best_notes.append(
             f"Karne kalibrasyon penaltısı %{delta_pct:.0f} (Setup {setup_mult:.2f}x, Sektör {sec_mult:.2f}x{cal_extra})"
         )
+    # Microstructure & Liquidity Shock Guard (v7.35)
+    obi = float(it.get("obi_l5") or 0.0)
+    if obi >= 0.7:
+        best_notes.append("🔥 Order Flow Support (Güçlü Alıcı Yığılması)")
+
     # Catalyst & quality bonuses (BIST100, dividend star, KAP catalyst power & drift momentum)
     tier_bonus = 6.0 if it.get("is_bist100") else (3.0 if sub == "STARS" else 0.0)
     catalyst_bonus = 3.0 if it.get("dividend_star") else 0.0
@@ -223,6 +229,14 @@ class AlphaEngine:
             force_refresh=force_refresh and not demo,
             demo=demo,
         )
+        # Microstructure Liquidity Shock Filter (v7.35)
+        from bist_bot.microstructure import estimate_ohlcv_microstructure_proxy
+        for it in scr_data.get("items", []):
+            ms_p = estimate_ohlcv_microstructure_proxy(pd.DataFrame([it]))
+            it["obi_l5"] = ms_p.get("obi_proxy", 0.0)
+            it["liquidity_shock_severity"] = ms_p.get("liquidity_shock", {}).get("severity", "NONE")
+            if it["liquidity_shock_severity"] in ("HIGH", "CRITICAL"):
+                it["safety_risk"] = True
         items = scr_data.get("items") or []
         regime = scr_data.get("regime") or {}
         regime_state = str(regime.get("state") or "CAUTION").upper()
@@ -691,7 +705,7 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
     reg = alpha_data.get("regime") or {}
     cal = alpha_data.get("calibration") or {}
     lines = [
-        "💎 <b>BIST QUANT v7.34 — AI ALTIN FIRSATLAR</b>",
+        "💎 <b>BIST QUANT v7.35 — AI ALTIN FIRSATLAR</b>",
         f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",

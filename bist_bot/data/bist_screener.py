@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from bist_bot.config import BotConfig, DEFAULT_CONFIG
+from bist_bot.data.base import OrderBookSnapshot
 from bist_bot.data.demo_provider import DemoMarketDataProvider
 from bist_bot.data.yahoo_provider import YahooFinanceProvider, _is_bist_session_open
 from bist_bot.strategy.regime import MarketRegime, evaluate_market_regime
@@ -1730,6 +1731,14 @@ class LivePatchedMarketProvider:
     def __init__(self, base_provider: YahooFinanceProvider | Any, screener: AllBistScreener) -> None:
         self._base = base_provider
         self._screener = screener
+
+    def get_order_book(self, symbol: str) -> OrderBookSnapshot | None:
+        """Fetch live depth or synthesize from latest patched bar."""
+        clean = symbol.strip().upper().replace(".IS", "")
+        res = self.get_ohlcv(clean, timeframe="1d", force_refresh=False)
+        if res.df.empty: return None
+        from bist_bot.microstructure import synthesize_lob_from_ohlcv
+        return synthesize_lob_from_ohlcv(clean, res.df)
 
     def get_ohlcv(
         self,

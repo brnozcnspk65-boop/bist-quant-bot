@@ -42,6 +42,7 @@ class PillarBreakdown:
     volume: float            # -100..+100
     structure: float         # -100..+100
     relative_strength: float # -100..+100
+    microstructure: float    # -100..+100
 
 
 @dataclass
@@ -309,12 +310,19 @@ def score_bar(
         warnings.append(f"XU100 endeksine göre negatif ayrışma (20g RS %{rs20:.1f})")
     rs_s = float(np.clip(rs_s, -100.0, 100.0))
 
+    # 6. MICROSTRUCTURE PILLAR (v7.35)
+    ms_proxy = estimate_ohlcv_microstructure_proxy(ind.iloc[max(0, idx-30):idx+1] if idx == -1 else ind.iloc[:idx+1])
+    ms_s = float(np.clip(ms_proxy.get("score_adjustment", 0.0) * 15.0, -100.0, 100.0))
+    if ms_proxy.get("liquidity_shock", {}).get("detected"):
+        warnings.append(f"Likidite Şoku Uyarısı: {ms_proxy['liquidity_shock'].get('summary_tr')}")
+
     composite = (
         trend_s * w.trend
         + mom_s * w.momentum
         + vol_s * w.volume
         + struct_s * w.structure
         + rs_s * w.relative_strength
+        + ms_s * 0.15
     )
     composite = round(float(np.clip(composite, -100.0, 100.0)), 1)
 
@@ -324,6 +332,7 @@ def score_bar(
         volume=round(vol_s, 1),
         structure=round(struct_s, 1),
         relative_strength=round(rs_s, 1),
+        microstructure=round(ms_s, 1),
     )
     return composite, pillars, reasons, warnings
 
