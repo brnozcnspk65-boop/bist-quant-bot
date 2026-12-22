@@ -5,7 +5,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v734";
+  const CACHE_KEY = "bistq_mkt_v735";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
 
   let _bootDismissed = false;
@@ -4980,6 +4980,18 @@
     }).join("");
   }
 
+  async function updateMicroMonitor() {
+    try {
+      const data = await api("/api/microstructure/monitor?limit=5");
+      const top = data.items?.[0];
+      const el = $("#m-obi-top");
+      if (el && top) {
+        el.textContent = `OBI: ${top.obi > 0 ? "+" : ""}${top.obi} (${top.symbol})`;
+        el.className = `obi-pill mono ${top.obi > 0.4 ? "pos" : (top.obi < -0.4 ? "neg" : "")}`;
+      }
+    } catch(e) {}
+  }
+
   async function loadMicrostructureRadar(symbolOverride = null, silent = true) {
     const panel = ensureMicrostructurePanel();
     if (!panel) return;
@@ -5014,7 +5026,7 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v7.34";
+    if (hdrVer) hdrVer.textContent = "v7.35";
     const tgScheme = tg?.initData ? tg?.colorScheme : null;
     const savedTheme = localStorage.getItem("bistq_theme") || tgScheme || "dark";
     applyTheme(savedTheme);
@@ -5032,6 +5044,8 @@
     loadSystemHealth();
     loadSubscriptions();
     loadEvolutionStatus();
+    updateMicroMonitor();
+    setInterval(() => updateMicroMonitor(), 30000);
     loadLocalFavNotes();
     refreshViopHedge();
     initExecImpactSimulator();

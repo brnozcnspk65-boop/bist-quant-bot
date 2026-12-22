@@ -210,7 +210,7 @@
       "status": "IN_PROGRESS",
       "priority": 15,
       "auto_generated": true,
-      "last_version": "7.34"
+      "last_version": "7.35"
     },
     {
       "id": "EPIC-16",
@@ -740,6 +740,22 @@
         "bist_bot/strategy/scoring.py",
         "bist_bot/web/app.js",
         "tests/test_microstructure.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-15"
+    },
+    {
+      "version": "7.35",
+      "date": "2026-12-22",
+      "tier": "MAJOR",
+      "goal": "BIST Mikro-Yapı (LOB) Entegrasyonu ve v7.35 Yükseltmesi — Alpha Engine ve UI katmanına emir defteri dengesizliği (OBI) ve likidite şoku kontrolleri entegre edildi. Scoring motoruna mikro-yapı pillar'ı eklenerek volatilit",
+      "files": [
+        "bist_bot/alpha_engine.py",
+        "bist_bot/api/app.py",
+        "bist_bot/data/bist_screener.py",
+        "bist_bot/strategy/scoring.py",
+        "bist_bot/web/app.js",
+        "bist_bot/web/index.html"
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-15"

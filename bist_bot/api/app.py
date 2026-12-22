@@ -581,7 +581,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.34",
+            "ui_version": "7.35",
         }
 
     @app.get("/api/health")
@@ -592,7 +592,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.34",
+            "ui_version": "7.35",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -1546,6 +1546,23 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
                 "X-Accel-Buffering": "no",
             },
         )
+
+    @app.get("/api/microstructure/monitor")
+    def api_micro_monitor(limit: int = 10, demo: bool = False) -> dict[str, Any]:
+        rt = settings_store.load()
+        pf_eq = portfolio.get_summary()["total_equity"]
+        scr = bist_screener.screen_all(equity_try=pf_eq, risk_per_trade_pct=rt.risk_per_trade_pct, force_refresh=not demo, demo=demo)
+        items = scr.get("items") or []
+        sorted_items = sorted(items, key=lambda x: abs(float(x.get("obi_l5") or 0.0)), reverse=True)
+        top_obi = sorted_items[:limit]
+        return {
+            "timestamp": datetime.now(ZoneInfo("Europe/Istanbul")).isoformat(),
+            "items": [{
+                "symbol": x["symbol"],
+                "obi": round(float(x.get("obi_l5") or 0.0), 3),
+                "shock": x.get("liquidity_shock_severity", "NONE")
+            } for x in top_obi]
+        }
 
     @app.get("/api/quote/{symbol}")
     def api_quote(
