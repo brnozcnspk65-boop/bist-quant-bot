@@ -5,7 +5,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v736";
+  const CACHE_KEY = "bistq_mkt_v737";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
 
   let _bootDismissed = false;
@@ -3679,6 +3679,82 @@
       .join("");
   }
 
+  function renderStressTestReport(rep) {
+    if (!rep) return;
+    const mc = rep.monte_carlo || {};
+    if ($("#st-var95")) $("#st-var95").textContent = mc.var_95_pct !== undefined ? `-%${fmtNum(mc.var_95_pct, 2)} (${fmtMoney(mc.var_95_try || 0, true)})` : "—";
+    if ($("#st-es95")) $("#st-es95").textContent = mc.es_95_pct !== undefined ? `-%${fmtNum(mc.es_95_pct, 2)} (${fmtMoney(mc.es_95_try || 0, true)})` : "—";
+    if ($("#st-var99")) $("#st-var99").textContent = mc.var_99_pct !== undefined ? `-%${fmtNum(mc.var_99_pct, 2)} (${fmtMoney(mc.var_99_try || 0, true)})` : "—";
+    if ($("#st-es99")) $("#st-es99").textContent = mc.es_99_pct !== undefined ? `-%${fmtNum(mc.es_99_pct, 2)} (${fmtMoney(mc.es_99_try || 0, true)})` : "—";
+    if ($("#stress-summary") && rep.summary_tr) $("#stress-summary").textContent = rep.summary_tr;
+
+    const badge = $("#stress-badge");
+    if (badge) {
+      const r = String(rep.risk_rating || "MODERATE").toUpperCase();
+      badge.textContent = r;
+      badge.className = `macro-risk-badge ${r === "EXTREME" || r === "HIGH" ? "tone-bear" : (r === "LOW" ? "tone-bull" : "tone-caution")}`;
+    }
+    const tailNote = $("#stress-tail-note");
+    if (tailNote) {
+      const cmp = rep.fat_tail_comparison || {};
+      const extra = num(cmp.es_99_diff_pct, 0);
+      tailNote.textContent = `${rep.source === "benchmark_fallback" ? "Örnek BIST30 sepeti · " : ""}Model: ${String(mc.distribution || "student_t").toUpperCase()} · Fat-Tail ES99 Farkı: ${extra >= 0 ? "+" : ""}${fmtNum(extra, 2)} puan · Kuyruk ≥%10 Kayıp: %${fmtNum(mc.prob_loss_10_pct || 0, 1)}`;
+    }
+
+    const tbody = $("#stress-scenarios-tbody");
+    if (tbody) {
+      const list = Array.isArray(rep.scenarios) ? rep.scenarios : [];
+      tbody.innerHTML = list.length ? list.map((s) => {
+        const netCls = num(s.net_loss_pct, 0) >= 25 ? "neg" : (num(s.net_loss_pct, 0) >= 12 ? "" : "pos");
+        return `<tr style="border-bottom:1px solid rgba(148,163,184,.12)">
+          <td style="padding:6px 4px"><strong>${esc(s.name_tr || s.scenario_id)}</strong></td>
+          <td style="padding:6px 4px" class="mono neg">${fmtNum(s.equity_shock_pct, 0)}%</td>
+          <td style="padding:6px 4px" class="mono">${num(s.fx_shock_pct, 0) >= 0 ? "+" : ""}${fmtNum(s.fx_shock_pct, 0)}%</td>
+          <td style="padding:6px 4px" class="mono neg">-${fmtMoney(s.gross_loss_try || 0, true)} (-%${fmtNum(s.gross_loss_pct || 0, 1)})</td>
+          <td style="padding:6px 4px" class="mono pos">+${fmtMoney(s.viop_hedge_pnl_try || 0, true)}</td>
+          <td style="padding:6px 4px" class="mono ${netCls}">-${fmtMoney(s.net_loss_try || 0, true)} (-%${fmtNum(s.net_loss_pct || 0, 1)})</td>
+        </tr>`;
+      }).join("") : `<tr><td colspan="6" style="padding:8px 4px;text-align:center;opacity:.6">Senaryo sonucu yok.</td></tr>`;
+    }
+
+    const cvarEl = $("#stress-component-var");
+    if (cvarEl) {
+      const comps = Array.isArray(rep.component_var) ? rep.component_var.slice(0, 8) : [];
+      cvarEl.innerHTML = comps.map((c) => `<span class="fx-chip mono"><strong>${esc(c.symbol)}</strong> %${fmtNum(c.contribution_pct, 1)}</span>`).join("");
+    }
+  }
+
+  async function runStressTestUI() {
+    const btn = $("#btn-run-stress");
+    if (btn) { btn.disabled = true; btn.textContent = "Hesaplanıyor…"; }
+    try {
+      const dist = $("#stress-dist")?.value || "student_t";
+      const corr = parseFloat($("#stress-corr")?.value || "0.35");
+      const rep = await api("/api/risk/stress-test", {
+        method: "POST",
+        body: JSON.stringify({
+          chat_id: state.chatId || "default",
+          distribution: dist,
+          correlation_shock: Number.isFinite(corr) ? corr : 0.35,
+          simulations: 1500,
+          horizon_days: 10,
+          use_benchmark_if_empty: true
+        })
+      });
+      renderStressTestReport(rep);
+    } catch (err) {
+      if ($("#stress-summary")) $("#stress-summary").textContent = `Stres testi hatası: ${err.message || err}`;
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "Stres Testi"; }
+    }
+  }
+
+  document.addEventListener("click", (e) => {
+    if (e.target && e.target.closest && e.target.closest("#btn-run-stress")) {
+      runStressTestUI();
+    }
+  });
+
   function renderBacktestOutput(res, label) {
     const m = res?.backtest || res?.portfolio_backtest || res?.walk_forward || res?.metrics || res?.summary || res || {};
     const kpis = $("#bt-kpis");
@@ -3705,7 +3781,9 @@
           <div class="kpi-tile"><span>Max Düşüş (DD)</span><strong class="neg">-${fmtNum(Math.abs(dd || 0), 2)}%</strong></div>
           <div class="kpi-tile"><span>Sharpe Oranı</span><strong>${sharpe !== null ? fmtNum(sharpe, 2) : "—"}</strong></div>
           <div class="kpi-tile"><span>İşlem Sayısı</span><strong>${trades !== null ? fmtInt(trades) : "—"}</strong></div>
-          <div class="kpi-tile"><span>${ppf ? "Nakit PPF Getirisi" : "Bitiş Sermayesi"}</span><strong>${ppf ? esc(fmtMoney(ppf)) : (fin !== null ? esc(fmtMoney(fin)) : "—")}</strong></div>`;
+          <div class="kpi-tile"><span>${ppf ? "Nakit PPF Getirisi" : "Bitiş Sermayesi"}</span><strong>${ppf ? esc(fmtMoney(ppf)) : (fin !== null ? esc(fmtMoney(fin)) : "—")}</strong></div>
+          ${m.var_95 !== undefined ? `<div class="kpi-tile"><span>VaR %95 / %99</span><strong class="neg">-%${fmtNum(m.var_95, 2)} / -%${fmtNum(m.var_99, 2)}</strong></div>` : ""}
+          ${m.es_95 !== undefined ? `<div class="kpi-tile"><span>ES (CVaR) %95 / %99</span><strong class="neg">-%${fmtNum(m.es_95, 2)} / -%${fmtNum(m.es_99, 2)}</strong></div>` : ""}`;
       }
     }
 
@@ -5041,7 +5119,7 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v7.36";
+    if (hdrVer) hdrVer.textContent = "v7.37";
     const tgScheme = tg?.initData ? tg?.colorScheme : null;
     const savedTheme = localStorage.getItem("bistq_theme") || tgScheme || "dark";
     applyTheme(savedTheme);

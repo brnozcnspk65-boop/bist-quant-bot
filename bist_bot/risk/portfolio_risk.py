@@ -256,6 +256,39 @@ def run_monte_carlo(
     )
 
 
+def compute_tail_risk_summary(
+    returns: pd.Series | np.ndarray | list[float],
+    portfolio_value: float = 250_000.0,
+    horizon_days: int = 1,
+) -> dict[str, Any]:
+    """Compute VaR/ES (CVaR) summary across Historical, Normal & Cornish-Fisher methods."""
+    from bist_bot.risk.stress_test import compute_var_es
+
+    hist = compute_var_es(returns, method="historical", horizon_days=horizon_days, portfolio_value=portfolio_value)
+    norm = compute_var_es(returns, method="parametric_normal", horizon_days=horizon_days, portfolio_value=portfolio_value)
+    cf = compute_var_es(returns, method="cornish_fisher", horizon_days=horizon_days, portfolio_value=portfolio_value)
+    return {
+        "horizon_days": int(horizon_days),
+        "var_95_pct": hist.var_95_pct,
+        "var_99_pct": hist.var_99_pct,
+        "es_95_pct": hist.es_95_pct,
+        "es_99_pct": hist.es_99_pct,
+        "var_95_try": hist.var_95_try,
+        "var_99_try": hist.var_99_try,
+        "es_95_try": hist.es_95_try,
+        "es_99_try": hist.es_99_try,
+        "skewness": hist.skewness,
+        "excess_kurtosis": hist.excess_kurtosis,
+        "daily_vol_pct": hist.daily_vol_pct,
+        "annual_vol_pct": hist.annual_vol_pct,
+        "methods": {
+            "historical": hist.to_dict(),
+            "parametric_normal": norm.to_dict(),
+            "cornish_fisher": cf.to_dict(),
+        },
+    }
+
+
 def generate_portfolio_rebalance_plan(
     positions: list[dict[str, Any]],
     total_equity: float,

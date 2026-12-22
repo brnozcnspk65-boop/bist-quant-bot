@@ -65,6 +65,7 @@ from bist_bot.notifications.telegram_bot import InteractiveTelegramBot
 from bist_bot.paper.portfolio import PaperPortfolio
 from bist_bot.reporting.eod_report import build_eod_report, screener_items_to_csv, signals_to_csv
 from bist_bot.risk.portfolio_risk import check_correlation_guard, compute_correlation_matrix, run_monte_carlo
+from bist_bot.risk.stress_test import list_stress_scenarios, run_portfolio_stress_test
 from bist_bot.settings_store import SettingsStore
 from bist_bot.signal_tracker import SignalTracker
 from bist_bot.strategy.regime import evaluate_market_regime, get_cached_global_macro
@@ -130,6 +131,24 @@ class MonteCarloRequest(BaseModel):
     period: str = Field("2y")
     initial_capital: float = Field(250_000.0, gt=1000)
     simulations: int = Field(1000, ge=100, le=5000)
+    demo: bool = False
+
+
+class StressTestRequest(BaseModel):
+    chat_id: str | None = None
+    custom_weights: dict[str, float] | None = None
+    portfolio_value: float = Field(250_000.0, gt=0)
+    cash: float | None = None
+    scenario_ids: list[str] | None = None
+    distribution: str = Field("student_t", pattern="^(student_t|normal)$")
+    df: float = Field(5.0, gt=2.2, le=50.0)
+    correlation_shock: float = Field(0.35, ge=0.0, le=0.95)
+    jump_prob: float = Field(0.02, ge=0.0, le=0.25)
+    simulations: int = Field(1500, ge=200, le=10000)
+    horizon_days: int = Field(10, ge=1, le=60)
+    viop_short_contracts: int | None = Field(None, ge=0)
+    viop_price: float | None = Field(None, gt=0)
+    use_benchmark_if_empty: bool = True
     demo: bool = False
 
 
@@ -581,7 +600,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.36",
+            "ui_version": "7.37",
         }
 
     @app.get("/api/health")
@@ -592,7 +611,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.36",
+            "ui_version": "7.37",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -758,6 +777,107 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         engine = VIOPHedgingEngine()
         rec = engine.get_recommendation(summ["positions"], summ["total_equity"], regime, viop_price, ohlcv_map, bench.df)
         return rec.__dict__
+
+    @app.get("/api/risk/stress-scenarios")
+    def api_stress_scenarios() -> dict[str, Any]:
+        scenarios = list_stress_scenarios()
+        return {
+            "count": len(scenarios),
+            "distributions": ["student_t", "normal"],
+            "var_methods": ["historical", "parametric_normal", "cornish_fisher", "monte_carlo"],
+            "scenarios": scenarios,
+        }
+
+    @app.post("/api/risk/stress-test")
+    def api_stress_test(req: StressTestRequest) -> dict[str, Any]:
+        prov = _get_provider(req.demo)
+        source = "portfolio"
+        positions: list[dict[str, Any]] = []
+        cash_val = 0.0
+        viop_contracts = int(req.viop_short_contracts or 0)
+        viop_px = float(req.viop_price or 0.0)
+
+        if req.custom_weights:
+            source = "custom_weights"
+            total_w = sum(max(0.0, float(v)) for v in req.custom_weights.values())
+            if total_w <= 0:
+                raise HTTPException(status_code=400, detail="custom_weights pozitif değerler içermelidir.")
+            for sym, raw_w in req.custom_weights.items():
+                w = max(0.0, float(raw_w)) / total_w
+                if w <= 0:
+                    continue
+                clean_s = normalize_symbol(sym)
+                val = req.portfolio_value * w
+                positions.append({
+                    "symbol": clean_s,
+                    "shares": 100,
+                    "last_price": val / 100.0,
+                    "market_value": val,
+                })
+            cash_val = float(req.cash or 0.0)
+        else:
+            summ = portfolio.get_summary(chat_id=req.chat_id)
+            positions = list(summ.get("positions") or [])
+            cash_val = float(summ.get("cash", 0.0)) if req.cash is None else float(req.cash)
+            if req.viop_short_contracts is None:
+                viop_contracts = sum(int(v.get("contracts") or 0) for v in (summ.get("viop_positions") or []))
+            if viop_px <= 0 and summ.get("viop_positions"):
+                viop_px = float(summ["viop_positions"][0].get("last_price") or 0.0)
+
+            if not positions and req.use_benchmark_if_empty:
+                source = "benchmark_fallback"
+                b_weights = {"THYAO": 0.25, "GARAN": 0.20, "ASELS": 0.20, "TUPRS": 0.15, "BIMAS": 0.20}
+                base_cap = float(summ.get("total_equity") or req.portfolio_value)
+                for sym, w in b_weights.items():
+                    val = base_cap * w
+                    positions.append({"symbol": sym, "shares": 100, "last_price": val / 100.0, "market_value": val})
+                cash_val = 0.0
+
+        bench_df = None
+        try:
+            bench_df = prov.get_benchmark(timeframe="1d").df
+        except Exception:
+            bench_df = None
+
+        if viop_px <= 0:
+            try:
+                viop_data = prov.get_ohlcv("XU0301!", timeframe="1d", period="5d")
+                if not viop_data.df.empty:
+                    viop_px = float(viop_data.df["Close"].iloc[-1])
+            except Exception:
+                viop_px = 0.0
+            if viop_px <= 0 and bench_df is not None and not bench_df.empty:
+                viop_px = float(bench_df["Close"].iloc[-1]) * 1.1
+            elif viop_px <= 0:
+                viop_px = 10_500.0
+
+        ohlcv_map: dict[str, Any] = {}
+        for p in positions:
+            sym = p["symbol"]
+            try:
+                ohlcv_map[sym] = prov.get_ohlcv(sym, timeframe="1d", period="1y").df
+            except Exception:
+                continue
+
+        report = run_portfolio_stress_test(
+            positions=positions,
+            ohlcv_map=ohlcv_map,
+            benchmark_df=bench_df,
+            cash=cash_val,
+            viop_short_contracts=viop_contracts,
+            viop_price=viop_px,
+            scenario_ids=req.scenario_ids,
+            distribution=req.distribution,
+            df=req.df,
+            correlation_shock=req.correlation_shock,
+            jump_prob=req.jump_prob,
+            simulations=req.simulations,
+            horizon_days=req.horizon_days,
+        )
+        out = report.to_dict()
+        out["source"] = source
+        out["demo"] = bool(req.demo)
+        return out
 
     @app.get("/api/settings")
     def get_settings() -> dict[str, Any]:
