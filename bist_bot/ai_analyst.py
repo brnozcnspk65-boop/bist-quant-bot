@@ -95,6 +95,13 @@ def _build_quant_narrative(report: dict[str, Any], regime: dict[str, Any] | None
     elif rel_1m is not None and abs(float(rel_1m)) > 2.0:
         bullets.append(f"⚡ Sektör Göreceli Performans: Sektör ortalamasına göre 1 aylık rölatif getiri %{float(rel_1m):+.1f}.")
 
+    # 2. Market Sentiment & Social Buzz Confluence
+    sent = report.get("sentiment") or {}
+    if sent and sent.get("divergence_type") in ("BULLISH_DIVERGENCE", "BEARISH_EUPHORIA"):
+        bullets.append(f"🧠 Piyasa Duyarlılığı: {sent.get('divergence_label_tr', '')} (Skor {float(sent.get('sentiment_score') or 0.0):+.0f}, Vızıltı {float(sent.get('buzz_volume') or 50.0):.0f}/100).")
+    elif sent and abs(float(sent.get("sentiment_score") or 0.0)) >= 25.0:
+        bullets.append(f"🧠 Sosyal & Piyasa Algısı: {sent.get('sentiment_label', 'Nötr')} (Skor {float(sent.get('sentiment_score') or 0.0):+.0f}, FOMO {float(sent.get('retail_fomo_score') or 0.0):.0f}/100).")
+
     # 2. Valuation & Fundamentals
     pe = fund.get("pe_ratio")
     pb = fund.get("pb_ratio")

@@ -58,6 +58,10 @@ from bist_bot.microstructure import (
     scan_liquidity_shocks,
     synthesize_lob_from_ohlcv,
 )
+from bist_bot.sentiment import (
+    analyze_stock_sentiment,
+    scan_market_sentiment,
+)
 from bist_bot.ml.cross_sectional_ranker import build_cross_sectional_leaderboard
 from bist_bot.ml.drift_monitor import get_active_drift_meta_state
 from bist_bot.ml.meta_labeler import evaluate_meta_probability
@@ -647,7 +651,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.38",
+            "ui_version": "7.39",
         }
 
     @app.get("/api/health")
@@ -658,7 +662,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.38",
+            "ui_version": "7.39",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -1436,6 +1440,36 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         if "calibration" not in card:
             card["calibration"] = signal_tracker.get_performance_calibration_multipliers()
         return card
+
+    @app.get("/api/sentiment/symbol/{symbol}")
+    def api_sentiment_symbol(symbol: str, demo: bool = False) -> dict[str, Any]:
+        clean = normalize_symbol(symbol)
+        scr = bist_screener.screen_all(demo=demo, force_refresh=False)
+        item = next((it for it in scr.get("items", []) if it.get("symbol") == clean), {})
+        chg = float(item.get("change_pct") or 0.0)
+        rvol = float(item.get("rvol") or 1.0)
+        kap = float(item.get("kap_catalyst_score") or 0.0)
+        res = analyze_stock_sentiment(clean, price_chg_pct=chg, rvol=rvol, kap_score=kap)
+        return res.to_dict()
+
+    @app.get("/api/sentiment/scan")
+    def api_sentiment_scan(limit: int = Query(50, ge=5, le=200), demo: bool = False) -> dict[str, Any]:
+        scr = bist_screener.screen_all(demo=demo, force_refresh=False)
+        items = scr.get("items", [])
+        return scan_market_sentiment(items, min_divergence_strength=10.0, limit=limit)
+
+    @app.get("/api/sentiment/divergences")
+    def api_sentiment_divergences(min_strength: float = Query(25.0, ge=0.0, le=90.0), demo: bool = False) -> dict[str, Any]:
+        scr = bist_screener.screen_all(demo=demo, force_refresh=False)
+        items = scr.get("items", [])
+        scan_res = scan_market_sentiment(items, min_divergence_strength=min_strength, limit=60)
+        return {
+            "as_of": scan_res.get("as_of"),
+            "market_sentiment_index": scan_res.get("market_sentiment_index"),
+            "bullish_divergences": scan_res.get("bullish_divergences", []),
+            "bearish_euphoria_traps": scan_res.get("bearish_euphoria_traps", []),
+            "total_divergences": len(scan_res.get("bullish_divergences", [])) + len(scan_res.get("bearish_euphoria_traps", [])),
+        }
 
     @app.get("/api/signals/calibration")
     def api_signals_calibration(

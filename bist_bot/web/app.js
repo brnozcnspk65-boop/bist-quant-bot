@@ -5,7 +5,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v738";
+  const CACHE_KEY = "bistq_mkt_v739";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
 
   let _bootDismissed = false;
@@ -5085,6 +5085,50 @@
     } catch(e) {}
   }
 
+  async function loadSentimentRadar(silent = true) {
+    const card = $("#sentiment-radar-card");
+    if (!card) return;
+    try {
+      const data = await api("/api/sentiment/divergences?min_strength=20.0");
+      const mktBadge = $("#sentiment-mkt-badge");
+      const bullDivEl = $("#st-bull-divs");
+      const bearTrapEl = $("#st-bear-traps");
+      const tbody = $("#sentiment-divergence-tbody");
+      const mktIdx = Number(data.market_sentiment_index ?? 0);
+      if (mktBadge) {
+        mktBadge.textContent = `Endeks: ${mktIdx > 0 ? "+" : ""}${fmtNum(mktIdx, 1)}`;
+        mktBadge.className = `regime-pill mono ${mktIdx > 15 ? "pos" : (mktIdx < -15 ? "neg" : "")}`;
+      }
+      const bulls = data.bullish_divergences || [];
+      const bears = data.bearish_euphoria_traps || [];
+      if (bullDivEl) bullDivEl.textContent = `${bulls.length} hisse`;
+      if (bearTrapEl) bearTrapEl.textContent = `${bears.length} hisse`;
+      const combined = [...bulls, ...bears];
+      if (tbody) {
+        if (!combined.length) {
+          tbody.innerHTML = '<tr><td colspan="6" style="padding:8px;text-align:center;opacity:.65">Sapma tespit edilmedi; piyasa ve algı dengeli.</td></tr>';
+        } else {
+          tbody.innerHTML = combined.slice(0, 15).map(row => {
+            const isBull = row.divergence_type === "BULLISH_DIVERGENCE";
+            const sc = Number(row.sentiment_score ?? 0);
+            const chg = Number(row.price_chg_pct ?? 0);
+            const badgeCls = isBull ? "pos" : "neg";
+            return `<tr style="border-top:1px solid rgba(148,163,184,.12)"><td style="padding:4px;font-weight:700">${esc(row.symbol)}</td><td class="mono ${chgClass(chg)}" style="padding:4px">${chg > 0 ? "+" : ""}${fmtNum(chg, 2)}%</td><td style="padding:4px"><span class="mono ${badgeCls}" style="font-weight:600">${esc(row.divergence_label_tr || "Sapma")}</span></td><td class="mono ${chgClass(sc)}" style="padding:4px">${sc > 0 ? "+" : ""}${fmtNum(sc, 0)}</td><td class="mono" style="padding:4px">${fmtNum(row.buzz_volume ?? 50, 0)} / ${fmtNum(row.retail_fomo_score ?? 0, 0)}</td><td style="padding:4px;opacity:.85;font-size:10.5px">${esc((row.signals || [])[0] || "")}</td></tr>`;
+          }).join("");
+        }
+      }
+      if (!silent) toast("Duyarlılık & sapma radarı güncellendi", "success");
+    } catch(err) {
+      if (!silent) toast(`Duyarlılık hatası: ${err.message}`, "error");
+    }
+  }
+
+  function initSentimentRadar() {
+    const btn = $("#btn-refresh-sentiment");
+    btn?.addEventListener("click", () => loadSentimentRadar(false));
+    loadSentimentRadar(true);
+  }
+
   async function loadMicrostructureRadar(symbolOverride = null, silent = true) {
     const panel = ensureMicrostructurePanel();
     if (!panel) return;
@@ -5119,7 +5163,7 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v7.38";
+    if (hdrVer) hdrVer.textContent = "v7.39";
     const tgScheme = tg?.initData ? tg?.colorScheme : null;
     const savedTheme = localStorage.getItem("bistq_theme") || tgScheme || "dark";
     applyTheme(savedTheme);
@@ -5144,6 +5188,7 @@
     initExecImpactSimulator();
     initSignalCalibrationMatrix();
     initMicrostructureRadar();
+    initSentimentRadar();
 
     const cached = readMarketCache();
     if (cached) {
