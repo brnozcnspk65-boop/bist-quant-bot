@@ -465,6 +465,200 @@ class EvolutionEngine:
             "trades": trades_tot,
         }
 
+    def run_bayesian_optimization(
+        self,
+        df_map: dict[str, Any] | None = None,
+        provider: MarketDataProvider | None = None,
+        settings_store: SettingsStore | None = None,
+        symbols: list[str] | None = None,
+        symbol: str | None = None,
+        period: str = "2y",
+        n_trials: int = 12,
+        n_folds: int = 3,
+        mode: str = "rolling",
+        purge_bars: int = 5,
+        embargo_bars: int = 5,
+        backend: str = "auto",
+        include_weights: bool = True,
+        min_wfe: float = 0.40,
+        min_dsr: float = 0.50,
+        max_pbo_proxy: float = 0.60,
+        min_stability: float = 0.45,
+        min_oos_return_pct: float = 0.0,
+        min_oos_trades: int = 3,
+        min_improvement: float = 0.25,
+        apply_winner: bool = True,
+        seed: int = 42,
+    ) -> dict[str, Any]:
+        """Run Bayesian optimization with Purged/Embargo dynamic Walk-Forward overfitting gate."""
+        from bist_bot.backtest.bayesian_optimizer import run_dynamic_walk_forward
+
+        bench_df = None
+        local_map: dict[str, Any] = {}
+        if isinstance(df_map, dict) and df_map:
+            local_map = {k: v for k, v in df_map.items() if v is not None and len(v) > 0}
+        elif provider is not None:
+            target_syms = [symbol] if symbol else (list(symbols) if symbols else DEFAULT_BENCHMARK_SYMBOLS[:4])
+            try:
+                b_res = provider.get_benchmark(timeframe="1d", period=period)
+                bench_df = b_res.df if b_res is not None and not b_res.df.empty else None
+            except Exception:
+                bench_df = None
+            for sym in target_syms:
+                try:
+                    s_res = provider.get_ohlcv(sym, timeframe="1d", period=period)
+                    if s_res is not None and not s_res.df.empty:
+                        local_map[sym] = s_res.df
+                except Exception:
+                    continue
+        if not local_map:
+            raise ValueError("Bayesyen optimizasyon için geçerli OHLCV verisi bulunamadı.")
+
+        wf = run_dynamic_walk_forward(
+            ohlcv_map=local_map,
+            benchmark_df=bench_df,
+            n_folds=n_folds,
+            mode=mode,
+            purge_bars=purge_bars,
+            embargo_bars=embargo_bars,
+            n_trials=n_trials,
+            backend=backend,
+            include_weights=include_weights,
+            min_wfe=min_wfe,
+            min_dsr=min_dsr,
+            max_pbo_proxy=max_pbo_proxy,
+            min_stability=min_stability,
+            min_oos_return_pct=min_oos_return_pct,
+            min_oos_trades=min_oos_trades,
+            seed=seed,
+            config=self.config,
+        )
+
+        champ = self.get_active_champion()
+        champ_fit = float(champ.get("fitness_score") or 0.0)
+        rec = dict(wf.recommended_params)
+        cand_atr = round(_clamp(float(rec.get("atr_stop_multiplier", champ.get("atr_stop_multiplier", 2.0))), 1.4, 3.0), 2)
+        cand_buy = round(_clamp(float(rec.get("buy_threshold", champ.get("buy_threshold", 42.0))), 30.0, 58.0), 1)
+        cand_trail = round(_clamp(float(rec.get("trailing_stop_pct", champ.get("trailing_stop_pct", 4.0))), 2.5, 6.5), 2)
+        cand_weights = _normalize_weights(
+            {k: rec.get(k, champ.get("weights", {}).get(k, DEFAULT_WEIGHTS[k])) for k in WEIGHT_KEYS}
+            if include_weights
+            else champ.get("weights", DEFAULT_WEIGHTS)
+        )
+
+        oos_fit = _compute_fitness(wf.avg_oos_return_pct, wf.avg_oos_sharpe, wf.avg_oos_max_dd_pct)
+        is_fit = _compute_fitness(wf.avg_is_return_pct, wf.avg_is_sharpe, wf.avg_oos_max_dd_pct)
+        comp_fit = round(0.70 * oos_fit + 0.30 * is_fit, 2)
+        gate_passed = bool(wf.gate_report.get("passed", False))
+        is_fresh = champ_fit == 0.0
+        beats_champ = is_fresh or (comp_fit >= champ_fit + float(min_improvement))
+
+        reasons = list(wf.gate_report.get("reasons_tr", []))
+        if not beats_champ:
+            reasons.append(
+                f"Aday skor ({comp_fit:.2f}) aktif şampiyon eşiğini ({champ_fit + float(min_improvement):.2f}) geçemedi."
+            )
+
+        promoted = False
+        new_champion: dict[str, Any] | None = None
+        if apply_winner and gate_passed and beats_champ:
+            new_ver = _bump_patch_version(str(champ.get("genome_version") or "6.3.0"))
+            now = time.time()
+            note = (
+                f"Bayesyen/{wf.backend_used} WF onaylı ({wf.mode}, purge={wf.purge_bars}, "
+                f"embargo={wf.embargo_bars}, WFE={wf.wfe_ratio:.2f}, DSR={wf.deflated_sharpe:.2f}, "
+                f"PBO={wf.pbo_proxy:.2f}, stab={wf.parameter_stability:.2f})"
+            )
+            self.db.execute("UPDATE strategy_genomes SET status = 'ARCHIVED' WHERE status = 'CHAMPION'")
+            self.db.execute(
+                """
+                INSERT INTO strategy_genomes
+                (genome_version, atr_stop_multiplier, buy_threshold, trailing_stop_pct, weights_json,
+                 fitness_score, oos_fitness, return_pct, sharpe_ratio, max_drawdown_pct, status, notes, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CHAMPION', ?, ?)
+                """,
+                (
+                    new_ver,
+                    cand_atr,
+                    cand_buy,
+                    cand_trail,
+                    json.dumps(cand_weights),
+                    comp_fit,
+                    oos_fit,
+                    float(wf.avg_oos_return_pct),
+                    float(wf.avg_oos_sharpe),
+                    float(wf.avg_oos_max_dd_pct),
+                    note,
+                    now,
+                ),
+            )
+            payload = {
+                "genome_version": new_ver,
+                "atr_stop_multiplier": cand_atr,
+                "buy_threshold": cand_buy,
+                "trailing_stop_pct": cand_trail,
+                "weights": cand_weights,
+                "weights_json": json.dumps(cand_weights),
+                "fitness_score": comp_fit,
+                "oos_fitness": oos_fit,
+                "return_pct": float(wf.avg_oos_return_pct),
+                "sharpe_ratio": float(wf.avg_oos_sharpe),
+                "max_drawdown_pct": float(wf.avg_oos_max_dd_pct),
+                "notes": note,
+            }
+            try:
+                self.genome_json_path.parent.mkdir(parents=True, exist_ok=True)
+                self.genome_json_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+            except Exception:
+                pass
+            if settings_store is not None:
+                try:
+                    if hasattr(settings_store, "update"):
+                        settings_store.update({"atr_stop_multiplier": cand_atr, **cand_weights})
+                except Exception:
+                    pass
+            new_champion = self.get_active_champion()
+            promoted = True
+            reasons.append(f"Yeni şampiyon genom {new_ver} aktif edildi.")
+
+        status = "PROMOTED" if promoted else ("REJECTED" if apply_winner else "DRY_RUN")
+        return {
+            "status": status,
+            "promoted": promoted,
+            "gate_passed": gate_passed,
+            "beats_champion": beats_champ,
+            "promotion_reasons": reasons,
+            "backend_used": wf.backend_used,
+            "previous_champion": champ,
+            "new_champion": new_champion,
+            "candidate_params": {
+                "atr_stop_multiplier": cand_atr,
+                "buy_threshold": cand_buy,
+                "trailing_stop_pct": cand_trail,
+                "weights": cand_weights,
+            },
+            "candidate_metrics": {
+                "composite_fitness": comp_fit,
+                "is_fitness": is_fit,
+                "oos_fitness": oos_fit,
+                "wfe_ratio": wf.wfe_ratio,
+                "deflated_sharpe": wf.deflated_sharpe,
+                "pbo_proxy": wf.pbo_proxy,
+                "parameter_stability": wf.parameter_stability,
+                "avg_oos_return_pct": wf.avg_oos_return_pct,
+                "avg_oos_sharpe": wf.avg_oos_sharpe,
+                "avg_oos_max_dd_pct": wf.avg_oos_max_dd_pct,
+                "total_oos_trades": wf.total_oos_trades,
+            },
+            "walk_forward": wf.to_dict(),
+            "symbols_used": list(local_map.keys()),
+            "mode": wf.mode,
+            "purge_bars": wf.purge_bars,
+            "embargo_bars": wf.embargo_bars,
+            "n_trials": int(n_trials),
+            "n_folds": wf.folds_count,
+        }
+
     def _drift_state_json_path(self) -> Path:
         return self.genome_json_path.parent / "ml_drift_state.json"
 

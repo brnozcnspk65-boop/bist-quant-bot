@@ -110,12 +110,37 @@ def run_portfolio_backtest(
     use_market_impact: bool = False,
     algo_mode: str = "INSTANT",
     num_slices: int = 8,
+    atr_stop_multiplier: float | None = None,
+    tp1_r_multiple: float | None = None,
+    tp2_r_multiple: float | None = None,
+    strategy_weights_override: dict[str, float] | None = None,
 ) -> PortfolioBacktestResult:
     """Run synchronized dual-strategy BIST portfolio simulation with Cash PPF yield & correlation guard."""
+    from copy import deepcopy
+
+    from bist_bot.config import StrategyWeights
+
     cfg = config or DEFAULT_CONFIG
     rt = settings or RuntimeSettings()
-    risk_cfg = rt.to_risk_config(cfg.risk) if settings else cfg.risk
-    weights = rt.to_strategy_weights() if settings else cfg.weights
+    risk_cfg = deepcopy(rt.to_risk_config(cfg.risk) if settings else cfg.risk)
+    weights = deepcopy(rt.to_strategy_weights() if settings else cfg.weights)
+    if atr_stop_multiplier is not None:
+        risk_cfg.atr_stop_multiplier = max(0.5, float(atr_stop_multiplier))
+    if tp1_r_multiple is not None:
+        risk_cfg.tp1_r_multiple = max(0.5, float(tp1_r_multiple))
+    if tp2_r_multiple is not None:
+        risk_cfg.tp2_r_multiple = max(risk_cfg.tp1_r_multiple + 0.25, float(tp2_r_multiple))
+    if isinstance(strategy_weights_override, dict) and strategy_weights_override:
+        raw_w = {
+            "trend": float(strategy_weights_override.get("weight_trend", strategy_weights_override.get("trend", weights.trend))),
+            "momentum": float(strategy_weights_override.get("weight_momentum", strategy_weights_override.get("momentum", weights.momentum))),
+            "volume": float(strategy_weights_override.get("weight_volume", strategy_weights_override.get("volume", weights.volume))),
+            "structure": float(strategy_weights_override.get("weight_structure", strategy_weights_override.get("structure", weights.structure))),
+            "relative_strength": float(strategy_weights_override.get("weight_relative_strength", strategy_weights_override.get("relative_strength", weights.relative_strength))),
+        }
+        clamped = {k: max(0.05, min(0.55, v)) for k, v in raw_w.items()}
+        total_w = sum(clamped.values()) or 1.0
+        weights = StrategyWeights(**{k: v / total_w for k, v in clamped.items()})
 
     if benchmark_df is None or len(benchmark_df) < 90:
         raise ValueError("Portföy backtesti için yeterli XU100 benchmark verisi yok.")

@@ -89,9 +89,24 @@ def run_backtest(
     use_market_impact: bool = False,
     algo_mode: str = "INSTANT",
     num_slices: int = 8,
+    atr_stop_multiplier: float | None = None,
+    tp1_r_multiple: float | None = None,
+    tp2_r_multiple: float | None = None,
+    trail_atr_multiplier: float = 2.5,
 ) -> BacktestResult:
     """Execute an event-driven bar-by-bar backtest on a single BIST stock."""
     cfg = config or DEFAULT_CONFIG
+    if atr_stop_multiplier is not None or tp1_r_multiple is not None or tp2_r_multiple is not None:
+        from copy import deepcopy
+
+        cfg = deepcopy(cfg)
+        if atr_stop_multiplier is not None:
+            cfg.risk.atr_stop_multiplier = max(0.5, float(atr_stop_multiplier))
+        if tp1_r_multiple is not None:
+            cfg.risk.tp1_r_multiple = max(0.5, float(tp1_r_multiple))
+        if tp2_r_multiple is not None:
+            cfg.risk.tp2_r_multiple = max(cfg.risk.tp1_r_multiple + 0.25, float(tp2_r_multiple))
+    eff_trail_mult = max(1.0, float(trail_atr_multiplier))
     ind = precomputed_ind if precomputed_ind is not None else compute_indicators(df, benchmark_df=benchmark_df)
 
     # Pre-compute benchmark EMA50/EMA200 for zero-lookahead daily regime gating
@@ -303,9 +318,9 @@ def run_backtest(
                     # Move stop to breakeven (+0.2% buffer)
                     pos_stop = max(pos_stop, round(pos_entry_price * 1.002, 2))
 
-                # Let remaining 60% runner ride secular BIST trends via SuperTrend & 2.5x ATR trail
+                # Let remaining 60% runner ride secular BIST trends via SuperTrend & ATR trail
                 if pos_shares > 0 and pos_tp1_hit:
-                    atr_trail = close_p - 2.5 * atr_p
+                    atr_trail = close_p - eff_trail_mult * atr_p
                     st_trail = st_line if st_dir == 1 else atr_trail
                     pos_stop = max(pos_stop, round(min(atr_trail, st_trail) if high_p < pos_tp2 else max(atr_trail, st_trail), 2))
 

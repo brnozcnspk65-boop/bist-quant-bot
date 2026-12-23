@@ -233,9 +233,10 @@
         "bist_bot/evolution.py",
         "bist_bot/backtest/engine.py"
       ],
-      "status": "PENDING",
+      "status": "COMPLETED",
       "priority": 17,
-      "auto_generated": true
+      "auto_generated": true,
+      "last_version": "7.38"
     },
     {
       "id": "EPIC-18",
@@ -247,6 +248,62 @@
       ],
       "status": "PENDING",
       "priority": 18,
+      "auto_generated": true
+    },
+    {
+      "id": "EPIC-19",
+      "title": "Kurumsal Emir Yönetim Sistemi (OMS/EMS), Canlı Broker Mutabakatı & TCA İcra Analitiği",
+      "description": "Simülasyon aşamasından üretim düzeyinde icra yönetimine geçiş için idempotent emir yaşam döngüsü (NEW, PARTIALLY_FILLED, FILLED, CANCELED, REJECTED), istemci emir kimliği (client_order_id) tekilleştirme, üstel geri çekilmeli yeniden deneme, devre kesici (circuit breaker) ve global kill-switch altyapısı kurulacak. Algolab, Matriks ve Ideal",
+      "target_files": [
+        "bist_bot/brokers/base.py",
+        "bist_bot/brokers/algolab.py",
+        "bist_bot/brokers/matriks.py",
+        "bist_bot/brokers/__init__.py"
+      ],
+      "status": "PENDING",
+      "priority": 19,
+      "auto_generated": true
+    },
+    {
+      "id": "EPIC-20",
+      "title": "Brinson-Fachler Performans Atfı, Faktör Maruziyet Ayrıştırması & Alfa Bozunma (IC Decay) Motoru",
+      "description": "Portföy getirisinin BIST sektörleri ve endeks kıstası (XU100/XU030) karşısında Brinson-Fachler yöntemiyle Tahsis (Allocation), Hisse Seçim (Selection) ve Etkileşim (Interaction) etkilerine ayrıştırılması sağlanacak. Kesitsel faktör skorlarının (Momentum, Değer, Kalite, Boyut, Volatilite) 1, 5, 10, 20 ve 60 iş günlük ileri ufuklardaki Rank",
+      "target_files": [
+        "bist_bot/backtest/portfolio_engine.py",
+        "bist_bot/ml/cross_sectional_ranker.py",
+        "bist_bot/alpha_engine.py",
+        "bist_bot/api/app.py"
+      ],
+      "status": "PENDING",
+      "priority": 20,
+      "auto_generated": true
+    },
+    {
+      "id": "EPIC-21",
+      "title": "Çift Para Birimli (TRY/USD) Reel Getiri, Vergi/Komisyon/BSMV Duyarlı & TMS 29 Normalizasyon Motoru",
+      "description": "Yüksek enflasyon rejiminde nominal TL getirilerinin yarattığı yanılsamayı ortadan kaldırmak için tüm backtest ve portföy eğrileri eşzamanlı olarak nominal TRY, USD bazlı ve TÜFE/altın deflate edilmiş reel getiri serileriyle üretilecek. Aracı kurum komisyonu, Borsa payı, BSMV ve temettü stopajı dahil net-maliyetli CAGR, Sharpe ve Max Drawd",
+      "target_files": [
+        "bist_bot/backtest/engine.py",
+        "bist_bot/backtest/portfolio_engine.py",
+        "bist_bot/data/fundamentals.py",
+        "bist_bot/data/bist_screener.py"
+      ],
+      "status": "PENDING",
+      "priority": 21,
+      "auto_generated": true
+    },
+    {
+      "id": "EPIC-22",
+      "title": "Açıklanabilir Sinyal Katkı Analizi (XAI), Değişmez Karar İzi (Audit Trail) & Doğal Dil Hipotez Laboratuvarı",
+      "description": "Kurumsal denetim ve araştırma hızı için AlphaEngine tarafından üretilen her sinyalin teknik indikatör, kesitsel faktör, rejim ve mikro-yapı bileşenleri bazında puan katkısını ayrıştıran deterministik katkı ağacı (feature attribution) oluşturulacak. Her uyarı, yeniden dengeleme ve model sürümü değişikliği; anlık fiyat, ağırlık vektörü ve g",
+      "target_files": [
+        "bist_bot/ai_analyst.py",
+        "bist_bot/alpha_engine.py",
+        "bist_bot/alerts_store.py",
+        "bist_bot/db.py"
+      ],
+      "status": "PENDING",
+      "priority": 22,
       "auto_generated": true
     }
   ],
@@ -796,6 +853,23 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-16"
+    },
+    {
+      "version": "7.38",
+      "date": "2026-12-23",
+      "tier": "MAJOR",
+      "goal": "Bayesyen Optimizasyon ve Dinamik Walk-Forward Motoru — Optuna TPESampler (ve kurulu olmadığında deterministik NumPy/TPE-surrogate fallback) tabanlı Bayesyen hiperparametre optimizasyon motoru eklendi. Purged/Embargo (rol",
+      "files": [
+        "bist_bot/api/app.py",
+        "bist_bot/backtest/__init__.py",
+        "bist_bot/backtest/bayesian_optimizer.py",
+        "bist_bot/backtest/engine.py",
+        "bist_bot/backtest/portfolio_engine.py",
+        "bist_bot/evolution.py",
+        "tests/test_bayesian_optimizer.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-17"
     }
   ]
 }

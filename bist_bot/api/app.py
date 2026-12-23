@@ -37,6 +37,7 @@ from bist_bot.backtest.market_impact import (
     get_intraday_liquidity_curve,
     simulate_order_execution,
 )
+from bist_bot.backtest.bayesian_optimizer import run_dynamic_walk_forward
 from bist_bot.backtest.portfolio_engine import run_portfolio_backtest, run_walk_forward
 from bist_bot.brokers import list_broker_statuses
 from bist_bot.config import BotConfig, DEFAULT_CONFIG
@@ -306,6 +307,52 @@ class DriftRecalibrateRequest(BaseModel):
     period: str = Field("2y")
     n_folds: int = Field(3, ge=2, le=5)
     force: bool = True
+    demo: bool = False
+
+
+class BayesianOptimizeRequest(BaseModel):
+    symbols: list[str] | None = None
+    symbol: str | None = Field(None, examples=["THYAO"])
+    period: str = Field("2y")
+    n_trials: int = Field(12, ge=4, le=100)
+    n_folds: int = Field(3, ge=2, le=6)
+    mode: str = Field("rolling", pattern="^(rolling|anchored)$")
+    purge_bars: int = Field(5, ge=0, le=60)
+    embargo_bars: int = Field(5, ge=0, le=60)
+    backend: str = Field("auto", pattern="^(auto|optuna|numpy_tpe)$")
+    include_weights: bool = True
+    min_wfe: float = Field(0.40, ge=-1.0, le=2.0)
+    min_dsr: float = Field(0.50, ge=0.0, le=1.0)
+    max_pbo_proxy: float = Field(0.60, ge=0.0, le=1.0)
+    min_stability: float = Field(0.45, ge=0.0, le=1.0)
+    min_oos_return_pct: float = Field(0.0, ge=-50.0, le=100.0)
+    min_oos_trades: int = Field(3, ge=0, le=100)
+    min_improvement: float = Field(0.25, ge=0.0, le=50.0)
+    apply_winner: bool = True
+    seed: int = Field(42)
+    demo: bool = False
+
+
+class DynamicWalkForwardRequest(BaseModel):
+    symbol: str = Field("THYAO", examples=["THYAO"])
+    symbols: list[str] | None = None
+    period: str = Field("2y")
+    n_folds: int = Field(3, ge=2, le=6)
+    mode: str = Field("rolling", pattern="^(rolling|anchored)$")
+    purge_bars: int = Field(5, ge=0, le=60)
+    embargo_bars: int = Field(5, ge=0, le=60)
+    n_trials: int = Field(10, ge=4, le=80)
+    backend: str = Field("auto", pattern="^(auto|optuna|numpy_tpe)$")
+    include_weights: bool = False
+    initial_capital: float = Field(250_000.0, gt=1000)
+    use_regime_filter: bool = True
+    use_market_impact: bool = False
+    algo_mode: str = Field("INSTANT", pattern="^(INSTANT|TWAP|VWAP|instant|twap|vwap)$")
+    min_wfe: float = Field(0.40, ge=-1.0, le=2.0)
+    min_dsr: float = Field(0.50, ge=0.0, le=1.0)
+    max_pbo_proxy: float = Field(0.60, ge=0.0, le=1.0)
+    min_stability: float = Field(0.45, ge=0.0, le=1.0)
+    seed: int = Field(42)
     demo: bool = False
 
 
@@ -600,7 +647,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.37",
+            "ui_version": "7.38",
         }
 
     @app.get("/api/health")
@@ -611,7 +658,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.37",
+            "ui_version": "7.38",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -660,6 +707,76 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             idea_text=(req.idea or req.idea_text),
             auto_merge=req.auto_merge,
         )
+
+    @app.post("/api/evolution/bayesian-optimize")
+    def api_evolution_bayesian_optimize(req: BayesianOptimizeRequest) -> dict[str, Any]:
+        prov = _get_provider(req.demo)
+        clean_syms = [normalize_symbol(s) for s in req.symbols] if req.symbols else None
+        clean_sym = normalize_symbol(req.symbol) if req.symbol else None
+        try:
+            return evolution_engine.run_bayesian_optimization(
+                provider=prov,
+                settings_store=settings_store,
+                symbols=clean_syms,
+                symbol=clean_sym,
+                period=req.period,
+                n_trials=req.n_trials,
+                n_folds=req.n_folds,
+                mode=req.mode,
+                purge_bars=req.purge_bars,
+                embargo_bars=req.embargo_bars,
+                backend=req.backend,
+                include_weights=req.include_weights,
+                min_wfe=req.min_wfe,
+                min_dsr=req.min_dsr,
+                max_pbo_proxy=req.max_pbo_proxy,
+                min_stability=req.min_stability,
+                min_oos_return_pct=req.min_oos_return_pct,
+                min_oos_trades=req.min_oos_trades,
+                min_improvement=req.min_improvement,
+                apply_winner=req.apply_winner,
+                seed=req.seed,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/backtest/dynamic-walk-forward")
+    def api_backtest_dynamic_walk_forward(req: DynamicWalkForwardRequest) -> dict[str, Any]:
+        prov = _get_provider(req.demo)
+        target_syms = [normalize_symbol(s) for s in req.symbols] if req.symbols else [normalize_symbol(req.symbol)]
+        ohlcv_map: dict[str, Any] = {}
+        for sym in target_syms:
+            res = prov.get_ohlcv(sym, timeframe="1d", period=req.period)
+            if res is not None and not res.df.empty:
+                ohlcv_map[sym] = res.df
+        if not ohlcv_map:
+            raise HTTPException(status_code=404, detail="Dinamik Walk-Forward için geçmiş veri alınamadı.")
+        bench = prov.get_benchmark(timeframe="1d", period=req.period) if req.use_regime_filter else None
+        try:
+            wf = run_dynamic_walk_forward(
+                ohlcv_map=ohlcv_map,
+                benchmark_df=bench.df if bench is not None and not bench.df.empty else None,
+                n_folds=req.n_folds,
+                mode=req.mode,
+                purge_bars=req.purge_bars,
+                embargo_bars=req.embargo_bars,
+                n_trials=req.n_trials,
+                backend=req.backend,
+                include_weights=req.include_weights,
+                initial_capital=req.initial_capital,
+                use_regime_filter=req.use_regime_filter,
+                use_market_impact=req.use_market_impact,
+                algo_mode=req.algo_mode,
+                min_wfe=req.min_wfe,
+                min_dsr=req.min_dsr,
+                max_pbo_proxy=req.max_pbo_proxy,
+                min_stability=req.min_stability,
+                seed=req.seed,
+                config=cfg,
+            )
+            return wf.to_dict()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/ml/drift-status")
     def api_ml_drift_status(
