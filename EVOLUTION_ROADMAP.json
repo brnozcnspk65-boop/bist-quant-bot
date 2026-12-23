@@ -246,10 +246,10 @@
         "bist_bot/ai_analyst.py",
         "bist_bot/ml/meta_labeler.py"
       ],
-      "status": "IN_PROGRESS",
+      "status": "COMPLETED",
       "priority": 18,
       "auto_generated": true,
-      "last_version": "7.39"
+      "last_version": "7.40"
     },
     {
       "id": "EPIC-19",
@@ -883,6 +883,23 @@
         "bist_bot/api/app.py",
         "bist_bot/sentiment.py",
         "bist_bot/web/app.js",
+        "bist_bot/web/index.html",
+        "tests/test_sentiment.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-18"
+    },
+    {
+      "version": "7.40",
+      "date": "2026-12-23",
+      "tier": "MAJOR",
+      "goal": "EPIC-18 Duyarlılık Motoru Tam Entegrasyonu — Çok kanallı finansal duyarlılık motoru (KAP haberleri, sosyal medya/perakende akışı ve kurumsal analist kanalları) sosyal ivme (velocity) ve kurumsal-perakende ayrışma metrikl",
+      "files": [
+        "bist_bot/ai_analyst.py",
+        "bist_bot/alpha_engine.py",
+        "bist_bot/api/app.py",
+        "bist_bot/ml/meta_labeler.py",
+        "bist_bot/sentiment.py",
         "bist_bot/web/index.html",
         "tests/test_sentiment.py"
       ],

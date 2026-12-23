@@ -174,17 +174,36 @@ def _classify_stage1_candidate(
         best_val -= 15.0
         best_notes.append(f"🛑 Kritik Likidite Şoku ({shock_sev})")
 
-    # Multi-Channel Sentiment & Price-Sentiment Divergence (v7.39)
-    sent_res = analyze_stock_sentiment(str(it.get("symbol")), price_chg_pct=chg, rvol=rvol, kap_score=float(it.get("kap_catalyst_score") or 0.0))
-    it["sentiment_analysis"] = sent_res.to_dict()
+    # Multi-Channel Sentiment, Social Velocity & Divergence (EPIC-18)
+    sent_headlines = it.get("headlines") or it.get("kap_headlines")
+    sent_social = it.get("social_texts")
+    sent_analyst = it.get("analyst_score")
+    sent_res = analyze_stock_sentiment(
+        str(it.get("symbol")),
+        price_chg_pct=chg,
+        rvol=rvol,
+        kap_score=float(it.get("kap_catalyst_score") or 0.0),
+        headlines=sent_headlines if isinstance(sent_headlines, list) else None,
+        social_texts=sent_social if isinstance(sent_social, list) else None,
+        analyst_score=float(sent_analyst) if sent_analyst is not None else None,
+    )
+    sent_dict = sent_res.to_dict()
+    it["sentiment_analysis"] = sent_dict
+    it["sentiment_score"] = sent_res.sentiment_score
+    it["social_velocity"] = sent_res.social_velocity
+    it["sentiment_divergence_type"] = sent_res.divergence_type
+    it["inst_retail_spread"] = sent_res.inst_retail_spread
     if sent_res.divergence_type == "BULLISH_DIVERGENCE":
-        best_notes.append(f"💎 Boğa Duyarlılık Sapması (+%{sent_res.sentiment_score:.0f} Duyarlılık)")
+        best_notes.append(f"💎 Boğa Duyarlılık Sapması (Skor {sent_res.sentiment_score:+.0f}, Kurumsal-Perakende {sent_res.inst_retail_spread:+.0f})")
         best_val += 4.5
     elif sent_res.divergence_type == "BEARISH_EUPHORIA":
-        best_notes.append("⚠️ Duyarlılık Uyumsuzluğu (Öfori Tuzağı)")
+        best_notes.append(f"⚠️ Duyarlılık Uyumsuzluğu (Öfori Tuzağı, FOMO %{sent_res.retail_fomo_score:.0f})")
         best_val -= 6.5
     elif sent_res.sentiment_score >= 35.0:
         best_val += 2.0
+    if sent_res.social_velocity >= 35.0 and sent_res.sentiment_score > 0:
+        best_val += 1.5
+        best_notes.append(f"Sosyal Momentum İvmesi ({sent_res.social_velocity:+.0f})")
 
     # Catalyst & quality bonuses (BIST100, dividend star, KAP catalyst power & drift momentum)
     tier_bonus = 6.0 if it.get("is_bist100") else (3.0 if sub == "STARS" else 0.0)
@@ -387,6 +406,10 @@ class AlphaEngine:
                 "rsi": round(float(it.get("rsi") or 50.0), 1),
                 "rvol": round(float(it.get("rvol") or 1.0), 2),
                 "sentiment": it.get("sentiment_analysis"),
+                "sentiment_score": it.get("sentiment_score"),
+                "social_velocity": it.get("social_velocity"),
+                "sentiment_divergence_type": it.get("sentiment_divergence_type"),
+                "inst_retail_spread": it.get("inst_retail_spread"),
                 "kap_label_tr": "Nötr",
                 "patterns": [],
                 "ideal_entry_zone": f"₺{px * 0.992:.2f} – ₺{px * 1.008:.2f}",
@@ -428,6 +451,7 @@ class AlphaEngine:
                     cross_alpha_score=ca_score,
                     alpha_decile=ca_decile,
                     drift_state=drift_state,
+                    sentiment_data=it.get("sentiment_analysis"),
                 )
                 markers = detect_chart_markers(ind.tail(90), max_markers=8)
                 recent_markers = markers[-3:] if markers else []
@@ -727,7 +751,7 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
     reg = alpha_data.get("regime") or {}
     cal = alpha_data.get("calibration") or {}
     lines = [
-        "💎 <b>BIST QUANT v7.39 — AI ALTIN FIRSATLAR</b>",
+        "💎 <b>BIST QUANT v7.40 — AI ALTIN FIRSATLAR</b>",
         f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",
