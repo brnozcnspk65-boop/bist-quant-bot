@@ -10,8 +10,6 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from bist_bot.sentiment import analyze_stock_sentiment
-
 
 def is_gemini_configured() -> bool:
     return bool(os.getenv("GEMINI_API_KEY", "").strip())
@@ -98,41 +96,11 @@ def _build_quant_narrative(report: dict[str, Any], regime: dict[str, Any] | None
         bullets.append(f"⚡ Sektör Göreceli Performans: Sektör ortalamasına göre 1 aylık rölatif getiri %{float(rel_1m):+.1f}.")
 
     # 2. Market Sentiment & Social Buzz Confluence
-    sent = report.get("sentiment") or report.get("sentiment_analysis") or {}
-    if not sent:
-        kap_titles = [str(h.get("title") if isinstance(h, dict) else h) for h in (kap.get("headlines") or [])[:8]]
-        sent = analyze_stock_sentiment(
-            sym,
-            price_chg_pct=chg,
-            rvol=float(rvol if rvol is not None else 1.0),
-            kap_score=float(kap.get("catalyst_score") or report.get("kap_catalyst_score") or 0.0),
-            headlines=kap_titles,
-        ).to_dict()
-    s_score = float(sent.get("sentiment_score") or 0.0)
-    s_mom = float(sent.get("sentiment_momentum") or s_score * 0.8)
-    s_buzz = float(sent.get("buzz_volume") or 50.0)
-    s_fomo = float(sent.get("retail_fomo_score") or 0.0)
-    s_inst = float(sent.get("institutional_score") or 0.0)
-    s_div = str(sent.get("divergence_type") or "NONE")
-    s_action = str(sent.get("divergence_action_tr") or "")
-    if s_div == "BULLISH_DIVERGENCE":
-        bullets.append(
-            f"🧠 Duyarlılık Sapması (Boğa): {sent.get('divergence_label_tr', 'Boğa Sapması')} — "
-            f"Skor {s_score:+.0f}, Kurumsal {s_inst:+.0f}, Momentum {s_mom:+.0f}, Vızıltı {s_buzz:.0f}/100 "
-            f"({s_action or 'Fiyat baskılıyken kurumsal ilgi artıyor'})."
-        )
-    elif s_div == "BEARISH_EUPHORIA":
-        bullets.append(
-            f"⚠️ Duyarlılık Uyumsuzluğu (Öfori Tuzağı): {sent.get('divergence_label_tr', 'Öfori Tuzağı')} — "
-            f"Perakende FOMO %{s_fomo:.0f} iken kurumsal destek zayıf ({s_inst:+.0f}), Momentum {s_mom:+.0f}. "
-            f"{s_action or 'Agresif alımdan kaçınılması önerilir'}."
-        )
-    else:
-        bullets.append(
-            f"🧠 Duyarlılık & Sosyal Momentum: {sent.get('sentiment_label', 'NÖTR')} "
-            f"(Skor {s_score:+.0f}, Momentum {s_mom:+.0f}, Kurumsal {s_inst:+.0f}, "
-            f"FOMO {s_fomo:.0f}/100, Vızıltı {s_buzz:.0f}/100)."
-        )
+    sent = report.get("sentiment") or {}
+    if sent and sent.get("divergence_type") in ("BULLISH_DIVERGENCE", "BEARISH_EUPHORIA"):
+        bullets.append(f"🧠 Piyasa Duyarlılığı: {sent.get('divergence_label_tr', '')} (Skor {float(sent.get('sentiment_score') or 0.0):+.0f}, Vızıltı {float(sent.get('buzz_volume') or 50.0):.0f}/100).")
+    elif sent and abs(float(sent.get("sentiment_score") or 0.0)) >= 25.0:
+        bullets.append(f"🧠 Sosyal & Piyasa Algısı: {sent.get('sentiment_label', 'Nötr')} (Skor {float(sent.get('sentiment_score') or 0.0):+.0f}, FOMO {float(sent.get('retail_fomo_score') or 0.0):.0f}/100).")
 
     # 2. Valuation & Fundamentals
     pe = fund.get("pe_ratio")
@@ -230,19 +198,6 @@ def _build_quant_narrative(report: dict[str, Any], regime: dict[str, Any] | None
         "risk_note_tr": risk_note,
         "score": score,
         "signal_tr": sig_tr,
-        "sentiment_summary": {
-            "sentiment_score": round(s_score, 1),
-            "sentiment_label": sent.get("sentiment_label", "NÖTR"),
-            "sentiment_momentum": round(s_mom, 1),
-            "buzz_volume": round(s_buzz, 1),
-            "retail_fomo_score": round(s_fomo, 1),
-            "institutional_score": round(s_inst, 1),
-            "divergence_type": s_div,
-            "divergence_label_tr": sent.get("divergence_label_tr", "Duyarlılık Uyumlu"),
-            "divergence_strength": round(float(sent.get("divergence_strength") or 0.0), 1),
-            "divergence_action_tr": s_action or "Nötr",
-            "sentiment_regime": sent.get("sentiment_regime", "NEUTRAL"),
-        },
         "as_of": datetime.now(ZoneInfo("Europe/Istanbul")).strftime("%Y-%m-%d %H:%M TRT"),
     }
 
@@ -268,20 +223,7 @@ def generate_ai_stock_brief(report: dict[str, Any], regime: dict[str, Any] | Non
     """Generate a concise Turkish AI analyst report (Gemini LLM if key configured, else Quant AI)."""
     import time as _time
 
-    enriched_report = dict(report or {})
-    if not (enriched_report.get("sentiment") or enriched_report.get("sentiment_analysis")):
-        ind = enriched_report.get("indicators") or {}
-        kap = enriched_report.get("kap_catalysts") or {}
-        kap_titles = [str(h.get("title") if isinstance(h, dict) else h) for h in (kap.get("headlines") or [])[:8]]
-        enriched_report["sentiment"] = analyze_stock_sentiment(
-            str(enriched_report.get("symbol") or ""),
-            price_chg_pct=float(enriched_report.get("change_pct") or 0.0),
-            rvol=float(ind.get("rvol") or 1.0),
-            kap_score=float(kap.get("catalyst_score") or enriched_report.get("kap_catalyst_score") or 0.0),
-            headlines=kap_titles,
-        ).to_dict()
-
-    fallback = _build_quant_narrative(enriched_report, regime=regime)
+    fallback = _build_quant_narrative(report, regime=regime)
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         return fallback

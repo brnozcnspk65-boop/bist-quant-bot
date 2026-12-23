@@ -5,7 +5,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v740";
+  const CACHE_KEY = "bistq_mkt_v739";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
 
   let _bootDismissed = false;
@@ -126,175 +126,6 @@
       }
     });
   }
-
-  /* -------------------- EPIC-18 Sentiment & Social Momentum Controller -------------------- */
-  let _lastSentimentScan = null;
-
-  function _sentDivBadge(divType, label) {
-    if (divType === "BULLISH_DIVERGENCE") {
-      return `<span class="regime-pill mono" style="background:rgba(16,185,129,.16);color:#34d399;border:1px solid rgba(16,185,129,.35)">💎 ${esc(label || "Boğa Sapması")}</span>`;
-    }
-    if (divType === "BEARISH_EUPHORIA") {
-      return `<span class="regime-pill mono" style="background:rgba(244,63,94,.16);color:#fb7185;border:1px solid rgba(244,63,94,.35)">⚠️ ${esc(label || "Öfori Tuzağı")}</span>`;
-    }
-    if (divType === "ALIGNED_BULL") {
-      return `<span class="regime-pill mono" style="background:rgba(16,185,129,.1);color:#6ee7b7">↗ ${esc(label || "Pozitif Teyit")}</span>`;
-    }
-    if (divType === "ALIGNED_BEAR") {
-      return `<span class="regime-pill mono" style="background:rgba(244,63,94,.1);color:#fda4af">↘ ${esc(label || "Negatif Teyit")}</span>`;
-    }
-    return `<span style="opacity:.65">${esc(label || "Uyumlu")}</span>`;
-  }
-
-  function renderSentimentRadar(data) {
-    if (!data) return;
-    _lastSentimentScan = data;
-    const mktIdx = num(data.market_sentiment_index, 0);
-    const mktBadge = $("#sentiment-mkt-badge");
-    if (mktBadge) {
-      mktBadge.textContent = `Endeks: ${mktIdx >= 0 ? "+" : ""}${fmtNum(mktIdx, 1)}`;
-      mktBadge.classList.toggle("pos", mktIdx >= 15);
-      mktBadge.classList.toggle("neg", mktIdx <= -15);
-    }
-    const regBadge = $("#sentiment-regime-badge");
-    if (regBadge) {
-      regBadge.textContent = data.market_sentiment_label || "NÖTR";
-      regBadge.className = `macro-risk-badge mono ${mktIdx >= 20 ? "tone-bull" : mktIdx <= -20 ? "tone-bear" : "tone-caution"}`;
-    }
-    const bullEl = $("#st-bull-divs");
-    const bearEl = $("#st-bear-traps");
-    const momEl = $("#st-sent-momentum");
-    const polEl = $("#st-sent-polarity");
-    const bulls = Array.isArray(data.bullish_divergences) ? data.bullish_divergences : [];
-    const bears = Array.isArray(data.bearish_euphoria_traps) ? data.bearish_euphoria_traps : [];
-    if (bullEl) bullEl.textContent = `${data.bullish_divergence_count ?? bulls.length} hisse`;
-    if (bearEl) bearEl.textContent = `${data.bearish_euphoria_count ?? bears.length} hisse`;
-    if (momEl) {
-      const mAvg = num(data.sentiment_momentum_avg, 0);
-      momEl.textContent = `${mAvg >= 0 ? "+" : ""}${fmtNum(mAvg, 1)}`;
-      momEl.className = `stat-val mono ${mAvg > 5 ? "pos" : mAvg < -5 ? "neg" : ""}`;
-    }
-    if (polEl) {
-      const instAvg = num(data.avg_institutional_score, 0);
-      const fomoAvg = num(data.avg_retail_fomo, 0);
-      polEl.textContent = `${instAvg >= 0 ? "+" : ""}${fmtNum(instAvg, 0)} / %${fmtNum(fomoAvg, 0)}`;
-    }
-    const tbody = $("#sentiment-divergence-tbody");
-    if (!tbody) return;
-    const filterSel = $("#sentiment-divergence-filter");
-    const fVal = filterSel ? filterSel.value : "ALL";
-    let rows = [];
-    if (fVal === "BULLISH_DIVERGENCE") rows = bulls;
-    else if (fVal === "BEARISH_EUPHORIA") rows = bears;
-    else rows = [...bulls, ...bears, ...(Array.isArray(data.top_sentiment_items) ? data.top_sentiment_items : [])];
-    const seen = new Set();
-    rows = rows.filter((r) => {
-      const k = String(r?.symbol || "").toUpperCase();
-      if (!k || seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    });
-    if (!rows.length) {
-      tbody.innerHTML = '<tr><td colspan="6" style="padding:8px;text-align:center;opacity:.6">Seçili filtre için duyarlılık sinyali bulunamadı.</td></tr>';
-      return;
-    }
-    tbody.innerHTML = rows.slice(0, 20).map((r) => {
-      const sc = num(r.sentiment_score, 0);
-      const buzz = num(r.buzz_volume, 0);
-      const fomo = num(r.retail_fomo_score, 0);
-      const px = num(r.price, null);
-      const chg = num(r.price_chg_pct, 0);
-      const note = (Array.isArray(r.signals) && r.signals[0]) || r.divergence_action_tr || r.sentiment_label || "";
-      return `<tr style="border-top:1px solid rgba(148,163,184,.12)">
-        <td style="padding:4px;font-weight:700">${esc(r.symbol || "")}</td>
-        <td style="padding:4px" class="mono">${px !== null ? fmtPx(px) : "—"} <span class="${chg >= 0 ? "pos" : "neg"}">(${chg >= 0 ? "+" : ""}${fmtNum(chg, 1)}%)</span></td>
-        <td style="padding:4px">${_sentDivBadge(r.divergence_type, r.divergence_label_tr)}</td>
-        <td style="padding:4px" class="mono ${sc >= 15 ? "pos" : sc <= -15 ? "neg" : ""}">${sc >= 0 ? "+" : ""}${fmtNum(sc, 0)}</td>
-        <td style="padding:4px" class="mono">${fmtNum(buzz, 0)} / %${fmtNum(fomo, 0)}</td>
-        <td style="padding:4px;opacity:.82">${esc(note)}</td>
-      </tr>`;
-    }).join("");
-  }
-
-  function _ensureAnalyzeSentimentStrip() {
-    const analyzeHost = document.querySelector('section.view-panel[id$="analyze"]');
-    if (!analyzeHost) return null;
-    let strip = analyzeHost.querySelector('[data-sent-panel="1"]');
-    if (!strip) {
-      strip = document.createElement("div");
-      strip.className = "card card-stack";
-      strip.setAttribute("data-sent-panel", "1");
-      strip.style.cssText = "margin:10px 0;padding:10px 12px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;border:1px solid rgba(148,163,184,.18)";
-      strip.innerHTML = `
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <span style="font-size:15px">🧠</span>
-          <strong data-sent="title" style="font-size:12px">Duyarlılık &amp; Sosyal Momentum</strong>
-          <span data-sent="badge" class="regime-pill mono">—</span>
-        </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:11px" class="mono">
-          <span data-sent="score">Skor: —</span>
-          <span data-sent="momentum">Mom: —</span>
-          <span data-sent="inst">Kurumsal: —</span>
-          <span data-sent="fomo">FOMO: —</span>
-          <span data-sent="buzz">Vızıltı: —</span>
-        </div>
-      `;
-      analyzeHost.insertBefore(strip, analyzeHost.firstChild);
-    }
-    return strip;
-  }
-
-  async function refreshAnalyzeSentiment(symbol) {
-    const sym = String(symbol || state.activeSymbol || "THYAO").toUpperCase().replace(/\.IS$/i, "");
-    const strip = _ensureAnalyzeSentimentStrip();
-    if (!strip || !sym) return;
-    try {
-      const resp = await fetch(`/api/sentiment/symbol/${encodeURIComponent(sym)}`);
-      if (!resp.ok) return;
-      const d = await resp.json();
-      const titleEl = strip.querySelector('[data-sent="title"]');
-      const badgeEl = strip.querySelector('[data-sent="badge"]');
-      const scEl = strip.querySelector('[data-sent="score"]');
-      const momEl = strip.querySelector('[data-sent="momentum"]');
-      const instEl = strip.querySelector('[data-sent="inst"]');
-      const fomoEl = strip.querySelector('[data-sent="fomo"]');
-      const buzzEl = strip.querySelector('[data-sent="buzz"]');
-      const sc = num(d.sentiment_score, 0);
-      const mom = num(d.sentiment_momentum, 0);
-      const inst = num(d.institutional_score, 0);
-      if (titleEl) titleEl.textContent = `${sym} Duyarlılık`;
-      if (badgeEl) badgeEl.innerHTML = _sentDivBadge(d.divergence_type, d.divergence_label_tr || d.sentiment_label);
-      if (scEl) scEl.textContent = `Skor: ${sc >= 0 ? "+" : ""}${fmtNum(sc, 0)} (${d.sentiment_label || "NÖTR"})`;
-      if (momEl) momEl.textContent = `Mom: ${mom >= 0 ? "+" : ""}${fmtNum(mom, 0)}`;
-      if (instEl) instEl.textContent = `Kurumsal: ${inst >= 0 ? "+" : ""}${fmtNum(inst, 0)}`;
-      if (fomoEl) fomoEl.textContent = `FOMO: %${fmtNum(num(d.retail_fomo_score, 0), 0)}`;
-      if (buzzEl) buzzEl.textContent = `Vızıltı: ${fmtNum(num(d.buzz_volume, 0), 0)}/100`;
-    } catch {
-      /* silent fallback */
-    }
-  }
-
-  async function refreshSentimentRadar() {
-    try {
-      const resp = await fetch("/api/sentiment/scan?limit=40");
-      if (!resp.ok) return;
-      const data = await resp.json();
-      renderSentimentRadar(data);
-    } catch {
-      /* silent fallback */
-    }
-  }
-
-  window.refreshSentimentRadar = refreshSentimentRadar;
-  window.refreshAnalyzeSentiment = refreshAnalyzeSentiment;
-
-  document.addEventListener("DOMContentLoaded", () => {
-    const btnRef = $("#btn-refresh-sentiment");
-    if (btnRef) btnRef.addEventListener("click", () => { refreshSentimentRadar(); refreshAnalyzeSentiment(); });
-    const selFilt = $("#sentiment-divergence-filter");
-    if (selFilt) selFilt.addEventListener("change", () => { if (_lastSentimentScan) renderSentimentRadar(_lastSentimentScan); });
-    setTimeout(() => { refreshSentimentRadar(); refreshAnalyzeSentiment(); }, 900);
-  });
 
   const state = {
     view: "market",
@@ -5332,7 +5163,7 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v7.40";
+    if (hdrVer) hdrVer.textContent = "v7.39";
     const tgScheme = tg?.initData ? tg?.colorScheme : null;
     const savedTheme = localStorage.getItem("bistq_theme") || tgScheme || "dark";
     applyTheme(savedTheme);

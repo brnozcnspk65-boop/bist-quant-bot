@@ -174,35 +174,15 @@ def _classify_stage1_candidate(
         best_val -= 15.0
         best_notes.append(f"🛑 Kritik Likidite Şoku ({shock_sev})")
 
-    # Multi-Channel Sentiment & Price-Sentiment Divergence (v7.40)
-    raw_heads = it.get("headlines") or it.get("kap_headlines")
-    heads = [str(h.get("title") if isinstance(h, dict) else h) for h in raw_heads] if isinstance(raw_heads, list) else None
-    sent_res = analyze_stock_sentiment(
-        str(it.get("symbol")),
-        price_chg_pct=chg,
-        rvol=rvol,
-        kap_score=float(it.get("kap_catalyst_score") or 0.0),
-        headlines=heads,
-    )
+    # Multi-Channel Sentiment & Price-Sentiment Divergence (v7.39)
+    sent_res = analyze_stock_sentiment(str(it.get("symbol")), price_chg_pct=chg, rvol=rvol, kap_score=float(it.get("kap_catalyst_score") or 0.0))
     it["sentiment_analysis"] = sent_res.to_dict()
-    it["sentiment_score"] = sent_res.sentiment_score
-    it["sentiment_label"] = sent_res.sentiment_label
-    it["sentiment_divergence_type"] = sent_res.divergence_type
-    it["sentiment_divergence_label_tr"] = sent_res.divergence_label_tr
-    it["sentiment_momentum"] = sent_res.sentiment_momentum
-    it["buzz_volume"] = sent_res.buzz_volume
-    it["retail_fomo_score"] = sent_res.retail_fomo_score
-    it["institutional_sentiment_score"] = sent_res.institutional_score
-    it["sentiment_multiplier"] = sent_res.sentiment_multiplier
     if sent_res.divergence_type == "BULLISH_DIVERGENCE":
-        best_notes.append(f"💎 Boğa Duyarlılık Sapması (Skor {sent_res.sentiment_score:+.0f}, Kurumsal {sent_res.institutional_score:+.0f})")
+        best_notes.append(f"💎 Boğa Duyarlılık Sapması (+%{sent_res.sentiment_score:.0f} Duyarlılık)")
         best_val += 4.5
     elif sent_res.divergence_type == "BEARISH_EUPHORIA":
-        best_notes.append(f"⚠️ Duyarlılık Uyumsuzluğu (Öfori Tuzağı, FOMO %{sent_res.retail_fomo_score:.0f})")
+        best_notes.append("⚠️ Duyarlılık Uyumsuzluğu (Öfori Tuzağı)")
         best_val -= 6.5
-    elif sent_res.institutional_score <= -30.0:
-        best_notes.append(f"🛑 Negatif Kurumsal Duyarlılık ({sent_res.institutional_score:+.0f})")
-        best_val -= 5.0
     elif sent_res.sentiment_score >= 35.0:
         best_val += 2.0
 
@@ -448,7 +428,6 @@ class AlphaEngine:
                     cross_alpha_score=ca_score,
                     alpha_decile=ca_decile,
                     drift_state=drift_state,
-                    sentiment_data=it.get("sentiment_analysis"),
                 )
                 markers = detect_chart_markers(ind.tail(90), max_markers=8)
                 recent_markers = markers[-3:] if markers else []
@@ -748,7 +727,7 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
     reg = alpha_data.get("regime") or {}
     cal = alpha_data.get("calibration") or {}
     lines = [
-        "💎 <b>BIST QUANT v7.40 — AI ALTIN FIRSATLAR</b>",
+        "💎 <b>BIST QUANT v7.39 — AI ALTIN FIRSATLAR</b>",
         f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",
