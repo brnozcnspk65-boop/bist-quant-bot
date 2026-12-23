@@ -451,8 +451,14 @@ def test_fastapi_v3_endpoints_demo_mode(tmp_path: Path):
     cfg = BotConfig(db_path=tmp_path / "api_v3.db", cache_db_path=tmp_path / "cache_v3.db")
     client = TestClient(create_app(config=cfg))
 
-    h = client.get("/api/health").json()
-    assert h["version"] == "3.5.0" and h["universe_size"] >= 640
+    h_resp = client.get("/api/health")
+    assert h_resp.status_code == 200
+    h = h_resp.json()
+    assert h["status"] in ("ok", "degraded") and h["universe_size"] >= 640
+
+    scr_resp = client.get("/api/screener/all")
+    assert scr_resp.status_code == 200
+    assert "items" in scr_resp.json()
 
     u = client.get("/api/universe?q=THY").json()
     assert u["total_catalog"] >= 640 and any(s["symbol"] == "THYAO" for s in u["stocks"])
@@ -1010,14 +1016,14 @@ def test_v5_ai_analyst_nlp_screener_sse_pwa_and_telegram(tmp_path: Path):
     # Health reports v7.9 UI + DB + AI engine + boot telemetry
     h = client.get("/api/health").json()
     assert h["version"] == "3.5.0"
-    assert h["ui_version"] == "7.39"
+    assert h["ui_version"] == "7.40"
     assert "db_backend" in h and "ai_engine" in h
 
     # Boot status telemetry endpoint
     bs = client.get("/api/boot-status").json()
     assert bs["status"] == "ok"
     assert bs["ready"] is True
-    assert bs["ui_version"] == "7.39"
+    assert bs["ui_version"] == "7.40"
     assert len(bs["stages"]) >= 4
 
     # AI Stock Analyst endpoint (Quant AI deterministic fallback when GEMINI_API_KEY not set)
@@ -1260,7 +1266,7 @@ def test_v63_evolution_tournament_ideas_bump_and_telegram_pr_approval(tmp_path: 
 
     # 1. Health exposes ui_version 7.9 and active genome_version
     h = client.get("/api/health").json()
-    assert h["ui_version"] == "7.39"
+    assert h["ui_version"] == "7.40"
     assert h["genome_version"].startswith("6.3.")
 
     # 2. Level 1 — Strategy Genome Tournament API (Champion vs Challengers)
