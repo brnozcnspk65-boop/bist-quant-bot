@@ -95,12 +95,52 @@ def _build_quant_narrative(report: dict[str, Any], regime: dict[str, Any] | None
     elif rel_1m is not None and abs(float(rel_1m)) > 2.0:
         bullets.append(f"⚡ Sektör Göreceli Performans: Sektör ortalamasına göre 1 aylık rölatif getiri %{float(rel_1m):+.1f}.")
 
-    # 2. Market Sentiment & Social Buzz Confluence
+    # 2. Market Sentiment & Social Buzz Confluence (Multi-Channel)
     sent = report.get("sentiment") or {}
-    if sent and sent.get("divergence_type") in ("BULLISH_DIVERGENCE", "BEARISH_EUPHORIA"):
-        bullets.append(f"🧠 Piyasa Duyarlılığı: {sent.get('divergence_label_tr', '')} (Skor {float(sent.get('sentiment_score') or 0.0):+.0f}, Vızıltı {float(sent.get('buzz_volume') or 50.0):.0f}/100).")
-    elif sent and abs(float(sent.get("sentiment_score") or 0.0)) >= 25.0:
-        bullets.append(f"🧠 Sosyal & Piyasa Algısı: {sent.get('sentiment_label', 'Nötr')} (Skor {float(sent.get('sentiment_score') or 0.0):+.0f}, FOMO {float(sent.get('retail_fomo_score') or 0.0):.0f}/100).")
+    sent_summary: dict[str, Any] = {}
+    if sent:
+        s_score = float(sent.get("sentiment_score") or 0.0)
+        buzz = float(sent.get("buzz_volume") or 50.0)
+        soc_vel = float(sent.get("social_velocity") or 0.0)
+        inst_s = float(sent.get("institutional_score") or 0.0)
+        ret_s = float(sent.get("retail_score") if sent.get("retail_score") is not None else (sent.get("retail_fomo_score") or 0.0))
+        spread = float(sent.get("inst_retail_spread") if sent.get("inst_retail_spread") is not None else (inst_s - ret_s))
+        div_type = str(sent.get("divergence_type") or "NONE")
+        sent_summary = {
+            "sentiment_score": round(s_score, 1),
+            "sentiment_label": sent.get("sentiment_label", "NÖTR"),
+            "divergence_type": div_type,
+            "divergence_label_tr": sent.get("divergence_label_tr", ""),
+            "social_velocity": round(soc_vel, 1),
+            "institutional_score": round(inst_s, 1),
+            "retail_score": round(ret_s, 1),
+            "inst_retail_spread": round(spread, 1),
+            "sentiment_regime_tr": sent.get("sentiment_regime_tr", "Dengeli"),
+        }
+        vel_note = f", İvme {soc_vel:+.0f}" if abs(soc_vel) >= 15.0 else ""
+        if div_type == "BULLISH_DIVERGENCE":
+            bullets.append(
+                f"🧠 Kurumsal vs Perakende Sapma: {sent.get('divergence_label_tr', 'Boğa Duyarlılık Sapması')} — "
+                f"fiyat baskılıyken kurumsal kanal ({inst_s:+.0f}) perakendeye ({ret_s:+.0f}) göre önde "
+                f"(Skor {s_score:+.0f}, Vızıltı {buzz:.0f}/100{vel_note})."
+            )
+        elif div_type == "BEARISH_EUPHORIA":
+            bullets.append(
+                f"🧠 Kurumsal vs Perakende Sapma: {sent.get('divergence_label_tr', 'Öfori Tuzağı')} — "
+                f"perakende FOMO ({float(sent.get('retail_fomo_score') or 0.0):.0f}/100) yüksekken kurumsal destek ({inst_s:+.0f}) zayıf, "
+                f"dağıtım riski izlenmeli (Skor {s_score:+.0f}{vel_note})."
+            )
+        elif abs(spread) >= 25.0:
+            side_note = "kurumsal akış perakendeyi sürüklüyor" if spread > 0 else "perakende heyecanı kurumsal teyidin önünde"
+            bullets.append(
+                f"🧠 Kurumsal-Perakende Ayrışması ({spread:+.0f}): {side_note} "
+                f"(Kurumsal {inst_s:+.0f}, Perakende {ret_s:+.0f}, Skor {s_score:+.0f}{vel_note})."
+            )
+        elif abs(s_score) >= 25.0:
+            bullets.append(
+                f"🧠 Sosyal & Piyasa Algısı: {sent.get('sentiment_label', 'Nötr')} "
+                f"(Skor {s_score:+.0f}, FOMO {float(sent.get('retail_fomo_score') or 0.0):.0f}/100{vel_note})."
+            )
 
     # 2. Valuation & Fundamentals
     pe = fund.get("pe_ratio")
@@ -198,6 +238,7 @@ def _build_quant_narrative(report: dict[str, Any], regime: dict[str, Any] | None
         "risk_note_tr": risk_note,
         "score": score,
         "signal_tr": sig_tr,
+        "sentiment_summary": sent_summary,
         "as_of": datetime.now(ZoneInfo("Europe/Istanbul")).strftime("%Y-%m-%d %H:%M TRT"),
     }
 
@@ -237,10 +278,21 @@ def generate_ai_stock_brief(report: dict[str, Any], regime: dict[str, Any] | Non
         dict.fromkeys([pref_model, "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"])
     )
     models_to_try = [m for m in raw_models if m not in _DEAD_GEMINI_MODELS] or raw_models
+    sent_ctx = report.get("sentiment") or {}
+    sent_prompt_line = ""
+    if sent_ctx:
+        sent_prompt_line = (
+            f"Duyarlılık Özeti: Skor {float(sent_ctx.get('sentiment_score') or 0.0):+.0f}, "
+            f"Kurumsal {float(sent_ctx.get('institutional_score') or 0.0):+.0f}, "
+            f"Perakende {float(sent_ctx.get('retail_score') if sent_ctx.get('retail_score') is not None else (sent_ctx.get('retail_fomo_score') or 0.0)):+.0f}, "
+            f"İvme {float(sent_ctx.get('social_velocity') or 0.0):+.0f}, "
+            f"Sapma {sent_ctx.get('divergence_label_tr') or 'Yok'}.\n"
+        )
     prompt = (
         "Sen deneyimli bir Borsa İstanbul (BIST) kantitatif hisse analistisin. "
         "Aşağıdaki gerçek verilere dayanarak yatırımcının 15 saniyede anlayacağı sade, objektif ve net Türkçe bir özet yaz.\n"
-        "Format: Düz metin kullan (markdown yıldız ** kullanma). Tam olarak 4 kısa, eksiksiz cümle halinde madde yaz "
+        + sent_prompt_line
+        + "Format: Düz metin kullan (markdown yıldız ** kullanma). Tam olarak 4 kısa, eksiksiz cümle halinde madde yaz "
         "(Teknik, Temel, Dolar/ML ve Risk/Plan başlıklarıyla) ve son satırda 'ÖZET:' ile başlayan 1 cümlelik genel değerlendirme ekle.\n\n"
         f"Hisse: {report.get('symbol')} ({report.get('name')}) | Sektör: {report.get('sector')}\n"
         f"Fiyat: ₺{report.get('price')} ({report.get('change_pct')}%) | Sinyal: {report.get('signal_tr')} | Skor: {report.get('composite_score')}/100\n"
