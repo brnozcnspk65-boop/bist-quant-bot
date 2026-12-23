@@ -1,5 +1,23 @@
-"""Backtest engine exports (single-stock, multi-stock portfolio, and walk-forward)."""
+"""Backtest engine exports (single-stock, multi-stock portfolio, Bayesian optimization, and walk-forward)."""
 
+from .bayesian_optimizer import (
+    BayesianOptimizationResult,
+    BayesianTrialRecord,
+    DynamicWalkForwardFold,
+    DynamicWalkForwardResult,
+    OverfittingGateReport,
+    ParameterSpace,
+    compute_deflated_sharpe_ratio,
+    compute_parameter_stability,
+    compute_rank_consistency_pbo,
+    compute_walk_forward_efficiency,
+    create_purged_embargo_splits,
+    evaluate_overfitting_gate,
+    get_default_parameter_space,
+    is_optuna_available,
+    optimize_strategy_bayesian,
+    run_dynamic_walk_forward,
+)
 from .engine import BacktestResult, BacktestTrade, run_backtest
 from .market_impact import (
     ExecutionReport,
@@ -24,6 +42,22 @@ __all__ = [
     "BacktestResult",
     "BacktestTrade",
     "run_backtest",
+    "BayesianOptimizationResult",
+    "BayesianTrialRecord",
+    "DynamicWalkForwardFold",
+    "DynamicWalkForwardResult",
+    "OverfittingGateReport",
+    "ParameterSpace",
+    "compute_deflated_sharpe_ratio",
+    "compute_parameter_stability",
+    "compute_rank_consistency_pbo",
+    "compute_walk_forward_efficiency",
+    "create_purged_embargo_splits",
+    "evaluate_overfitting_gate",
+    "get_default_parameter_space",
+    "is_optuna_available",
+    "optimize_strategy_bayesian",
+    "run_dynamic_walk_forward",
     "ExecutionReport",
     "ExecutionSlice",
     "ImpactParams",
