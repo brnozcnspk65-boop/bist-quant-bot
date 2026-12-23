@@ -32,6 +32,7 @@ from bist_bot.data.kap_news import KAPNewsMonitor
 from bist_bot.indicators.technical import compute_indicators, detect_chart_markers
 from bist_bot.ml.drift_monitor import get_active_drift_meta_state
 from bist_bot.ml.meta_labeler import evaluate_meta_probability
+from bist_bot.sentiment import analyze_stock_sentiment
 from bist_bot.signal_tracker import SignalTracker
 
 _SETUP_LABELS: dict[str, str] = {
@@ -172,6 +173,18 @@ def _classify_stage1_candidate(
     if shock_sev in ("HIGH", "CRITICAL"):
         best_val -= 15.0
         best_notes.append(f"🛑 Kritik Likidite Şoku ({shock_sev})")
+
+    # Multi-Channel Sentiment & Price-Sentiment Divergence (v7.39)
+    sent_res = analyze_stock_sentiment(str(it.get("symbol")), price_chg_pct=chg, rvol=rvol, kap_score=float(it.get("kap_catalyst_score") or 0.0))
+    it["sentiment_analysis"] = sent_res.to_dict()
+    if sent_res.divergence_type == "BULLISH_DIVERGENCE":
+        best_notes.append(f"💎 Boğa Duyarlılık Sapması (+%{sent_res.sentiment_score:.0f} Duyarlılık)")
+        best_val += 4.5
+    elif sent_res.divergence_type == "BEARISH_EUPHORIA":
+        best_notes.append("⚠️ Duyarlılık Uyumsuzluğu (Öfori Tuzağı)")
+        best_val -= 6.5
+    elif sent_res.sentiment_score >= 35.0:
+        best_val += 2.0
 
     # Catalyst & quality bonuses (BIST100, dividend star, KAP catalyst power & drift momentum)
     tier_bonus = 6.0 if it.get("is_bist100") else (3.0 if sub == "STARS" else 0.0)
@@ -373,6 +386,7 @@ class AlphaEngine:
                 "roe_pct": it.get("roe_pct"),
                 "rsi": round(float(it.get("rsi") or 50.0), 1),
                 "rvol": round(float(it.get("rvol") or 1.0), 2),
+                "sentiment": it.get("sentiment_analysis"),
                 "kap_label_tr": "Nötr",
                 "patterns": [],
                 "ideal_entry_zone": f"₺{px * 0.992:.2f} – ₺{px * 1.008:.2f}",
@@ -713,7 +727,7 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
     reg = alpha_data.get("regime") or {}
     cal = alpha_data.get("calibration") or {}
     lines = [
-        "💎 <b>BIST QUANT v7.38 — AI ALTIN FIRSATLAR</b>",
+        "💎 <b>BIST QUANT v7.39 — AI ALTIN FIRSATLAR</b>",
         f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",

@@ -246,9 +246,10 @@
         "bist_bot/ai_analyst.py",
         "bist_bot/ml/meta_labeler.py"
       ],
-      "status": "PENDING",
+      "status": "IN_PROGRESS",
       "priority": 18,
-      "auto_generated": true
+      "auto_generated": true,
+      "last_version": "7.39"
     },
     {
       "id": "EPIC-19",
@@ -870,6 +871,23 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-17"
+    },
+    {
+      "version": "7.39",
+      "date": "2026-12-23",
+      "tier": "MAJOR",
+      "goal": "Çok Kanallı Finansal Duyarlılık ve Sapma Motoru — BIST için Türkçe finans jargonlu çok kanallı duyarlılık (sentiment) ve sosyal medya buzz momentum motoru geliştirildi. Fiyat-duyarlılık sapma (Bullish Divergence ve Beari",
+      "files": [
+        "bist_bot/ai_analyst.py",
+        "bist_bot/alpha_engine.py",
+        "bist_bot/api/app.py",
+        "bist_bot/sentiment.py",
+        "bist_bot/web/app.js",
+        "bist_bot/web/index.html",
+        "tests/test_sentiment.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-18"
     }
   ]
 }
