@@ -651,29 +651,47 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.39",
+            "ui_version": "7.40",
         }
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
-        pub = _detect_public_base_url()
-        champ = evolution_engine.get_active_champion()
-        warmup_ms = int((time.time() - _boot_start) * 1000)
-        return {
-            "status": "ok",
-            "version": __version__,
-            "ui_version": "7.39",
-            "boot_stage": "READY",
-            "warmup_ms": warmup_ms,
-            "genome_version": champ.get("genome_version", "6.3.0"),
-            "universe_size": len(BIST_STOCKS),
-            "market_open": _is_bist_session_open(),
-            "telegram_webhook_ready": bool(pub.startswith("https://") and (os.getenv("TELEGRAM_BOT_TOKEN") or cfg.telegram_bot_token)),
-            "db_backend": get_db_backend_label(),
-            "postgres_active": is_postgres_active(),
-            "ai_engine": get_ai_engine_label(),
-            "gemini_active": is_gemini_configured(),
-        }
+        try:
+            pub = _detect_public_base_url()
+            champ = evolution_engine.get_active_champion()
+            warmup_ms = int((time.time() - _boot_start) * 1000)
+            return {
+                "status": "ok",
+                "version": __version__,
+                "ui_version": "7.40",
+                "boot_stage": "READY",
+                "warmup_ms": warmup_ms,
+                "genome_version": champ.get("genome_version", "6.3.0") if isinstance(champ, dict) else "6.3.0",
+                "universe_size": len(BIST_STOCKS),
+                "market_open": _is_bist_session_open(),
+                "telegram_webhook_ready": bool(pub.startswith("https://") and (os.getenv("TELEGRAM_BOT_TOKEN") or cfg.telegram_bot_token)),
+                "db_backend": get_db_backend_label(),
+                "postgres_active": is_postgres_active(),
+                "ai_engine": get_ai_engine_label(),
+                "gemini_active": is_gemini_configured(),
+            }
+        except Exception as exc:
+            return {
+                "status": "degraded",
+                "version": __version__,
+                "ui_version": "7.40",
+                "boot_stage": "READY",
+                "warmup_ms": int((time.time() - _boot_start) * 1000),
+                "genome_version": "6.3.0",
+                "universe_size": len(BIST_STOCKS),
+                "market_open": False,
+                "telegram_webhook_ready": False,
+                "db_backend": "sqlite",
+                "postgres_active": False,
+                "ai_engine": "HEURISTIC",
+                "gemini_active": False,
+                "error": str(exc),
+            }
 
     @app.get("/api/evolution/status")
     def api_evolution_status() -> dict[str, Any]:
