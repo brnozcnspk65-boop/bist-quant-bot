@@ -60,7 +60,6 @@ from bist_bot.microstructure import (
 )
 from bist_bot.sentiment import (
     analyze_stock_sentiment,
-    compute_sentiment_features_for_ml,
     scan_market_sentiment,
 )
 from bist_bot.ml.cross_sectional_ranker import build_cross_sectional_leaderboard
@@ -652,7 +651,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.40",
+            "ui_version": "7.39",
         }
 
     @app.get("/api/health")
@@ -663,7 +662,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.40",
+            "ui_version": "7.39",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -1441,65 +1440,6 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         if "calibration" not in card:
             card["calibration"] = signal_tracker.get_performance_calibration_multipliers()
         return card
-
-    @app.get("/api/sentiment/overview")
-    def api_sentiment_overview(
-        min_divergence_strength: float = Query(20.0, ge=0.0, le=100.0),
-        limit: int = Query(30, ge=5, le=100),
-        demo: bool = Query(False),
-    ) -> dict[str, Any]:
-        """Multi-channel market sentiment, social velocity, and divergence radar overview (EPIC-18)."""
-        rt = settings_store.load()
-        data = bist_screener.screen_all(
-            equity_try=portfolio.get_summary()["total_equity"],
-            risk_per_trade_pct=rt.risk_per_trade_pct,
-            force_refresh=False,
-            demo=demo,
-        )
-        scan = scan_market_sentiment(
-            data.get("items", []),
-            min_divergence_strength=min_divergence_strength,
-            limit=limit,
-        )
-        scan["source"] = data.get("source", "screener")
-        return scan
-
-    @app.get("/api/sentiment/channels/{symbol}")
-    def api_sentiment_channels(
-        symbol: str,
-        kap_score: float | None = Query(None, ge=-100.0, le=100.0),
-        analyst_score: float | None = Query(None, ge=-100.0, le=100.0),
-        demo: bool = Query(False),
-    ) -> dict[str, Any]:
-        """Detailed multi-channel sentiment breakdown and ML feature vector for a single BIST symbol."""
-        sym = normalize_symbol(symbol)
-        rt = settings_store.load()
-        data = bist_screener.screen_all(
-            equity_try=portfolio.get_summary()["total_equity"],
-            risk_per_trade_pct=rt.risk_per_trade_pct,
-            force_refresh=False,
-            demo=demo,
-        )
-        matched = next(
-            (it for it in data.get("items", []) if str(it.get("symbol") or "").upper() == sym),
-            None,
-        )
-        chg = float((matched or {}).get("change_pct") or 0.0)
-        rvol = float((matched or {}).get("rvol") or 1.0)
-        eff_kap = float(kap_score if kap_score is not None else ((matched or {}).get("kap_catalyst_score") or 0.0))
-        res = analyze_stock_sentiment(
-            sym,
-            price_chg_pct=chg,
-            rvol=rvol,
-            kap_score=eff_kap,
-            analyst_score=analyst_score,
-        )
-        payload = res.to_dict()
-        payload["price"] = float((matched or {}).get("price") or 0.0)
-        payload["price_chg_pct"] = chg
-        payload["ml_features"] = compute_sentiment_features_for_ml(res)
-        payload["source"] = data.get("source", "screener")
-        return payload
 
     @app.get("/api/sentiment/symbol/{symbol}")
     def api_sentiment_symbol(symbol: str, demo: bool = False) -> dict[str, Any]:
