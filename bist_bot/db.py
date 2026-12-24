@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 import sqlite3
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
@@ -52,17 +53,67 @@ def warmup_db_connection(sqlite_path: Path | None = None) -> bool:
     try:
         if is_postgres_active():
             import psycopg
-            conn = psycopg.connect(get_database_url(), timeout=3)
-            conn.close()
+
+            conn = psycopg.connect(get_database_url(), connect_timeout=3)
+            try:
+                conn.execute("SELECT 1")
+            finally:
+                conn.close()
             return True
         elif sqlite_path:
             sqlite_path.parent.mkdir(parents=True, exist_ok=True)
-            with sqlite3.connect(sqlite_path) as conn:
+            conn = sqlite3.connect(sqlite_path, timeout=3.0)
+            try:
                 conn.execute("SELECT 1")
+            finally:
+                conn.close()
             return True
     except Exception:
         pass
     return False
+
+
+def check_db_health(sqlite_path: Path | None = None) -> dict[str, Any]:
+    """Return non-throwing DB readiness telemetry for health checks."""
+    t0 = time.monotonic()
+    pg = is_postgres_active()
+    backend = "postgres" if pg else "sqlite"
+    label = get_db_backend_label()
+    try:
+        if pg:
+            import psycopg
+
+            conn = psycopg.connect(get_database_url(), connect_timeout=3)
+            try:
+                conn.execute("SELECT 1")
+            finally:
+                conn.close()
+        elif sqlite_path is not None:
+            sqlite_path.parent.mkdir(parents=True, exist_ok=True)
+            conn = sqlite3.connect(sqlite_path, timeout=3.0)
+            try:
+                conn.execute("SELECT 1")
+            finally:
+                conn.close()
+        latency_ms = round((time.monotonic() - t0) * 1000.0, 2)
+        return {
+            "ok": True,
+            "status": "ok",
+            "backend": backend,
+            "backend_label": label,
+            "latency_ms": latency_ms,
+            "error": None,
+        }
+    except Exception as exc:
+        latency_ms = round((time.monotonic() - t0) * 1000.0, 2)
+        return {
+            "ok": False,
+            "status": "degraded",
+            "backend": backend,
+            "backend_label": label,
+            "latency_ms": latency_ms,
+            "error": f"{type(exc).__name__}: {exc}",
+        }
 
 
 def _translate_sql_to_pg(sql: str) -> str:
@@ -82,7 +133,10 @@ class UnifiedDB:
         self.pg_url = get_database_url() if use_env_postgres else ""
         self.use_pg = bool(self.pg_url.startswith("postgresql://") and is_postgres_active())
         if not self.use_pg:
-            self.sqlite_path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                self.sqlite_path.parent.mkdir(parents=True, exist_ok=True)
+            except OSError:
+                pass
 
     @property
     def backend(self) -> str:
@@ -94,7 +148,7 @@ class UnifiedDB:
             import psycopg
             from psycopg.rows import dict_row
 
-            conn = psycopg.connect(self.pg_url, row_factory=dict_row)
+            conn = psycopg.connect(self.pg_url, row_factory=dict_row, connect_timeout=5)
             try:
                 yield conn
                 conn.commit()
@@ -104,7 +158,7 @@ class UnifiedDB:
             finally:
                 conn.close()
         else:
-            conn = sqlite3.connect(self.sqlite_path)
+            conn = sqlite3.connect(self.sqlite_path, timeout=5.0)
             try:
                 conn.execute("PRAGMA journal_mode=WAL")
                 conn.execute("PRAGMA synchronous=NORMAL")
