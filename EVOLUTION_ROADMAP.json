@@ -888,20 +888,6 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-18"
-    },
-    {
-      "version": "7.40",
-      "date": "2026-12-24",
-      "tier": "STANDARD",
-      "goal": "Health ve Screener 503 Koruması ve Safe Fallback — Canlı ortamda /api/health, /api/boot-status ve /api/screener/all uçlarında soğuk başlangıç, DB kesintisi, screener istisnası veya boş önbellek durumlarında HTTP 503 yeri",
-      "files": [
-        "bist_bot/api/app.py",
-        "bist_bot/data/bist_screener.py",
-        "bist_bot/data/yahoo_provider.py",
-        "bist_bot/db.py",
-        "tests/test_health_screener_resilience.py"
-      ],
-      "outcome": "MERGED"
     }
   ]
 }
