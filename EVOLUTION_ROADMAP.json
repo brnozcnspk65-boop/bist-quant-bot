@@ -888,17 +888,6 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-18"
-    },
-    {
-      "version": "7.40",
-      "date": "2026-12-23",
-      "tier": "STANDARD",
-      "goal": "Health ve Screener 503 Hata Koruması ve Safe Fallback — /api/health ve /api/screener/all uç noktalarına veri kaynağı ve bağımlılık istisnalarında 503 HTTP hatası verilmesini önleyen güvenli fallback mekanizmaları eklendi",
-      "files": [
-        "bist_bot/api/app.py",
-        "tests/test_bist_bot.py"
-      ],
-      "outcome": "MERGED"
     }
   ]
 }
