@@ -185,30 +185,21 @@ class YahooFinanceProvider(MarketDataProvider):
         self._demo = DemoMarketDataProvider()
         self._cache_path: Path = self.config.cache_db_path
         self._mem_cache: dict[str, tuple[float, pd.DataFrame]] = {}
-        self._cache_initialized = False
         self._init_cache()
 
     def _init_cache(self) -> None:
-        try:
-            self._cache_path.parent.mkdir(parents=True, exist_ok=True)
-            with sqlite3.connect(self._cache_path, timeout=5.0) as conn:
-                try:
-                    conn.execute("PRAGMA busy_timeout=5000")
-                except Exception:
-                    pass
-                conn.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS ohlcv_cache (
-                        cache_key TEXT PRIMARY KEY,
-                        fetched_at REAL NOT NULL,
-                        payload TEXT NOT NULL
-                    )
-                    """
+        self._cache_path.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self._cache_path) as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS ohlcv_cache (
+                    cache_key TEXT PRIMARY KEY,
+                    fetched_at REAL NOT NULL,
+                    payload TEXT NOT NULL
                 )
-                conn.commit()
-            self._cache_initialized = True
-        except Exception:
-            self._cache_initialized = False
+                """
+            )
+            conn.commit()
 
     def _ttl_seconds(self, timeframe: str) -> int:
         # Today's live candle is always patched in <20ms by AllBistScreener, so historical
@@ -223,14 +214,11 @@ class YahooFinanceProvider(MarketDataProvider):
         if mem is not None and (now - mem[0]) <= ttl_sec:
             return mem[1].copy()
 
-        try:
-            with sqlite3.connect(self._cache_path, timeout=5.0) as conn:
-                row = conn.execute(
-                    "SELECT fetched_at, payload FROM ohlcv_cache WHERE cache_key = ?",
-                    (key,),
-                ).fetchone()
-        except Exception:
-            return None
+        with sqlite3.connect(self._cache_path) as conn:
+            row = conn.execute(
+                "SELECT fetched_at, payload FROM ohlcv_cache WHERE cache_key = ?",
+                (key,),
+            ).fetchone()
         if not row:
             return None
         fetched_at, payload = row
@@ -257,24 +245,15 @@ class YahooFinanceProvider(MarketDataProvider):
             self._mem_cache.pop(oldest, None)
         self._mem_cache[key] = (now, df.copy())
         payload = df.to_json(orient="split", date_format="iso")
-        try:
-            if not self._cache_initialized:
-                self._init_cache()
-            with sqlite3.connect(self._cache_path, timeout=5.0) as conn:
-                try:
-                    conn.execute("PRAGMA busy_timeout=5000")
-                except Exception:
-                    pass
-                conn.execute(
-                    """
-                    INSERT OR REPLACE INTO ohlcv_cache (cache_key, fetched_at, payload)
-                    VALUES (?, ?, ?)
-                    """,
-                    (key, now, payload),
-                )
-                conn.commit()
-        except Exception:
-            pass
+        with sqlite3.connect(self._cache_path) as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO ohlcv_cache (cache_key, fetched_at, payload)
+                VALUES (?, ?, ?)
+                """,
+                (key, now, payload),
+            )
+            conn.commit()
 
     def get_ohlcv(
         self,

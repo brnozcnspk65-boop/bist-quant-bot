@@ -888,20 +888,6 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-18"
-    },
-    {
-      "version": "7.40",
-      "date": "2026-12-25",
-      "tier": "MAJOR",
-      "goal": "DB warmup, timeout ve cold-start 503 dayanıklılık düzeltmesi — PostgreSQL warmup fonksiyonundaki psycopg3 uyumsuz timeout parametresi connect_timeout olarak düzeltildi, UnifiedDB bağlantılarına PostgreSQL connect_timeout",
-      "files": [
-        "bist_bot/data/bist_screener.py",
-        "bist_bot/data/yahoo_provider.py",
-        "bist_bot/db.py",
-        "bist_bot/settings_store.py",
-        "tests/test_health_and_screener_resilience.py"
-      ],
-      "outcome": "MERGED"
     }
   ]
 }

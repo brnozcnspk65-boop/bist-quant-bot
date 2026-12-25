@@ -52,19 +52,12 @@ def warmup_db_connection(sqlite_path: Path | None = None) -> bool:
     try:
         if is_postgres_active():
             import psycopg
-            conn = psycopg.connect(get_database_url(), connect_timeout=3)
-            try:
-                conn.execute("SELECT 1")
-            finally:
-                conn.close()
+            conn = psycopg.connect(get_database_url(), timeout=3)
+            conn.close()
             return True
         elif sqlite_path:
             sqlite_path.parent.mkdir(parents=True, exist_ok=True)
-            with sqlite3.connect(sqlite_path, timeout=5.0) as conn:
-                try:
-                    conn.execute("PRAGMA busy_timeout=3000")
-                except Exception:
-                    pass
+            with sqlite3.connect(sqlite_path) as conn:
                 conn.execute("SELECT 1")
             return True
     except Exception:
@@ -101,12 +94,7 @@ class UnifiedDB:
             import psycopg
             from psycopg.rows import dict_row
 
-            pg_timeout = max(1, int(os.getenv("DB_CONNECT_TIMEOUT_SEC", "5")))
-            conn = psycopg.connect(
-                self.pg_url,
-                row_factory=dict_row,
-                connect_timeout=pg_timeout,
-            )
+            conn = psycopg.connect(self.pg_url, row_factory=dict_row)
             try:
                 yield conn
                 conn.commit()
@@ -116,9 +104,8 @@ class UnifiedDB:
             finally:
                 conn.close()
         else:
-            conn = sqlite3.connect(self.sqlite_path, timeout=10.0)
+            conn = sqlite3.connect(self.sqlite_path)
             try:
-                conn.execute("PRAGMA busy_timeout=5000")
                 conn.execute("PRAGMA journal_mode=WAL")
                 conn.execute("PRAGMA synchronous=NORMAL")
             except Exception:
