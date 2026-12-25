@@ -888,6 +888,20 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-18"
+    },
+    {
+      "version": "7.40",
+      "date": "2026-12-25",
+      "tier": "MAJOR",
+      "goal": "Health & Screener 503 Korumasi ve DB Timeout Duzeltmesi — PostgreSQL/Neon cold-start baglantilarinda hatali timeout parametresi ve eksik connect_timeout duzeltilerek SQLite WAL/busy_timeout korumasi eklendi. Ayrica Setti",
+      "files": [
+        "bist_bot/api/app.py",
+        "bist_bot/data/bist_screener.py",
+        "bist_bot/db.py",
+        "bist_bot/settings_store.py",
+        "tests/test_health_and_screener_resilience.py"
+      ],
+      "outcome": "MERGED"
     }
   ]
 }
