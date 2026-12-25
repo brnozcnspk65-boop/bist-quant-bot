@@ -174,17 +174,36 @@ def _classify_stage1_candidate(
         best_val -= 15.0
         best_notes.append(f"🛑 Kritik Likidite Şoku ({shock_sev})")
 
-    # Multi-Channel Sentiment & Price-Sentiment Divergence (v7.39)
-    sent_res = analyze_stock_sentiment(str(it.get("symbol")), price_chg_pct=chg, rvol=rvol, kap_score=float(it.get("kap_catalyst_score") or 0.0))
+    # Multi-Channel Sentiment & Price-Sentiment Divergence (EPIC-18)
+    sent_res = analyze_stock_sentiment(
+        str(it.get("symbol")),
+        price_chg_pct=chg,
+        rvol=rvol,
+        kap_score=float(it.get("kap_catalyst_score") or 0.0),
+        headlines=it.get("headlines") if isinstance(it.get("headlines"), list) else None,
+        social_texts=it.get("social_texts") if isinstance(it.get("social_texts"), list) else None,
+    )
     it["sentiment_analysis"] = sent_res.to_dict()
     if sent_res.divergence_type == "BULLISH_DIVERGENCE":
-        best_notes.append(f"💎 Boğa Duyarlılık Sapması (+%{sent_res.sentiment_score:.0f} Duyarlılık)")
-        best_val += 4.5
+        div_bonus = round(4.5 + min(3.0, sent_res.divergence_strength * 0.03), 2)
+        best_notes.append(
+            f"💎 Boğa Duyarlılık Sapması (Skor {sent_res.sentiment_score:+.0f}, Spread {sent_res.smart_vs_retail_spread:+.0f}, Hız {sent_res.mention_velocity:.1f}x)"
+        )
+        best_val += div_bonus
     elif sent_res.divergence_type == "BEARISH_EUPHORIA":
-        best_notes.append("⚠️ Duyarlılık Uyumsuzluğu (Öfori Tuzağı)")
-        best_val -= 6.5
+        euph_pen = round(6.5 + min(3.0, sent_res.divergence_strength * 0.03), 2)
+        best_notes.append(
+            f"⚠️ Duyarlılık Uyumsuzluğu (Öfori Tuzağı — FOMO %{sent_res.retail_fomo_score:.0f}, Spread {sent_res.smart_vs_retail_spread:+.0f})"
+        )
+        best_val -= euph_pen
+    elif sent_res.smart_vs_retail_spread >= 30.0:
+        best_notes.append(f"🐋 Kurumsal Duyarlılık Üstünlüğü (Spread {sent_res.smart_vs_retail_spread:+.0f})")
+        best_val += 2.0
     elif sent_res.sentiment_score >= 35.0:
         best_val += 2.0
+    if sent_res.mention_velocity >= 2.0 and sent_res.institutional_score >= 10.0:
+        best_notes.append(f"🔥 Sosyal Medya İvmesi ({sent_res.mention_velocity:.1f}x {sent_res.social_momentum_label_tr})")
+        best_val += 1.5
 
     # Catalyst & quality bonuses (BIST100, dividend star, KAP catalyst power & drift momentum)
     tier_bonus = 6.0 if it.get("is_bist100") else (3.0 if sub == "STARS" else 0.0)
@@ -387,11 +406,19 @@ class AlphaEngine:
                 "rsi": round(float(it.get("rsi") or 50.0), 1),
                 "rvol": round(float(it.get("rvol") or 1.0), 2),
                 "sentiment": it.get("sentiment_analysis"),
+                "sentiment_divergence_type": (it.get("sentiment_analysis") or {}).get("divergence_type", "NONE"),
+                "smart_vs_retail_spread": (it.get("sentiment_analysis") or {}).get("smart_vs_retail_spread", 0.0),
+                "mention_velocity": (it.get("sentiment_analysis") or {}).get("mention_velocity", 1.0),
+                "sentiment_headline_tr": (
+                    f"{(it.get('sentiment_analysis') or {}).get('divergence_label_tr', 'Duyarlılık Uyumlu')} "
+                    f"(Spread {float((it.get('sentiment_analysis') or {}).get('smart_vs_retail_spread') or 0.0):+.0f}, "
+                    f"Hız {float((it.get('sentiment_analysis') or {}).get('mention_velocity') or 1.0):.1f}x)"
+                ),
                 "kap_label_tr": "Nötr",
                 "patterns": [],
                 "ideal_entry_zone": f"₺{px * 0.992:.2f} – ₺{px * 1.008:.2f}",
                 "trailing_plan_tr": f"TP1 (₺{tp1:.2f}) görülünce stopu girişe (₺{px:.2f}) çek, kalanı TP2 (₺{tp2:.2f})'ye sür.",
-                "rationale_tr": " · ".join(list(snotes) + [f"Quant olasılık %{win_prob:.0f}, beklenen getiri EV {ev_pct:+.2f}%"]),
+                "rationale_tr": " · ".join(list(snotes) + [f"Quant olasılık %{win_prob:.0f}, beklenen getiri EV {ev_pct:+.2f}%"]), 
                 "trade_plan": {
                     "entry_price": round(px, 2),
                     "stop_loss": round(sl, 2),
@@ -727,7 +754,7 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
     reg = alpha_data.get("regime") or {}
     cal = alpha_data.get("calibration") or {}
     lines = [
-        "💎 <b>BIST QUANT v7.40 — AI ALTIN FIRSATLAR</b>",
+        "💎 <b>BIST QUANT v7.41 — AI ALTIN FIRSATLAR</b>",
         f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",

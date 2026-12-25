@@ -653,7 +653,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.40",
+            "ui_version": "7.41",
         }
 
     @app.get("/api/health")
@@ -664,7 +664,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.40",
+            "ui_version": "7.41",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -1444,14 +1444,35 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return card
 
     @app.get("/api/sentiment/symbol/{symbol}")
-    def api_sentiment_symbol(symbol: str, demo: bool = False) -> dict[str, Any]:
+    def api_sentiment_symbol(
+        symbol: str,
+        custom_text: str | None = Query(None, max_length=600),
+        demo: bool = False,
+    ) -> dict[str, Any]:
         clean = normalize_symbol(symbol)
         scr = bist_screener.screen_all(demo=demo, force_refresh=False)
         item = next((it for it in scr.get("items", []) if it.get("symbol") == clean), {})
         chg = float(item.get("change_pct") or 0.0)
         rvol = float(item.get("rvol") or 1.0)
         kap = float(item.get("kap_catalyst_score") or 0.0)
-        res = analyze_stock_sentiment(clean, price_chg_pct=chg, rvol=rvol, kap_score=kap)
+        headlines: list[str] = []
+        if not demo:
+            try:
+                kap_rep = kap_monitor.fetch_catalysts(clean, force_refresh=False, max_items=6)
+                headlines = [str(h.get("title") or "") for h in (kap_rep.headlines or []) if h.get("title")]
+                if kap == 0.0 and kap_rep.catalyst_score != 0.0:
+                    kap = float(kap_rep.catalyst_score)
+            except Exception:
+                headlines = []
+        social_texts = [custom_text] if custom_text and custom_text.strip() else None
+        res = analyze_stock_sentiment(
+            clean,
+            price_chg_pct=chg,
+            rvol=rvol,
+            kap_score=kap,
+            headlines=headlines or None,
+            social_texts=social_texts,
+        )
         return res.to_dict()
 
     @app.get("/api/sentiment/scan")
@@ -1468,8 +1489,43 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "as_of": scan_res.get("as_of"),
             "market_sentiment_index": scan_res.get("market_sentiment_index"),
+            "avg_institutional_score": scan_res.get("avg_institutional_score", 0.0),
+            "avg_retail_score": scan_res.get("avg_retail_score", 0.0),
+            "avg_smart_vs_retail_spread": scan_res.get("avg_smart_vs_retail_spread", 0.0),
+            "avg_mention_velocity": scan_res.get("avg_mention_velocity", 1.0),
             "bullish_divergences": scan_res.get("bullish_divergences", []),
             "bearish_euphoria_traps": scan_res.get("bearish_euphoria_traps", []),
+            "smart_accumulation_items": scan_res.get("smart_accumulation_items", []),
+            "high_velocity_items": scan_res.get("high_velocity_items", []),
+            "total_divergences": len(scan_res.get("bullish_divergences", [])) + len(scan_res.get("bearish_euphoria_traps", [])),
+        }
+
+    @app.get("/api/sentiment/radar")
+    def api_sentiment_radar(
+        min_strength: float = Query(20.0, ge=0.0, le=90.0),
+        min_velocity: float = Query(1.4, ge=0.5, le=4.0),
+        limit: int = Query(30, ge=5, le=100),
+        demo: bool = False,
+    ) -> dict[str, Any]:
+        scr = bist_screener.screen_all(demo=demo, force_refresh=False)
+        items = scr.get("items", [])
+        scan_res = scan_market_sentiment(items, min_divergence_strength=min_strength, limit=limit)
+        high_vel = [
+            it for it in scan_res.get("high_velocity_items", [])
+            if float(it.get("mention_velocity") or 1.0) >= min_velocity
+        ][:limit]
+        return {
+            "as_of": scan_res.get("as_of"),
+            "total_scanned": scan_res.get("total_scanned", 0),
+            "market_sentiment_index": scan_res.get("market_sentiment_index", 0.0),
+            "avg_institutional_score": scan_res.get("avg_institutional_score", 0.0),
+            "avg_retail_score": scan_res.get("avg_retail_score", 0.0),
+            "avg_smart_vs_retail_spread": scan_res.get("avg_smart_vs_retail_spread", 0.0),
+            "avg_mention_velocity": scan_res.get("avg_mention_velocity", 1.0),
+            "bullish_divergences": scan_res.get("bullish_divergences", []),
+            "bearish_euphoria_traps": scan_res.get("bearish_euphoria_traps", []),
+            "smart_accumulation_items": scan_res.get("smart_accumulation_items", []),
+            "high_velocity_items": high_vel,
             "total_divergences": len(scan_res.get("bullish_divergences", [])) + len(scan_res.get("bearish_euphoria_traps", [])),
         }
 
@@ -2090,8 +2146,31 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
 
         # Single indicator pass shared by fast ML, chart markers & candles
         full_ind = compute_indicators(analysis_df, benchmark_df=bench_rs)
+        sent_dict: dict[str, Any] | None = None
+        try:
+            rvol_now = float(full_ind["RVOL"].iloc[-1]) if "RVOL" in full_ind and len(full_ind) else 1.0
+            kap_sc_now = float(kap_res.catalyst_score) if kap_res is not None else 0.0
+            kap_heads_now = [str(h.get("title") or "") for h in (kap_res.headlines or []) if h.get("title")] if kap_res is not None else None
+            sent_res = analyze_stock_sentiment(
+                clean,
+                price_chg_pct=float(report.change_pct or 0.0),
+                rvol=rvol_now,
+                kap_score=kap_sc_now,
+                headlines=kap_heads_now,
+            )
+            sent_dict = sent_res.to_dict()
+            if hasattr(report, "sentiment"):
+                report.sentiment = sent_dict
+        except Exception:
+            sent_dict = None
         if include_ml and timeframe == "1d":
-            ml_res = evaluate_meta_probability(clean, analysis_df, benchmark_df=bench_rs, ind=full_ind)
+            ml_res = evaluate_meta_probability(
+                clean,
+                analysis_df,
+                benchmark_df=bench_rs,
+                ind=full_ind,
+                sentiment_context=sent_dict,
+            )
             report.ml_meta = ml_res.to_dict()
         if kap_res is not None:
             kap_dict = kap_res.to_dict()

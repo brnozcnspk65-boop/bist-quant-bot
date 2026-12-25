@@ -44,7 +44,11 @@ def generate_ai_portfolio_doctor_brief(doctor_res: dict[str, Any]) -> dict[str, 
     }
 
 
-def _build_quant_narrative(report: dict[str, Any], regime: dict[str, Any] | None = None) -> dict[str, Any]:
+def _build_quant_narrative(
+    report: dict[str, Any],
+    regime: dict[str, Any] | None = None,
+    sentiment_context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Deterministic institutional-grade Turkish analyst brief from full technical/fundamental/ML/KAP data."""
     sym = str(report.get("symbol") or "")
     name = str(report.get("name") or sym)
@@ -96,11 +100,32 @@ def _build_quant_narrative(report: dict[str, Any], regime: dict[str, Any] | None
         bullets.append(f"⚡ Sektör Göreceli Performans: Sektör ortalamasına göre 1 aylık rölatif getiri %{float(rel_1m):+.1f}.")
 
     # 2. Market Sentiment & Social Buzz Confluence
-    sent = report.get("sentiment") or {}
-    if sent and sent.get("divergence_type") in ("BULLISH_DIVERGENCE", "BEARISH_EUPHORIA"):
-        bullets.append(f"🧠 Piyasa Duyarlılığı: {sent.get('divergence_label_tr', '')} (Skor {float(sent.get('sentiment_score') or 0.0):+.0f}, Vızıltı {float(sent.get('buzz_volume') or 50.0):.0f}/100).")
-    elif sent and abs(float(sent.get("sentiment_score") or 0.0)) >= 25.0:
-        bullets.append(f"🧠 Sosyal & Piyasa Algısı: {sent.get('sentiment_label', 'Nötr')} (Skor {float(sent.get('sentiment_score') or 0.0):+.0f}, FOMO {float(sent.get('retail_fomo_score') or 0.0):.0f}/100).")
+    sent = sentiment_context if sentiment_context is not None else (report.get("sentiment") or report.get("sentiment_analysis") or {})
+    if sent:
+        div_type = str(sent.get("divergence_type") or "NONE")
+        sent_sc = float(sent.get("sentiment_score") or 0.0)
+        buzz_v = float(sent.get("buzz_volume") or 50.0)
+        inst_sc = float(sent.get("institutional_score") if sent.get("institutional_score") is not None else (sent.get("corporate_score") or 0.0))
+        ret_sc = float(sent.get("retail_score") if sent.get("retail_score") is not None else (sent.get("retail_fomo_score") or 0.0))
+        ret_fomo = float(sent.get("retail_fomo_score") or 0.0)
+        spread = float(sent.get("smart_vs_retail_spread") if sent.get("smart_vs_retail_spread") is not None else (inst_sc - ret_sc))
+        vel = float(sent.get("mention_velocity") or 1.0)
+        vel_lbl = str(sent.get("social_momentum_label_tr") or "Normal")
+        ch_txt = f"Kurumsal {inst_sc:+.0f} vs Perakende {ret_sc:+.0f} (Spread {spread:+.0f}, Hız {vel:.1f}x {vel_lbl})"
+        if div_type == "BULLISH_DIVERGENCE":
+            bullets.append(
+                f"🧠 Piyasa Duyarlılığı & Sapma: {sent.get('divergence_label_tr') or 'Boğa Duyarlılık Sapması'} — "
+                f"Skor {sent_sc:+.0f}, Vızıltı {buzz_v:.0f}/100 | {ch_txt}."
+            )
+        elif div_type == "BEARISH_EUPHORIA":
+            bullets.append(
+                f"🧠 Piyasa Duyarlılığı & Öfori Uyarısı: {sent.get('divergence_label_tr') or 'Öfori Tuzağı (Ayı Sapması)'} — "
+                f"Skor {sent_sc:+.0f}, FOMO {ret_fomo:.0f}/100, Vızıltı {buzz_v:.0f}/100 | {ch_txt}."
+            )
+        elif abs(sent_sc) >= 25.0 or abs(spread) >= 30.0 or vel >= 1.8:
+            bullets.append(
+                f"🧠 Sosyal & Kurumsal Algı: {sent.get('sentiment_label', 'Nötr')} (Skor {sent_sc:+.0f}, FOMO {ret_fomo:.0f}/100) | {ch_txt}."
+            ) 
 
     # 2. Valuation & Fundamentals
     pe = fund.get("pe_ratio")
@@ -219,11 +244,16 @@ def _is_complete_brief(bullets: list[str]) -> bool:
     return len(valid) >= 2
 
 
-def generate_ai_stock_brief(report: dict[str, Any], regime: dict[str, Any] | None = None) -> dict[str, Any]:
+def generate_ai_stock_brief(
+    report: dict[str, Any],
+    regime: dict[str, Any] | None = None,
+    sentiment_context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Generate a concise Turkish AI analyst report (Gemini LLM if key configured, else Quant AI)."""
     import time as _time
 
-    fallback = _build_quant_narrative(report, regime=regime)
+    eff_sent = sentiment_context if sentiment_context is not None else (report.get("sentiment") or report.get("sentiment_analysis") or None)
+    fallback = _build_quant_narrative(report, regime=regime, sentiment_context=eff_sent)
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         return fallback
@@ -237,9 +267,20 @@ def generate_ai_stock_brief(report: dict[str, Any], regime: dict[str, Any] | Non
         dict.fromkeys([pref_model, "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"])
     )
     models_to_try = [m for m in raw_models if m not in _DEAD_GEMINI_MODELS] or raw_models
+    sent_prompt_ctx = ""
+    if eff_sent:
+        sent_prompt_ctx = (
+            f"Duyarlılık Bağlamı: Skor {float(eff_sent.get('sentiment_score') or 0.0):+.0f}, "
+            f"Kurumsal {float(eff_sent.get('institutional_score') or 0.0):+.0f}, "
+            f"Perakende {float(eff_sent.get('retail_score') or 0.0):+.0f}, "
+            f"Spread {float(eff_sent.get('smart_vs_retail_spread') or 0.0):+.0f}, "
+            f"Sapma {eff_sent.get('divergence_type', 'NONE')} ({eff_sent.get('divergence_label_tr', '')}), "
+            f"Sosyal Hız {float(eff_sent.get('mention_velocity') or 1.0):.1f}x.\n"
+        )
     prompt = (
         "Sen deneyimli bir Borsa İstanbul (BIST) kantitatif hisse analistisin. "
         "Aşağıdaki gerçek verilere dayanarak yatırımcının 15 saniyede anlayacağı sade, objektif ve net Türkçe bir özet yaz.\n"
+        f"{sent_prompt_ctx}"
         "Format: Düz metin kullan (markdown yıldız ** kullanma). Tam olarak 4 kısa, eksiksiz cümle halinde madde yaz "
         "(Teknik, Temel, Dolar/ML ve Risk/Plan başlıklarıyla) ve son satırda 'ÖZET:' ile başlayan 1 cümlelik genel değerlendirme ekle.\n\n"
         f"Hisse: {report.get('symbol')} ({report.get('name')}) | Sektör: {report.get('sector')}\n"

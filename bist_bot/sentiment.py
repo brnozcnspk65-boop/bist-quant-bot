@@ -118,9 +118,43 @@ class SentimentResult:
     top_keywords: list[str] = field(default_factory=list)
     signals: list[str] = field(default_factory=list)
     as_of: str = ""
+    retail_panic_score: float = 0.0
+    retail_score: float = 0.0
+    corporate_score: float = 0.0
+    smart_vs_retail_spread: float = 0.0
+    mention_velocity: float = 1.0
+    social_momentum_label_tr: str = "Normal"
+    channel_consensus: str = "NEUTRAL"
+    channel_breakdown: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def compute_mention_velocity(
+    mention_count: int = 0,
+    prev_mention_count: int | None = None,
+    rvol: float = 1.0,
+    social_volume: float | None = None,
+    prev_social_volume: float | None = None,
+) -> tuple[float, str]:
+    """Compute social media mention velocity / buzz momentum multiplier and Turkish label."""
+    if social_volume is not None and prev_social_volume is not None and prev_social_volume > 0:
+        ratio = float(social_volume) / float(prev_social_volume)
+    elif prev_mention_count is not None and prev_mention_count > 0:
+        ratio = float(mention_count) / float(prev_mention_count)
+    else:
+        ratio = 0.75 + min(1.75, max(0, mention_count) * 0.22) + min(1.5, max(0.0, (rvol - 1.0) * 0.85))
+    velocity = float(round(max(0.4, min(4.5, ratio)), 2))
+    if velocity >= 2.2:
+        label = "Patlama"
+    elif velocity >= 1.45:
+        label = "Yüksek İvme"
+    elif velocity <= 0.75:
+        label = "Durgun"
+    else:
+        label = "Normal"
+    return velocity, label
 
 
 def analyze_text_sentiment(text: str) -> dict[str, Any]:
@@ -160,6 +194,9 @@ def analyze_text_sentiment(text: str) -> dict[str, Any]:
         "panic": min(100.0, panic_score),
         "inst_bull": min(100.0, inst_bull),
         "inst_bear": min(100.0, inst_bear),
+        "retail_net": round(min(100.0, fomo_score) - min(100.0, panic_score), 1),
+        "inst_net": round(min(100.0, inst_bull) - min(100.0, inst_bear), 1),
+        "match_count": len(matches),
         "matches": matches[:8],
     }
 
@@ -170,34 +207,43 @@ def compute_sentiment_divergence(
     retail_fomo: float,
     institutional_score: float,
     rvol: float = 1.0,
+    retail_panic: float = 0.0,
+    mention_velocity: float = 1.0,
 ) -> tuple[str, str, float]:
     """Detect divergences between price movement and multi-channel sentiment.
 
     Types:
-      - BULLISH_DIVERGENCE: Price is down or consolidating (-6% to +0.8%), but institutional &
-        composite sentiment is strong (> +20.0). Smart money accumulating in silence.
-      - BEARISH_EUPHORIA: Price is up (+4.5% or higher), retail FOMO is excessive (> 60.0),
+      - BULLISH_DIVERGENCE: Price is down or consolidating while institutional & composite
+        sentiment climbs (or smart money buys into retail panic).
+      - BEARISH_EUPHORIA: Price is up sharply, retail FOMO is excessive,
         while institutional score is weak or negative (distribution into retail frenzy).
       - ALIGNED_BULL / ALIGNED_BEAR / NONE.
     """
     div_type = "NONE"
     div_label = "Duyarlılık Uyumlu"
     div_strength = 0.0
+    vel_bonus = min(12.0, max(0.0, (mention_velocity - 1.2) * 8.0))
 
     # Bullish Divergence check
     if price_chg_pct <= 0.8 and composite_sentiment >= 22.0 and institutional_score >= 12.0:
         div_type = "BULLISH_DIVERGENCE"
         div_label = "Boğa Duyarlılık Sapması"
-        # Strength based on gap between sentiment and suppressed price
         gap = composite_sentiment - (price_chg_pct * 4.0)
-        div_strength = round(min(100.0, max(20.0, gap * 1.1 + (rvol - 1.0) * 15.0)), 1)
+        div_strength = round(min(100.0, max(20.0, gap * 1.1 + (rvol - 1.0) * 15.0 + vel_bonus)), 1)
+
+    # Smart-money vs retail panic bullish divergence
+    elif price_chg_pct <= 0.5 and institutional_score >= 18.0 and retail_panic >= 25.0:
+        div_type = "BULLISH_DIVERGENCE"
+        div_label = "Boğa Duyarlılık Sapması"
+        gap = (institutional_score + retail_panic * 0.6) - (price_chg_pct * 3.0)
+        div_strength = round(min(100.0, max(22.0, gap * 1.0 + (rvol - 1.0) * 12.0 + vel_bonus)), 1)
 
     # Bearish Euphoria Trap check
     elif price_chg_pct >= 4.0 and retail_fomo >= 55.0 and institutional_score <= 10.0:
         div_type = "BEARISH_EUPHORIA"
         div_label = "Öfori Tuzağı (Ayı Sapması)"
         gap = retail_fomo - institutional_score
-        div_strength = round(min(100.0, max(25.0, gap * 0.95 + price_chg_pct * 3.0)), 1)
+        div_strength = round(min(100.0, max(25.0, gap * 0.95 + price_chg_pct * 3.0 + vel_bonus)), 1)
 
     elif composite_sentiment >= 30.0 and price_chg_pct > 1.0:
         div_type = "ALIGNED_BULL"
@@ -219,22 +265,40 @@ def analyze_stock_sentiment(
     kap_score: float = 0.0,
     headlines: list[str] | None = None,
     custom_texts: list[str] | None = None,
+    social_texts: list[str] | None = None,
+    mention_count: int | None = None,
+    prev_mention_count: int | None = None,
 ) -> SentimentResult:
     """Produce multi-channel financial sentiment analysis and divergence diagnostics for a BIST stock."""
     sym = str(symbol).upper().replace(".IS", "")
-    corpus = " ".join((headlines or []) + (custom_texts or []))
+    inst_list = headlines or []
+    social_list = (social_texts or []) + (custom_texts or [])
+    corpus = " ".join(inst_list + social_list)
     nlp = analyze_text_sentiment(corpus)
+    dual_channel = bool(inst_list and social_texts)
+    inst_nlp = analyze_text_sentiment(" ".join(inst_list)) if dual_channel else nlp
+    retail_nlp = analyze_text_sentiment(" ".join(social_list)) if dual_channel else nlp
 
-    # Institutional score blends text signals and confirmed KAP catalyst score
-    inst_net = (nlp["inst_bull"] - nlp["inst_bear"]) * 0.55 + kap_score * 0.45
+    # Institutional (KAP/news) score blends corporate text signals and confirmed KAP catalyst score
+    inst_net = (inst_nlp["inst_bull"] - inst_nlp["inst_bear"]) * 0.55 + kap_score * 0.45
     inst_score = float(max(-100.0, min(100.0, round(inst_net, 1))))
 
-    # Retail score (FOMO vs Panic)
-    retail_net = nlp["fomo"] - nlp["panic"]
-    retail_fomo = float(nlp["fomo"])
+    # Retail / social media channel (FOMO vs Panic)
+    retail_fomo = float(round(retail_nlp["fomo"], 1))
+    retail_panic = float(round(retail_nlp["panic"], 1))
+    retail_net = float(max(-100.0, min(100.0, round(retail_fomo - retail_panic, 1))))
 
-    # Buzz volume synthesis based on mentions + relative volume proxy
-    n_matches = len(nlp["matches"])
+    # Smart-money vs retail spread (+ means institutional leads retail; - means retail frenzy leads)
+    smart_vs_retail_spread = float(round(max(-100.0, min(100.0, inst_score - retail_net)), 1))
+
+    # Buzz volume and social mention velocity
+    n_matches = int(nlp.get("match_count", len(nlp["matches"])))
+    eff_mentions = mention_count if mention_count is not None else (n_matches + len(social_list))
+    mention_velocity, social_mom_label = compute_mention_velocity(
+        mention_count=eff_mentions,
+        prev_mention_count=prev_mention_count,
+        rvol=rvol,
+    )
     base_buzz = 35.0 + min(35.0, n_matches * 9.0) + min(30.0, max(0.0, (rvol - 1.0) * 25.0))
     buzz_vol = float(max(10.0, min(100.0, round(base_buzz, 1))))
     buzz_z = float(round((buzz_vol - 50.0) / 18.0, 2))
@@ -263,7 +327,24 @@ def analyze_stock_sentiment(
         retail_fomo=retail_fomo,
         institutional_score=inst_score,
         rvol=rvol,
+        retail_panic=retail_panic,
+        mention_velocity=mention_velocity,
     )
+
+    if div_type == "BULLISH_DIVERGENCE":
+        consensus = "SMART_DIVERGENT"
+    elif div_type == "BEARISH_EUPHORIA":
+        consensus = "RETAIL_EUPHORIA"
+    elif inst_score >= 15.0 and retail_net >= 15.0:
+        consensus = "BULL_ALIGNED"
+    elif inst_score <= -15.0 and retail_net <= -15.0:
+        consensus = "BEAR_ALIGNED"
+    elif smart_vs_retail_spread >= 30.0:
+        consensus = "SMART_DIVERGENT"
+    elif smart_vs_retail_spread <= -35.0:
+        consensus = "RETAIL_EUPHORIA"
+    else:
+        consensus = "NEUTRAL"
 
     # Sentiment multiplier for Alpha Engine
     if div_type == "BULLISH_DIVERGENCE":
@@ -279,13 +360,45 @@ def analyze_stock_sentiment(
 
     signals: list[str] = []
     if div_type == "BULLISH_DIVERGENCE":
-        signals.append(f"Boğa Duyarlılık Sapması: Fiyat yatay/düşükken kurumsal ilgi ve duyarlılık yükseliyor (Güç {div_str:.0f})")
+        signals.append(
+            f"Boğa Duyarlılık Sapması: Fiyat yatay/düşükken kurumsal ilgi ve duyarlılık yükseliyor (Güç {div_str:.0f}, Spread {smart_vs_retail_spread:+.0f})"
+        )
     elif div_type == "BEARISH_EUPHORIA":
-        signals.append(f"Aşırı Öfori Tuzağı: Fiyat zirvedeyken perakende FOMO aşırı yüksek (%{retail_fomo:.0f}), kurumsal destek zayıf")
+        signals.append(
+            f"Aşırı Öfori Tuzağı: Fiyat zirvedeyken perakende FOMO aşırı yüksek (%{retail_fomo:.0f}), kurumsal destek zayıf (Spread {smart_vs_retail_spread:+.0f})"
+        )
     elif composite_sentiment >= 30.0:
         signals.append(f"Güçlü pozitif duyarlılık akışı (Skor +{composite_sentiment:.0f})")
     elif composite_sentiment <= -30.0:
         signals.append(f"Negatif algı ve satış baskısı (Skor {composite_sentiment:.0f})")
+
+    if div_type not in ("BULLISH_DIVERGENCE", "BEARISH_EUPHORIA"):
+        if smart_vs_retail_spread >= 30.0:
+            signals.append(f"Kurumsal algı perakendenin önünde (Spread {smart_vs_retail_spread:+.0f})")
+        elif smart_vs_retail_spread <= -35.0:
+            signals.append(f"Perakende coşkusu kurumsal desteğin çok üzerinde (Spread {smart_vs_retail_spread:+.0f})")
+    if mention_velocity >= 2.0:
+        signals.append(f"Sosyal medya bahsedilme hızında patlama ({mention_velocity:.1f}x — {social_mom_label})")
+
+    channel_breakdown = {
+        "institutional": {
+            "score": inst_score,
+            "kap_score": float(round(kap_score, 1)),
+            "bull_score": float(round(inst_nlp["inst_bull"], 1)),
+            "bear_score": float(round(inst_nlp["inst_bear"], 1)),
+            "source_count": len(inst_list),
+        },
+        "retail_social": {
+            "score": retail_net,
+            "fomo": retail_fomo,
+            "panic": retail_panic,
+            "mention_velocity": mention_velocity,
+            "momentum_label_tr": social_mom_label,
+            "source_count": len(social_list),
+        },
+        "smart_vs_retail_spread": smart_vs_retail_spread,
+        "consensus": consensus,
+    }
 
     now_trt = datetime.now(ZoneInfo("Europe/Istanbul")).strftime("%Y-%m-%d %H:%M TRT")
     return SentimentResult(
@@ -303,7 +416,15 @@ def analyze_stock_sentiment(
         top_keywords=nlp["matches"],
         signals=signals,
         as_of=now_trt,
-    )
+        retail_panic_score=retail_panic,
+        retail_score=retail_net,
+        corporate_score=inst_score,
+        smart_vs_retail_spread=smart_vs_retail_spread,
+        mention_velocity=mention_velocity,
+        social_momentum_label_tr=social_mom_label,
+        channel_consensus=consensus,
+        channel_breakdown=channel_breakdown,
+    )  
 
 
 def scan_market_sentiment(
@@ -317,27 +438,57 @@ def scan_market_sentiment(
     bear_traps: list[dict[str, Any]] = []
     total_sentiment = 0.0
 
+    total_inst = 0.0
+    total_retail = 0.0
+    total_spread = 0.0
+    total_velocity = 0.0
+    high_velocity: list[dict[str, Any]] = []
+    smart_acc: list[dict[str, Any]] = []
+
     for it in items:
         sym = str(it.get("symbol") or "")
         chg = float(it.get("change_pct") or 0.0)
         rvol = float(it.get("rvol") or 1.0)
         kap = float(it.get("kap_catalyst_score") or 0.0)
-        res = analyze_stock_sentiment(sym, price_chg_pct=chg, rvol=rvol, kap_score=kap)
+        headlines = it.get("headlines") if isinstance(it.get("headlines"), list) else None
+        social_texts = it.get("social_texts") if isinstance(it.get("social_texts"), list) else None
+        res = analyze_stock_sentiment(
+            sym,
+            price_chg_pct=chg,
+            rvol=rvol,
+            kap_score=kap,
+            headlines=headlines,
+            social_texts=social_texts,
+        )
         d = res.to_dict()
         d["price"] = float(it.get("price") or 0.0)
         d["price_chg_pct"] = chg
         total_sentiment += res.sentiment_score
+        total_inst += res.institutional_score
+        total_retail += res.retail_score
+        total_spread += res.smart_vs_retail_spread
+        total_velocity += res.mention_velocity
         results.append(d)
 
         if res.divergence_type == "BULLISH_DIVERGENCE" and res.divergence_strength >= min_divergence_strength:
             bull_divs.append(d)
         elif res.divergence_type == "BEARISH_EUPHORIA" and res.divergence_strength >= min_divergence_strength:
             bear_traps.append(d)
+        if res.mention_velocity >= 1.45:
+            high_velocity.append(d)
+        if res.smart_vs_retail_spread >= 25.0:
+            smart_acc.append(d)
 
     n = max(1, len(results))
     mkt_sentiment_avg = round(total_sentiment / n, 1)
+    avg_inst = round(total_inst / n, 1)
+    avg_retail = round(total_retail / n, 1)
+    avg_spread = round(total_spread / n, 1)
+    avg_vel = round(total_velocity / n, 2)
     bull_divs.sort(key=lambda x: x.get("divergence_strength", 0.0), reverse=True)
     bear_traps.sort(key=lambda x: x.get("divergence_strength", 0.0), reverse=True)
+    high_velocity.sort(key=lambda x: x.get("mention_velocity", 0.0), reverse=True)
+    smart_acc.sort(key=lambda x: x.get("smart_vs_retail_spread", 0.0), reverse=True)
     results.sort(key=lambda x: abs(x.get("sentiment_score", 0.0)), reverse=True)
 
     now_trt = datetime.now(ZoneInfo("Europe/Istanbul")).strftime("%Y-%m-%d %H:%M TRT")
@@ -345,7 +496,13 @@ def scan_market_sentiment(
         "as_of": now_trt,
         "total_scanned": len(results),
         "market_sentiment_index": mkt_sentiment_avg,
+        "avg_institutional_score": avg_inst,
+        "avg_retail_score": avg_retail,
+        "avg_smart_vs_retail_spread": avg_spread,
+        "avg_mention_velocity": avg_vel,
         "bullish_divergences": bull_divs[:limit],
         "bearish_euphoria_traps": bear_traps[:limit],
+        "high_velocity_items": high_velocity[:limit],
+        "smart_accumulation_items": smart_acc[:limit],
         "top_sentiment_items": results[:limit],
     }
