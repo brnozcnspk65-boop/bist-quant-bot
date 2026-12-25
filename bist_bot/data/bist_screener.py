@@ -691,33 +691,70 @@ class AllBistScreener:
         self._cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._bulk_lock = threading.Lock()
         self._macro_lock = threading.Lock()
+        self._snapshot_init_lock = threading.Lock()
         self._tv_backoff_until: float = 0.0
         self._last_live_rows: tuple[float, list[dict[str, Any]], str] | None = None
         self._snapshot_store_initialized = False
 
+    def get_status(self) -> dict[str, Any]:
+        """Return lightweight, non-blocking cache/snapshot readiness info for health checks."""
+        cached_items = list(self._cache.values())
+        cache_entries = len(cached_items)
+        last_rows = self._last_live_rows
+        has_live_rows = last_rows is not None and bool(last_rows[1])
+        snapshot_age_sec: float | None = None
+        if last_rows is not None:
+            snapshot_age_sec = round(max(0.0, time.time() - float(last_rows[0])), 1)
+        elif cached_items:
+            newest_ts = max(float(v[0]) for v in cached_items)
+            snapshot_age_sec = round(max(0.0, time.time() - newest_ts), 1)
+        return {
+            "cache_entries": cache_entries,
+            "has_live_rows": has_live_rows,
+            "has_cache_or_snapshot": bool(cache_entries > 0 or has_live_rows),
+            "snapshot_age_seconds": snapshot_age_sec,
+            "tv_backoff_active": time.time() < self._tv_backoff_until,
+            "snapshot_store_initialized": self._snapshot_store_initialized,
+        }
+
     def _ensure_snapshot_store(self) -> None:
         if self._snapshot_store_initialized:
             return
-        self._init_snapshot_store()
-        self._snapshot_store_initialized = True
+        with self._snapshot_init_lock:
+            if self._snapshot_store_initialized:
+                return
+            self._init_snapshot_store()
+            self._snapshot_store_initialized = True
 
     def _init_snapshot_store(self) -> None:
+        conn: sqlite3.Connection | None = None
         try:
             self.config.cache_db_path.parent.mkdir(parents=True, exist_ok=True)
-            with sqlite3.connect(self.config.cache_db_path) as conn:
-                conn.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS screener_live_snapshot (
-                        id INTEGER PRIMARY KEY CHECK (id = 1),
-                        saved_at REAL NOT NULL,
-                        source TEXT NOT NULL,
-                        payload TEXT NOT NULL
-                    )
-                    """
+            conn = sqlite3.connect(self.config.cache_db_path, timeout=3.0)
+            try:
+                conn.execute("PRAGMA busy_timeout=3000")
+                conn.execute("PRAGMA journal_mode=WAL")
+            except Exception:
+                pass
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS screener_live_snapshot (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    saved_at REAL NOT NULL,
+                    source TEXT NOT NULL,
+                    payload TEXT NOT NULL
                 )
-                conn.commit()
+                """
+            )
+            conn.commit()
         except Exception:
             pass
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
 
     def _save_live_snapshot(self, rows: list[dict[str, Any]], source: str) -> None:
         if len(rows) < 50:
