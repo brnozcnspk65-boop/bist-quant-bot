@@ -1993,6 +1993,33 @@ def test_self_evolve_db_isolation_fuzzy_patch_and_quota_helpers(monkeypatch):
     assert sea._is_daily_quota_exhausted("Quota exceeded for RequestsPerMinute, retry in 12s") is False
 
 
+def test_render_suspended_503_guard_and_versioned_static_cache(tmp_path: Path):
+    import scripts.self_evolve_agent as sea
+
+    class _SuspendedResp:
+        status_code = 503
+        headers = {"x-render-routing": "suspend-by-user"}
+        text = "<title>Service Suspended</title><body>This service has been suspended by its owner.</body>"
+
+    audit = sea.run_live_self_audit(
+        base_url="https://example.onrender.com",
+        http_get=lambda _u, timeout=15.0: _SuspendedResp(),
+    )
+    assert audit["suspended"] is True
+    assert audit["healthy"] is True
+    assert audit["anomalies"] == []
+    assert audit["priority_goal"] == ""
+
+    app = create_app(config=BotConfig(db_path=tmp_path / "cache_test.db", cache_db_path=tmp_path / "cache_test_c.db"))
+    client = TestClient(app)
+    r_ver = client.get("/static/styles.css?v=739")
+    assert r_ver.status_code == 200
+    assert "immutable" in r_ver.headers.get("cache-control", "")
+    r_root = client.get("/")
+    assert r_root.status_code == 200
+    assert "no-store" in r_root.headers.get("cache-control", "")
+
+
 
 
 

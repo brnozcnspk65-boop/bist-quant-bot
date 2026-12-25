@@ -595,7 +595,9 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     async def _no_stale_webview_cache(request: Request, call_next):
         response = await call_next(request)
         p = request.url.path
-        if p in ("/", "/manifest.json", "/sw.js") or p.startswith("/static/"):
+        if p.startswith("/static/") and request.query_params.get("v"):
+            response.headers["Cache-Control"] = "public, max-age=604800, immutable"
+        elif p in ("/", "/manifest.json", "/sw.js") or p.startswith("/static/"):
             response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
             response.headers["Pragma"] = "no-cache"
             response.headers["Expires"] = "0"

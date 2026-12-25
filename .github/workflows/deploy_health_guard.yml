@@ -31,13 +31,37 @@ jobs:
           LIVE_APP_URL: "https://bist-quant-terminal.onrender.com"
         run: |
           python3 - << 'EOF'
-          import json, os, subprocess, time, urllib.request
+          import gzip, json, os, subprocess, time, urllib.error, urllib.request
 
           base = os.getenv("LIVE_APP_URL", "https://bist-quant-terminal.onrender.com").rstrip("/")
           token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
           chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
           target_ver = open("VERSION").read().strip() if os.path.exists("VERSION") else ""
           commit_msg = subprocess.check_output(["git", "log", "-1", "--pretty=%s"], text=True).strip()
+
+          def read_json(url: str, timeout: int = 20):
+              req = urllib.request.Request(
+                  url,
+                  headers={"Accept-Encoding": "gzip", "User-Agent": "BIST-Quant-HealthGuard/7.39"},
+              )
+              with urllib.request.urlopen(req, timeout=timeout) as r:
+                  raw = r.read()
+                  if str(r.headers.get("Content-Encoding", "")).lower() == "gzip":
+                      raw = gzip.decompress(raw)
+                  return r.status, json.loads(raw.decode("utf-8"))
+
+          def is_render_suspended(exc: Exception) -> bool:
+              if isinstance(exc, urllib.error.HTTPError) and exc.code == 503:
+                  hdr = str((exc.headers or {}).get("x-render-routing", "")).lower()
+                  if "suspend" in hdr:
+                      return True
+                  try:
+                      body = exc.read().decode("utf-8", errors="ignore").lower()
+                      if "service suspended" in body or "suspended by its owner" in body:
+                          return True
+                  except Exception:
+                      pass
+              return False
 
           def send_tg(text: str):
               if not token or not chat_id:
@@ -71,9 +95,18 @@ jobs:
                   except Exception:
                       pass
 
+          # Fast pre-check: if Render workspace is suspended (quota/owner), skip sleep and NEVER rollback valid code
+          try:
+              read_json(f"{base}/api/health", timeout=15)
+          except Exception as pre_exc:
+              if is_render_suspended(pre_exc):
+                  print("[HEALTH-GUARD] Render service is suspended (503 suspend-by-user); skipping live verify & rollback.")
+                  raise SystemExit(0)
+
           # Wait for Render build & boot
           time.sleep(75)
           healthy = False
+          suspended = False
           live_ver = ""
           screener_source = ""
           screener_count = 0
@@ -81,16 +114,22 @@ jobs:
 
           for attempt in range(6):
               try:
-                  with urllib.request.urlopen(f"{base}/api/health", timeout=15) as r:
-                      if r.status == 200:
-                          j = json.loads(r.read().decode())
-                          live_ver = str(j.get("ui_version") or "")
-                          if j.get("status") == "ok" and (not target_ver or live_ver == target_ver):
-                              healthy = True
-                              break
+                  st, j = read_json(f"{base}/api/health", timeout=15)
+                  if st == 200:
+                      live_ver = str(j.get("ui_version") or "")
+                      if j.get("status") == "ok" and (not target_ver or live_ver == target_ver):
+                          healthy = True
+                          break
               except Exception as exc:
+                  if is_render_suspended(exc):
+                      suspended = True
+                      print("[HEALTH-GUARD] Render service suspended (503); aborting rollback.")
+                      break
                   print(f"Health check attempt {attempt+1} failed: {exc}")
               time.sleep(20)
+
+          if suspended:
+              raise SystemExit(0)
 
           if not healthy:
               fail_reason = f"/api/health beklenen sürümü (v{target_ver}) doğrulamadı (görülen: v{live_ver or '?'})."
@@ -99,16 +138,18 @@ jobs:
               screener_ok = False
               for s_attempt in range(3):
                   try:
-                      with urllib.request.urlopen(f"{base}/api/screener/all?q=KTLEV", timeout=35) as sr:
-                          if sr.status == 200:
-                              sj = json.loads(sr.read().decode())
-                              screener_source = str(sj.get("source") or "")
-                              screener_count = int(sj.get("total_count") or 0)
-                              if screener_count >= 500 and "demo" not in screener_source.lower():
-                                  screener_ok = True
-                                  break
-                              fail_reason = f"Canlı tarayıcı hatalı kaynakta: source={screener_source}, total={screener_count}"
+                      st_s, sj = read_json(f"{base}/api/screener/all?q=KTLEV", timeout=35)
+                      if st_s == 200:
+                          screener_source = str(sj.get("source") or "")
+                          screener_count = int(sj.get("total_count") or 0)
+                          if screener_count >= 500 and "demo" not in screener_source.lower():
+                              screener_ok = True
+                              break
+                          fail_reason = f"Canlı tarayıcı hatalı kaynakta: source={screener_source}, total={screener_count}"
                   except Exception as exc:
+                      if is_render_suspended(exc):
+                          print("[HEALTH-GUARD] Render service suspended during screener check; aborting rollback.")
+                          raise SystemExit(0)
                       fail_reason = f"/api/screener/all kontrolü başarısız: {exc}"
                       print(f"Screener check attempt {s_attempt+1} failed: {exc}")
                   time.sleep(15)

@@ -331,6 +331,26 @@ def _record_roadmap_release(
 # ---------------- Live Production Self-Audit ----------------
 
 
+def _is_hosting_suspended(resp: Any) -> bool:
+    """Detect Render/cloud hosting suspension (HTTP 503 + x-render-routing: suspend* or Service Suspended HTML)."""
+    status = int(getattr(resp, "status_code", 0) or 0)
+    if status != 503:
+        return False
+    headers = getattr(resp, "headers", None) or {}
+    routing = ""
+    try:
+        for k, v in headers.items():
+            if str(k).lower() == "x-render-routing":
+                routing = str(v).lower()
+                break
+    except Exception:
+        pass
+    if "suspend" in routing:
+        return True
+    body = str(getattr(resp, "text", "") or "").lower()
+    return ("service suspended" in body) or ("suspended by its owner" in body)
+
+
 def run_live_self_audit(base_url: str | None = None, http_get: Any = None) -> dict[str, Any]:
     """Probe live production endpoints to detect real-world data/price/signal regressions automatically."""
     url = (base_url or os.getenv("LIVE_APP_URL", "https://bist-quant-terminal.onrender.com")).strip().rstrip("/")
@@ -351,6 +371,18 @@ def run_live_self_audit(base_url: str | None = None, http_get: Any = None) -> di
             "priority_goal": "",
             "suggested_files": [],
             "snapshot": {"unreachable": str(exc)[:160]},
+        }
+
+    if _is_hosting_suspended(r_health):
+        return {
+            "checked": False,
+            "base_url": url,
+            "healthy": True,
+            "suspended": True,
+            "anomalies": [],
+            "priority_goal": "",
+            "suggested_files": [],
+            "snapshot": {"hosting_suspended": "Render 503 Service Suspended (quota/owner suspend)"},
         }
 
     if getattr(r_health, "status_code", 0) != 200:

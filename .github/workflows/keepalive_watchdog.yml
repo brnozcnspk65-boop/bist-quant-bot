@@ -24,7 +24,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           python3 - << 'PY'
-          import json, os, time, urllib.request
+          import gzip, json, os, time, urllib.error, urllib.request
           from datetime import datetime, timezone
 
           base = os.getenv("LIVE_APP_URL", "https://bist-quant-terminal.onrender.com").rstrip("/")
@@ -34,9 +34,28 @@ jobs:
           tg_cid = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 
           def get_json(url: str, timeout: int = 35):
-              req = urllib.request.Request(url, headers={"User-Agent": "BIST-Quant-Watchdog/7.2"})
+              req = urllib.request.Request(
+                  url,
+                  headers={"Accept-Encoding": "gzip", "User-Agent": "BIST-Quant-Watchdog/7.39"},
+              )
               with urllib.request.urlopen(req, timeout=timeout) as r:
-                  return r.status, json.loads(r.read().decode("utf-8"))
+                  raw = r.read()
+                  if str(r.headers.get("Content-Encoding", "")).lower() == "gzip":
+                      raw = gzip.decompress(raw)
+                  return r.status, json.loads(raw.decode("utf-8"))
+
+          def is_render_suspended(exc: Exception) -> bool:
+              if isinstance(exc, urllib.error.HTTPError) and exc.code == 503:
+                  hdr = str((exc.headers or {}).get("x-render-routing", "")).lower()
+                  if "suspend" in hdr:
+                      return True
+                  try:
+                      body = exc.read().decode("utf-8", errors="ignore").lower()
+                      if "service suspended" in body or "suspended by its owner" in body:
+                          return True
+                  except Exception:
+                      pass
+              return False
 
           def send_tg(text: str):
               if not tg_tok or not tg_cid:
@@ -61,6 +80,9 @@ jobs:
                       break
                   anomalies.append(f"/api/health status={st} body={hj.get('status')}")
               except Exception as exc:
+                  if is_render_suspended(exc):
+                      print("[WATCHDOG] Render workspace suspended (503 quota/owner); skipping anomaly dispatch.")
+                      raise SystemExit(0)
                   if attempt == 1:
                       anomalies.append(f"/api/health erişilemedi: {exc}")
                   else:
