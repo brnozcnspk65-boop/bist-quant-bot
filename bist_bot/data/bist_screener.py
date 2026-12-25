@@ -698,13 +698,17 @@ class AllBistScreener:
     def _ensure_snapshot_store(self) -> None:
         if self._snapshot_store_initialized:
             return
-        self._init_snapshot_store()
-        self._snapshot_store_initialized = True
+        if self._init_snapshot_store():
+            self._snapshot_store_initialized = True
 
-    def _init_snapshot_store(self) -> None:
+    def _init_snapshot_store(self) -> bool:
         try:
             self.config.cache_db_path.parent.mkdir(parents=True, exist_ok=True)
-            with sqlite3.connect(self.config.cache_db_path) as conn:
+            with sqlite3.connect(self.config.cache_db_path, timeout=5.0) as conn:
+                try:
+                    conn.execute("PRAGMA busy_timeout=5000")
+                except Exception:
+                    pass
                 conn.execute(
                     """
                     CREATE TABLE IF NOT EXISTS screener_live_snapshot (
@@ -716,8 +720,9 @@ class AllBistScreener:
                     """
                 )
                 conn.commit()
+            return True
         except Exception:
-            pass
+            return False
 
     def _save_live_snapshot(self, rows: list[dict[str, Any]], source: str) -> None:
         if len(rows) < 50:
@@ -1750,25 +1755,31 @@ class LivePatchedMarketProvider:
         res = self._base.get_ohlcv(symbol, timeframe=timeframe, period=period, force_refresh=force_refresh)
         if not res.df.empty:
             clean = symbol.strip().upper().replace(".IS", "")
-            if clean in ("XU100", "^XU100"):
-                df, src = self._screener.patch_benchmark_with_live(res.df, res.source, force_refresh=force_refresh)
-            elif clean in ("TRY=X", "USDTRY=X"):
-                df = self._screener.patch_usdtry_with_live(res.df, force_refresh=force_refresh)
-                src = res.source
-            else:
-                df, src = self._screener.patch_df_with_live_bar(
-                    clean, res.df, res.source, timeframe=timeframe, force_refresh=force_refresh
-                )
-            res.df = df
-            res.source = src
+            try:
+                if clean in ("XU100", "^XU100"):
+                    df, src = self._screener.patch_benchmark_with_live(res.df, res.source, force_refresh=force_refresh)
+                elif clean in ("TRY=X", "USDTRY=X"):
+                    df = self._screener.patch_usdtry_with_live(res.df, force_refresh=force_refresh)
+                    src = res.source
+                else:
+                    df, src = self._screener.patch_df_with_live_bar(
+                        clean, res.df, res.source, timeframe=timeframe, force_refresh=force_refresh
+                    )
+                res.df = df
+                res.source = src
+            except Exception:
+                pass
         return res
 
     def get_benchmark(self, timeframe: str = "1d", period: str = "1y", force_refresh: bool = False):
         res = self._base.get_benchmark(timeframe=timeframe, period=period, force_refresh=force_refresh)
         if timeframe == "1d" and not res.df.empty:
-            df, src = self._screener.patch_benchmark_with_live(res.df, res.source, force_refresh=force_refresh)
-            res.df = df
-            res.source = src
+            try:
+                df, src = self._screener.patch_benchmark_with_live(res.df, res.source, force_refresh=force_refresh)
+                res.df = df
+                res.source = src
+            except Exception:
+                pass
         return res
 
     def get_many_ohlcv(
@@ -1780,14 +1791,17 @@ class LivePatchedMarketProvider:
     ):
         res_map = self._base.get_many_ohlcv(symbols, timeframe=timeframe, period=period, force_refresh=force_refresh)
         if timeframe in ("1d", "4h", "1wk") and res_map and symbols:
-            self._screener.get_live_bar(symbols[0], force_refresh=force_refresh)
-            for sym, res in res_map.items():
-                if not res.df.empty:
-                    df, src = self._screener.patch_df_with_live_bar(
-                        sym, res.df, res.source, timeframe=timeframe, force_refresh=False
-                    )
-                    res.df = df
-                    res.source = src
+            try:
+                self._screener.get_live_bar(symbols[0], force_refresh=force_refresh)
+                for sym, res in res_map.items():
+                    if not res.df.empty:
+                        df, src = self._screener.patch_df_with_live_bar(
+                            sym, res.df, res.source, timeframe=timeframe, force_refresh=False
+                        )
+                        res.df = df
+                        res.source = src
+            except Exception:
+                pass
         return res_map
 
 

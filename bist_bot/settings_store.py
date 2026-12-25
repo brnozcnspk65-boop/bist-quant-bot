@@ -89,7 +89,18 @@ class SettingsStore:
         self.db_path = Path(db_path) if db_path else self.config.db_path
         use_pg = db_path is None
         self.db = UnifiedDB(self.db_path, use_env_postgres=use_pg)
-        self._init_db()
+        self._schema_ready = False
+        self._ensure_schema()
+
+    def _ensure_schema(self) -> bool:
+        if self._schema_ready:
+            return True
+        try:
+            self._init_db()
+            self._schema_ready = True
+            return True
+        except Exception:
+            return False
 
     def _init_db(self) -> None:
         self.db.execute_script(
@@ -102,9 +113,15 @@ class SettingsStore:
                 """
             ]
         )
+        self._schema_ready = True
 
     def load(self) -> RuntimeSettings:
-        row = self.db.fetchone("SELECT payload FROM runtime_settings WHERE id = 1")
+        if not self._ensure_schema():
+            return RuntimeSettings()
+        try:
+            row = self.db.fetchone("SELECT payload FROM runtime_settings WHERE id = 1")
+        except Exception:
+            return RuntimeSettings()
         if not row:
             return RuntimeSettings()
         try:
@@ -116,6 +133,7 @@ class SettingsStore:
             return RuntimeSettings()
 
     def save(self, updates: dict[str, Any]) -> RuntimeSettings:
+        self._ensure_schema()
         current = self.load().to_dict()
         valid_fields = set(RuntimeSettings.__dataclass_fields__.keys())
         for k, v in updates.items():
@@ -131,6 +149,7 @@ class SettingsStore:
         return settings
 
     def reset(self) -> RuntimeSettings:
+        self._ensure_schema()
         default = RuntimeSettings()
         self.db.execute("DELETE FROM runtime_settings WHERE id = 1")
         return default
