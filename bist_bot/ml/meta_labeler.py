@@ -83,9 +83,67 @@ class MetaLabelResult:
     active_tp_atr_mult: float = 2.0
     active_sl_atr_mult: float = 1.5
     active_horizon: int = 15
+    sentiment_adjustment_pct: float = 0.0
+    sentiment_divergence_type: str | None = None
+    sentiment_score: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def calibrate_meta_with_sentiment(
+    base_prob_pct: float,
+    sentiment_context: dict[str, Any] | None = None,
+    oos_auc: float = 0.5,
+) -> dict[str, Any]:
+    """Calibrate Triple-Barrier ML probability using multi-channel sentiment & divergence signals."""
+    base_p = float(np.clip(base_prob_pct, 5.0, 95.0))
+    if not sentiment_context:
+        return {
+            "calibrated_prob_pct": round(base_p, 1),
+            "adjustment_pct": 0.0,
+            "divergence_type": None,
+            "sentiment_score": None,
+        }
+    div_type = str(sentiment_context.get("divergence_type") or "NONE").upper()
+    div_str = float(np.clip(sentiment_context.get("divergence_strength") or 0.0, 0.0, 100.0))
+    sent_sc = float(np.clip(sentiment_context.get("sentiment_score") or 0.0, -100.0, 100.0))
+    spread = float(sentiment_context.get("smart_vs_retail_spread") or 0.0)
+    vel = float(np.clip(sentiment_context.get("mention_velocity") or 1.0, 0.4, 4.5))
+
+    auc_factor = 0.85 if oos_auc >= 0.58 else 1.0
+    shift = 0.0
+    if div_type == "BULLISH_DIVERGENCE":
+        shift = (2.0 + div_str * 0.045) * auc_factor
+        if spread >= 25.0:
+            shift += 0.8
+        shift = min(6.5, shift)
+    elif div_type == "BEARISH_EUPHORIA":
+        shift = -(2.5 + div_str * 0.055) * auc_factor
+        if vel >= 1.8:
+            shift -= 0.7
+        shift = max(-8.0, shift)
+    elif div_type == "ALIGNED_BULL":
+        shift = min(3.0, max(0.5, sent_sc * 0.04) * auc_factor)
+    elif div_type == "ALIGNED_BEAR":
+        shift = max(-4.0, min(-0.5, sent_sc * 0.045) * auc_factor)
+    else:
+        if spread >= 35.0:
+            shift = 1.5 * auc_factor
+        elif spread <= -40.0:
+            shift = -2.0 * auc_factor
+        elif sent_sc >= 35.0:
+            shift = 1.0 * auc_factor
+        elif sent_sc <= -35.0:
+            shift = -1.5 * auc_factor
+
+    calibrated = round(float(np.clip(base_p + shift, 5.0, 95.0)), 1)
+    return {
+        "calibrated_prob_pct": calibrated,
+        "adjustment_pct": round(calibrated - base_p, 1),
+        "divergence_type": div_type,
+        "sentiment_score": round(sent_sc, 1),
+    }
 
 
 def calibrate_meta_with_cross_sectional(
@@ -270,6 +328,57 @@ def _apply_cross_sectional_calibration(
     )
 
 
+def _apply_sentiment_calibration(
+    res: MetaLabelResult,
+    sentiment_context: dict[str, Any] | None,
+    prob_threshold: float,
+) -> MetaLabelResult:
+    if not sentiment_context:
+        return res
+    cal = calibrate_meta_with_sentiment(
+        res.win_probability_pct,
+        sentiment_context=sentiment_context,
+        oos_auc=res.oos_auc,
+    )
+    new_prob = cal["calibrated_prob_pct"]
+    passed = new_prob >= prob_threshold
+    if new_prob >= 62.0 and res.auc_reliable:
+        verdict = "Yüksek Topluluk ML Onayı (Güçlü)"
+    elif new_prob >= prob_threshold:
+        verdict = "Dengeli Topluluk ML Onayı"
+    else:
+        verdict = "Düşük ML Olasılığı (Sahte Kırılım Riski)"
+    if cal["divergence_type"] == "BEARISH_EUPHORIA" and cal["adjustment_pct"] < 0:
+        verdict = f"{verdict} | Öfori İskontosu ({cal['adjustment_pct']:+.1f}%)"
+    elif cal["divergence_type"] == "BULLISH_DIVERGENCE" and cal["adjustment_pct"] > 0:
+        verdict = f"{verdict} | Duyarlılık Sapma Bonusu ({cal['adjustment_pct']:+.1f}%)"
+    return MetaLabelResult(
+        symbol=res.symbol,
+        win_probability_pct=new_prob,
+        passed_filter=passed,
+        verdict_tr=verdict,
+        oos_accuracy_pct=res.oos_accuracy_pct,
+        oos_auc=res.oos_auc,
+        samples_trained=res.samples_trained,
+        top_features=res.top_features,
+        model_agreement_pct=res.model_agreement_pct,
+        ensemble_models=res.ensemble_models,
+        auc_reliable=res.auc_reliable,
+        cross_alpha_score=res.cross_alpha_score,
+        alpha_decile=res.alpha_decile,
+        cross_sectional_adjustment_pct=res.cross_sectional_adjustment_pct,
+        drift_status=res.drift_status,
+        drift_score=res.drift_score,
+        effective_threshold_pct=round(float(prob_threshold), 1),
+        active_tp_atr_mult=res.active_tp_atr_mult,
+        active_sl_atr_mult=res.active_sl_atr_mult,
+        active_horizon=res.active_horizon,
+        sentiment_adjustment_pct=cal["adjustment_pct"],
+        sentiment_divergence_type=cal["divergence_type"],
+        sentiment_score=cal["sentiment_score"],
+    )
+
+
 def clear_ml_cache() -> None:
     """Invalidate cached Meta-Labeler predictions (e.g., after drift recalibration)."""
     _ML_CACHE.clear()
@@ -287,7 +396,8 @@ def evaluate_meta_probability(
     tp_atr_mult: float | None = None,
     sl_atr_mult: float | None = None,
     drift_state: DriftAwareMetaState | None = None,
-) -> MetaLabelResult:
+    sentiment_context: dict[str, Any] | None = None,
+) -> MetaLabelResult: 
     """Train purged historical Triple-Barrier 3-Model Ensemble ML and score the latest bar (cached 30m)."""
     active_state = drift_state if drift_state is not None else get_active_drift_meta_state()
     eff_tp = round(float(tp_atr_mult if tp_atr_mult is not None else active_state.tp_atr_mult), 3)
@@ -317,7 +427,11 @@ def evaluate_meta_probability(
             active_sl_atr_mult=eff_sl,
             active_horizon=eff_horizon,
         )
-        return _apply_cross_sectional_calibration(base_res, cross_alpha_score, alpha_decile, eff_threshold)
+        return _apply_sentiment_calibration(
+            _apply_cross_sectional_calibration(base_res, cross_alpha_score, alpha_decile, eff_threshold),
+            sentiment_context,
+            eff_threshold,
+        )
 
     last_dt = str(df.index[-1])[:10]
     w_sig = f"{eff_weights.get('extra_trees', 0.45):.2f}-{eff_weights.get('logreg', 0.35):.2f}-{eff_weights.get('gnb', 0.20):.2f}"
@@ -352,7 +466,11 @@ def evaluate_meta_probability(
             active_sl_atr_mult=eff_sl,
             active_horizon=eff_horizon,
         )
-        return _apply_cross_sectional_calibration(refreshed, cross_alpha_score, alpha_decile, eff_threshold)
+        return _apply_sentiment_calibration(
+            _apply_cross_sectional_calibration(refreshed, cross_alpha_score, alpha_decile, eff_threshold),
+            sentiment_context,
+            eff_threshold,
+        ) 
 
     ind_df = ind if ind is not None else compute_indicators(df, benchmark_df=benchmark_df)
     X_all = _build_feature_frame(ind_df)
@@ -363,7 +481,7 @@ def evaluate_meta_probability(
     y_valid = y_all[valid_mask].astype(int)
 
     if len(X_valid) < 80 or y_valid.nunique() < 2:
-        return MetaLabelResult(
+        low_res = MetaLabelResult(
             symbol=symbol,
             win_probability_pct=50.0,
             passed_filter=True,
@@ -381,6 +499,7 @@ def evaluate_meta_probability(
             active_sl_atr_mult=eff_sl,
             active_horizon=eff_horizon,
         )
+        return _apply_sentiment_calibration(low_res, sentiment_context, eff_threshold) 
 
     # Purged chronological split (72% train, embargo = horizon, ~28% OOS validation)
     split = int(len(X_valid) * 0.72)
@@ -452,5 +571,9 @@ def evaluate_meta_probability(
         oldest = min(_ML_CACHE.items(), key=lambda kv: kv[1][0])[0]
         _ML_CACHE.pop(oldest, None)
     _ML_CACHE[cache_key] = (now, result)
-    return _apply_cross_sectional_calibration(result, cross_alpha_score, alpha_decile, eff_threshold)
+    return _apply_sentiment_calibration(
+        _apply_cross_sectional_calibration(result, cross_alpha_score, alpha_decile, eff_threshold),
+        sentiment_context,
+        eff_threshold,
+    ) 
 

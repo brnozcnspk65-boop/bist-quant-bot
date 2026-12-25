@@ -246,10 +246,10 @@
         "bist_bot/ai_analyst.py",
         "bist_bot/ml/meta_labeler.py"
       ],
-      "status": "IN_PROGRESS",
+      "status": "COMPLETED",
       "priority": 18,
       "auto_generated": true,
-      "last_version": "7.39"
+      "last_version": "7.41"
     },
     {
       "id": "EPIC-19",
@@ -309,19 +309,6 @@
     }
   ],
   "history": [
-    {
-      "version": "6.5",
-      "date": "2026-12-09",
-      "tier": "MAJOR",
-      "goal": "Gerçek fiyat uyuşmazlığı & GÜÇLÜ AL sinyal şişmesi düzeltmesi (Yahoo Spark canlı yedek + sıkı kalite kapıları)",
-      "files": [
-        "bist_bot/data/bist_screener.py",
-        "bist_bot/strategy/scoring.py",
-        "bist_bot/api/app.py",
-        "bist_bot/web/app.js"
-      ],
-      "outcome": "MERGED"
-    },
     {
       "version": "7.0",
       "date": "2026-12-09",
@@ -902,6 +889,22 @@
         "tests/test_health_and_screener_resilience.py"
       ],
       "outcome": "MERGED"
+    },
+    {
+      "version": "7.41",
+      "date": "2026-12-25",
+      "tier": "MAJOR",
+      "goal": "EPIC-18 Çok Kanallı Duyarlılık & ML/Alfa Entegrasyonu — KAP/haber kurumsal kanalı ile sosyal medya perakende kanalını ayıran çok kanallı duyarlılık analizörü smart-vs-retail spread ve sosyal hız (mention_velocity) metrik",
+      "files": [
+        "bist_bot/ai_analyst.py",
+        "bist_bot/alpha_engine.py",
+        "bist_bot/api/app.py",
+        "bist_bot/ml/meta_labeler.py",
+        "bist_bot/sentiment.py",
+        "tests/test_sentiment.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-18"
     }
   ]
 }
