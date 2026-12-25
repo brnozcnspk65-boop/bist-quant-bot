@@ -704,7 +704,11 @@ class AllBistScreener:
     def _init_snapshot_store(self) -> None:
         try:
             self.config.cache_db_path.parent.mkdir(parents=True, exist_ok=True)
-            with sqlite3.connect(self.config.cache_db_path) as conn:
+            with sqlite3.connect(self.config.cache_db_path, timeout=5.0) as conn:
+                try:
+                    conn.execute("PRAGMA busy_timeout=5000")
+                except Exception:
+                    pass
                 conn.execute(
                     """
                     CREATE TABLE IF NOT EXISTS screener_live_snapshot (
@@ -726,7 +730,7 @@ class AllBistScreener:
         now = time.time()
         self._last_live_rows = (now, rows, source)
         try:
-            with sqlite3.connect(self.config.cache_db_path) as conn:
+            with sqlite3.connect(self.config.cache_db_path, timeout=5.0) as conn:
                 conn.execute(
                     """
                     INSERT OR REPLACE INTO screener_live_snapshot (id, saved_at, source, payload)
