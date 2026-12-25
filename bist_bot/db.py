@@ -52,12 +52,15 @@ def warmup_db_connection(sqlite_path: Path | None = None) -> bool:
     try:
         if is_postgres_active():
             import psycopg
-            conn = psycopg.connect(get_database_url(), timeout=3)
-            conn.close()
-            return True
-        elif sqlite_path:
+            try:
+                conn = psycopg.connect(get_database_url(), connect_timeout=3)
+                conn.close()
+                return True
+            except Exception:
+                pass
+        if sqlite_path:
             sqlite_path.parent.mkdir(parents=True, exist_ok=True)
-            with sqlite3.connect(sqlite_path) as conn:
+            with sqlite3.connect(sqlite_path, timeout=5.0) as conn:
                 conn.execute("SELECT 1")
             return True
     except Exception:
@@ -91,34 +94,37 @@ class UnifiedDB:
     @contextmanager
     def connect(self) -> Iterator[Any]:
         if self.use_pg:
-            import psycopg
-            from psycopg.rows import dict_row
+            try:
+                import psycopg
+                from psycopg.rows import dict_row
 
-            conn = psycopg.connect(self.pg_url, row_factory=dict_row)
-            try:
-                yield conn
-                conn.commit()
-            except Exception:
-                conn.rollback()
-                raise
-            finally:
-                conn.close()
-        else:
-            conn = sqlite3.connect(self.sqlite_path)
-            try:
-                conn.execute("PRAGMA journal_mode=WAL")
-                conn.execute("PRAGMA synchronous=NORMAL")
+                conn = psycopg.connect(self.pg_url, row_factory=dict_row, connect_timeout=3)
+                try:
+                    yield conn
+                    conn.commit()
+                except Exception:
+                    conn.rollback()
+                    raise
+                finally:
+                    conn.close()
+                return
             except Exception:
                 pass
-            conn.row_factory = sqlite3.Row
-            try:
-                yield conn
-                conn.commit()
-            except Exception:
-                conn.rollback()
-                raise
-            finally:
-                conn.close()
+        conn = sqlite3.connect(self.sqlite_path, timeout=10.0)
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=NORMAL")
+        except Exception:
+            pass
+        conn.row_factory = sqlite3.Row
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
     def execute_script(self, statements: list[str]) -> None:
         with self.connect() as conn:
