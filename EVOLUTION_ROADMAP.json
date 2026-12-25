@@ -888,17 +888,6 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-18"
-    },
-    {
-      "version": "7.40",
-      "date": "2026-12-25",
-      "tier": "MAJOR",
-      "goal": "Health & Screener HTTP 503 Korumasi ve Dayaniklilik Testi — Canli uretimde /api/health ve /api/screener/all endpointlerinin cold-start veya veritabani kesintisinde 503 dondurmesini onlemek amaciyla veritabani baglanti ha",
-      "files": [
-        "bist_bot/db.py",
-        "tests/test_health_and_screener_resilience.py"
-      ],
-      "outcome": "MERGED"
     }
   ]
 }
