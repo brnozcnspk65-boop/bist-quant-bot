@@ -699,12 +699,17 @@ class AllBistScreener:
         if self._snapshot_store_initialized:
             return
         self._init_snapshot_store()
-        self._snapshot_store_initialized = True
 
     def _init_snapshot_store(self) -> None:
         try:
             self.config.cache_db_path.parent.mkdir(parents=True, exist_ok=True)
-            with sqlite3.connect(self.config.cache_db_path) as conn:
+            with sqlite3.connect(self.config.cache_db_path, timeout=10.0) as conn:
+                try:
+                    conn.execute("PRAGMA busy_timeout=10000")
+                    conn.execute("PRAGMA journal_mode=WAL")
+                    conn.execute("PRAGMA synchronous=NORMAL")
+                except Exception:
+                    pass
                 conn.execute(
                     """
                     CREATE TABLE IF NOT EXISTS screener_live_snapshot (
@@ -716,8 +721,9 @@ class AllBistScreener:
                     """
                 )
                 conn.commit()
+            self._snapshot_store_initialized = True
         except Exception:
-            pass
+            self._snapshot_store_initialized = False
 
     def _save_live_snapshot(self, rows: list[dict[str, Any]], source: str) -> None:
         if len(rows) < 50:

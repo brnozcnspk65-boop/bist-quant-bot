@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 import sqlite3
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
@@ -43,25 +44,106 @@ def is_postgres_active() -> bool:
         return False
 
 
+def _get_pg_connect_timeout(default: int = 5) -> int:
+    raw = os.getenv("DB_CONNECT_TIMEOUT_SEC", "").strip()
+    if not raw:
+        return default
+    try:
+        return max(1, int(float(raw)))
+    except Exception:
+        return default
+
+
+def _connect_pg(url: str, *, connect_timeout: int = 5, row_factory: Any = None) -> Any:
+    import psycopg
+
+    kwargs: dict[str, Any] = {"connect_timeout": max(1, int(connect_timeout))}
+    if row_factory is not None:
+        kwargs["row_factory"] = row_factory
+    return psycopg.connect(url, **kwargs)
+
+
+_DB_WARMUP_STATE: dict[str, Any] = {
+    "warmed": False,
+    "ok": None,
+    "backend": "unknown",
+    "latency_ms": None,
+    "error": None,
+    "checked_at": None,
+}
+
+
+def get_db_warmup_state() -> dict[str, Any]:
+    """Return a copy of the latest background DB warmup status."""
+    return dict(_DB_WARMUP_STATE)
+
+
 def get_db_backend_label() -> str:
     return "PostgreSQL (Kalıcı Bulut)" if is_postgres_active() else "SQLite (Yerel)"
 
 
-def warmup_db_connection(sqlite_path: Path | None = None) -> bool:
+def warmup_db_connection(sqlite_path: Path | None = None, timeout_sec: int = 3) -> bool:
     """Perform fast background database ping and connection pool warmup."""
+    t0 = time.monotonic()
+    pg_active = is_postgres_active()
+    backend = "postgres" if pg_active else "sqlite"
     try:
-        if is_postgres_active():
-            import psycopg
-            conn = psycopg.connect(get_database_url(), timeout=3)
-            conn.close()
-            return True
-        elif sqlite_path:
-            sqlite_path.parent.mkdir(parents=True, exist_ok=True)
-            with sqlite3.connect(sqlite_path) as conn:
+        if pg_active:
+            conn = _connect_pg(get_database_url(), connect_timeout=max(1, int(timeout_sec)))
+            try:
                 conn.execute("SELECT 1")
+            finally:
+                conn.close()
+            _DB_WARMUP_STATE.update(
+                {
+                    "warmed": True,
+                    "ok": True,
+                    "backend": backend,
+                    "latency_ms": round((time.monotonic() - t0) * 1000.0, 2),
+                    "error": None,
+                    "checked_at": time.time(),
+                }
+            )
             return True
-    except Exception:
-        pass
+        if sqlite_path is not None:
+            p = Path(sqlite_path)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            with sqlite3.connect(p, timeout=max(1.0, float(timeout_sec))) as conn:
+                conn.execute("PRAGMA busy_timeout=3000")
+                conn.execute("SELECT 1")
+            _DB_WARMUP_STATE.update(
+                {
+                    "warmed": True,
+                    "ok": True,
+                    "backend": backend,
+                    "latency_ms": round((time.monotonic() - t0) * 1000.0, 2),
+                    "error": None,
+                    "checked_at": time.time(),
+                }
+            )
+            return True
+    except Exception as exc:
+        _DB_WARMUP_STATE.update(
+            {
+                "warmed": True,
+                "ok": False,
+                "backend": backend,
+                "latency_ms": round((time.monotonic() - t0) * 1000.0, 2),
+                "error": f"{type(exc).__name__}: {exc}",
+                "checked_at": time.time(),
+            }
+        )
+        return False
+    _DB_WARMUP_STATE.update(
+        {
+            "warmed": True,
+            "ok": False,
+            "backend": backend,
+            "latency_ms": round((time.monotonic() - t0) * 1000.0, 2),
+            "error": "sqlite_path_missing",
+            "checked_at": time.time(),
+        }
+    )
     return False
 
 
@@ -81,6 +163,7 @@ class UnifiedDB:
         self.sqlite_path = Path(sqlite_path)
         self.pg_url = get_database_url() if use_env_postgres else ""
         self.use_pg = bool(self.pg_url.startswith("postgresql://") and is_postgres_active())
+        self._wal_initialized = False
         if not self.use_pg:
             self.sqlite_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -91,10 +174,13 @@ class UnifiedDB:
     @contextmanager
     def connect(self) -> Iterator[Any]:
         if self.use_pg:
-            import psycopg
             from psycopg.rows import dict_row
 
-            conn = psycopg.connect(self.pg_url, row_factory=dict_row)
+            conn = _connect_pg(
+                self.pg_url,
+                connect_timeout=_get_pg_connect_timeout(5),
+                row_factory=dict_row,
+            )
             try:
                 yield conn
                 conn.commit()
@@ -104,9 +190,12 @@ class UnifiedDB:
             finally:
                 conn.close()
         else:
-            conn = sqlite3.connect(self.sqlite_path)
+            conn = sqlite3.connect(self.sqlite_path, timeout=15.0)
             try:
-                conn.execute("PRAGMA journal_mode=WAL")
+                conn.execute("PRAGMA busy_timeout=15000")
+                if not self._wal_initialized:
+                    conn.execute("PRAGMA journal_mode=WAL")
+                    self._wal_initialized = True
                 conn.execute("PRAGMA synchronous=NORMAL")
             except Exception:
                 pass
