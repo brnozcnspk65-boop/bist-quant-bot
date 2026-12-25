@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, PlainTextResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -51,7 +51,7 @@ from bist_bot.data.fundamentals import (
 )
 from bist_bot.data.kap_news import KAPNewsMonitor
 from bist_bot.data.yahoo_provider import YahooFinanceProvider, _is_bist_session_open
-from bist_bot.db import get_db_backend_label, is_postgres_active, warmup_db_connection
+from bist_bot.db import check_db_health, get_db_backend_label, is_postgres_active, warmup_db_connection
 from bist_bot.indicators.technical import compute_indicators, detect_chart_markers
 from bist_bot.microstructure import (
     analyze_microstructure,
@@ -601,6 +601,159 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             response.headers["Expires"] = "0"
         return response
 
+    _resilience_boot_ts = time.time()
+
+    async def _build_health_fallback(
+        reason: str,
+        original_status: int | None = None,
+        orig_payload: dict[str, Any] | None = None,
+        error_text: str | None = None,
+    ) -> JSONResponse:
+        db_health = await asyncio.to_thread(check_db_health, cfg.db_path, 2.0)
+        scr_status = bist_screener.get_status()
+        payload: dict[str, Any] = dict(orig_payload) if isinstance(orig_payload, dict) else {}
+        payload.update(
+            {
+                "status": "degraded",
+                "ok": True,
+                "healthy": True,
+                "degraded": True,
+                "version": __version__,
+                "universe_size": len(BIST_STOCKS),
+                "db_backend": db_health.get("backend_label", get_db_backend_label()),
+                "postgres_active": is_postgres_active(),
+                "db_ok": bool(db_health.get("ok", False)),
+                "db_status": db_health.get("status", "unknown"),
+                "screener_ready": bool(scr_status.get("has_cache_or_snapshot")),
+                "uptime_seconds": round(max(0.0, time.time() - _resilience_boot_ts), 2),
+                "fallback_reason": reason,
+            }
+        )
+        if original_status is not None:
+            payload["original_status_code"] = original_status
+        if error_text:
+            payload["error"] = error_text
+        return JSONResponse(
+            content=payload,
+            status_code=200,
+            headers={"X-Bist-Health-Fallback": "true", "Cache-Control": "no-store"},
+        )
+
+    async def _build_screener_all_fallback(request: Request, reason: str) -> JSONResponse:
+        qp = request.query_params
+        try:
+            equity = float(qp.get("equity") or portfolio.get_summary().get("total_equity", 250_000.0))
+        except Exception:
+            equity = 250_000.0
+        try:
+            risk_pct = float(qp.get("risk_pct") or settings_store.load().risk_per_trade_pct)
+        except Exception:
+            risk_pct = 1.5
+        payload: dict[str, Any]
+        try:
+            raw_data = await asyncio.to_thread(
+                bist_screener.screen_all,
+                equity_try=equity,
+                risk_per_trade_pct=risk_pct,
+                force_refresh=False,
+                demo=True,
+            )
+            payload = dict(raw_data) if isinstance(raw_data, dict) else {"items": []}
+        except Exception as fb_exc:
+            payload = {
+                "items": [],
+                "total": 0,
+                "filtered": 0,
+                "total_scanned": 0,
+                "source": "fallback_unavailable",
+                "as_of": datetime.now(ZoneInfo("Europe/Istanbul")).isoformat(),
+                "summary": {},
+                "regime": {},
+                "sectors": [],
+                "fallback_error": str(fb_exc)[:200],
+            }
+        items = payload.get("items")
+        if not isinstance(items, list):
+            items = []
+            payload["items"] = items
+        payload.setdefault("total", len(items))
+        payload.setdefault("filtered", len(items))
+        payload.setdefault("total_scanned", len(items))
+        payload.setdefault("as_of", datetime.now(ZoneInfo("Europe/Istanbul")).isoformat())
+        payload.setdefault("source", "demo_fallback")
+        payload.setdefault("summary", {})
+        payload.setdefault("regime", {})
+        limit_raw = qp.get("limit")
+        if limit_raw is not None:
+            try:
+                lim = int(limit_raw)
+                if lim > 0:
+                    payload["items"] = items[:lim]
+                    payload["filtered"] = len(payload["items"])
+            except Exception:
+                pass
+        payload["is_demo_fallback"] = True
+        payload["fallback"] = True
+        payload["degraded"] = True
+        payload["fallback_reason"] = reason
+        return JSONResponse(
+            content=payload,
+            status_code=200,
+            headers={"X-Bist-Fallback": "true", "Cache-Control": "no-store"},
+        )
+
+    @app.middleware("http")
+    async def _health_screener_resilience_middleware(request: Request, call_next):
+        path = request.url.path.rstrip("/") or "/"
+        is_health = path == "/api/health"
+        is_screener_all = path == "/api/screener/all"
+        if not (is_health or is_screener_all):
+            return await call_next(request)
+        if is_health:
+            try:
+                resp = await call_next(request)
+            except Exception as exc:
+                return await _build_health_fallback(reason=f"exception:{type(exc).__name__}", error_text=str(exc)[:200])
+            if resp.status_code >= 500:
+                orig_status = resp.status_code
+                orig_payload: dict[str, Any] | None = None
+                try:
+                    chunks = [chunk async for chunk in resp.body_iterator]
+                    raw_body = b"".join(chunks)
+                    if raw_body:
+                        parsed = json.loads(raw_body.decode("utf-8", errors="ignore"))
+                        if isinstance(parsed, dict):
+                            orig_payload = parsed
+                except Exception:
+                    orig_payload = None
+                fb_resp = await _build_health_fallback(
+                    reason=f"http_{orig_status}",
+                    original_status=orig_status,
+                    orig_payload=orig_payload,
+                )
+                for k, v in resp.headers.items():
+                    if k.lower().startswith("access-control-"):
+                        fb_resp.headers[k] = v
+                return fb_resp
+            return resp
+        try:
+            resp = await call_next(request)
+        except Exception as exc:
+            return await _build_screener_all_fallback(request, reason=f"exception:{type(exc).__name__}")
+        if resp.status_code >= 500:
+            orig_status = resp.status_code
+            try:
+                async for _ in resp.body_iterator:
+                    pass
+            except Exception:
+                pass
+            fb_resp = await _build_screener_all_fallback(request, reason=f"http_{orig_status}")
+            for k, v in resp.headers.items():
+                if k.lower().startswith("access-control-"):
+                    fb_resp.headers[k] = v
+            return fb_resp
+        return resp
+
     _analyze_cache: dict[str, tuple[float, dict[str, Any]]] = {}
     _ai_brief_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
@@ -651,7 +804,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.39",
+            "ui_version": "7.40",
         }
 
     @app.get("/api/health")
@@ -662,7 +815,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.39",
+            "ui_version": "7.40",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
