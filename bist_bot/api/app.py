@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -51,12 +51,7 @@ from bist_bot.data.fundamentals import (
 )
 from bist_bot.data.kap_news import KAPNewsMonitor
 from bist_bot.data.yahoo_provider import YahooFinanceProvider, _is_bist_session_open
-from bist_bot.db import (
-    get_db_backend_label,
-    get_db_warmup_state,
-    is_postgres_active,
-    warmup_db_connection,
-)
+from bist_bot.db import get_db_backend_label, is_postgres_active, warmup_db_connection
 from bist_bot.indicators.technical import compute_indicators, detect_chart_markers
 from bist_bot.microstructure import (
     analyze_microstructure,
@@ -515,18 +510,11 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "as_of": data["as_of"],
         }
 
+    app = FastAPI(title="BIST Quant API", version=__version__)
+
     @asynccontextmanager
     async def _lifespan(_app: FastAPI):
-        async def _safe_warmup() -> None:
-            try:
-                await asyncio.wait_for(
-                    asyncio.to_thread(warmup_db_connection, cfg.db_path),
-                    timeout=5.0,
-                )
-            except Exception as exc:
-                print(f"[BIST-BOT] DB warmup atlandı: {exc}")
-
-        asyncio.create_task(_safe_warmup())
+        asyncio.create_task(asyncio.to_thread(warmup_db_connection, cfg.db_path))
 
         public_url = _detect_public_base_url()
         bot_tok = os.getenv("TELEGRAM_BOT_TOKEN", "").strip() or cfg.telegram_bot_token
@@ -594,157 +582,6 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         description="Borsa İstanbul v6.0 — AI Alpha Engine (3'lü Ensemble ML + EV%), Grafik Formasyonları, Otomatik AI Bülten & Tıklanabilir Telegram Bot",
         lifespan=_lifespan,
     )
-
-    _screener_stale_cache: dict[str, tuple[float, bytes]] = {}
-    _screener_stale_max_entries = 16
-    _volatile_query_keys = {"force_refresh", "refresh", "_", "ts"}
-
-    def _get_timeout_env(name: str, default: float) -> float:
-        raw = os.getenv(name, "").strip()
-        if not raw:
-            return default
-        try:
-            return max(0.05, float(raw))
-        except Exception:
-            return default
-
-    def _screener_cache_key(request: Request) -> str:
-        pairs = [
-            (k, v)
-            for k, v in request.query_params.multi_items()
-            if k not in _volatile_query_keys
-        ]
-        pairs.sort()
-        return json.dumps(pairs, ensure_ascii=False, separators=(",", ":"))
-
-    def _build_degraded_health_response(reason: str) -> JSONResponse:
-        return JSONResponse(
-            status_code=200,
-            content={
-                "status": "degraded",
-                "ok": True,
-                "degraded": True,
-                "version": __version__,
-                "universe_size": len(BIST_STOCKS),
-                "db_backend": get_db_backend_label(),
-                "db_warmup": get_db_warmup_state(),
-                "fallback_reason": reason,
-                "as_of": datetime.now(ZoneInfo("Europe/Istanbul")).isoformat(),
-            },
-            headers={
-                "Cache-Control": "no-cache, no-store, must-revalidate",
-                "X-Health-Degraded": "true",
-            },
-        )
-
-    def _build_screener_fallback_response(cache_key: str, reason: str) -> JSONResponse:
-        cached = _screener_stale_cache.get(cache_key)
-        if cached is not None:
-            cached_ts, raw_body = cached
-            try:
-                payload = json.loads(raw_body.decode("utf-8"))
-                if isinstance(payload, dict):
-                    payload["degraded"] = True
-                    payload["stale_cache"] = True
-                    payload["cache_age_sec"] = round(max(0.0, time.time() - cached_ts), 1)
-                    payload["fallback_reason"] = reason
-                    payload.setdefault(
-                        "warning",
-                        "Canlı veri kaynağı geçici olarak yanıt veremedi; son önbellek verisi gösteriliyor.",
-                    )
-                    return JSONResponse(
-                        status_code=200,
-                        content=payload,
-                        headers={
-                            "Cache-Control": "no-cache, no-store, must-revalidate",
-                            "X-Cache-Fallback": "stale",
-                        },
-                    )
-            except Exception:
-                pass
-        return JSONResponse(
-            status_code=200,
-            content={
-                "items": [],
-                "total_catalog": len(BIST_STOCKS),
-                "total_count": 0,
-                "counts": {
-                    "TOTAL": 0,
-                    "STRONG_BUY": 0,
-                    "BUY": 0,
-                    "HOLD": 0,
-                    "SELL": 0,
-                    "STRONG_SELL": 0,
-                },
-                "sectors": [],
-                "full_breadth": {
-                    "total": 0,
-                    "advancing": 0,
-                    "declining": 0,
-                    "unchanged": 0,
-                },
-                "cross_sectional_leaders": [],
-                "source": "fallback_empty",
-                "as_of": datetime.now(ZoneInfo("Europe/Istanbul")).isoformat(),
-                "degraded": True,
-                "stale_cache": False,
-                "fallback_reason": reason,
-                "warning": "Canlı tarayıcı verisine geçici olarak ulaşılamadı. Lütfen birazdan tekrar deneyin.",
-            },
-            headers={
-                "Cache-Control": "no-cache, no-store, must-revalidate",
-                "X-Cache-Fallback": "empty",
-            },
-        )
-
-    @app.middleware("http")
-    async def _health_and_screener_resilience(request: Request, call_next):
-        path = request.url.path
-        if request.method != "GET" or path not in ("/api/health", "/api/screener/all"):
-            return await call_next(request)
-
-        if path == "/api/health":
-            health_timeout = _get_timeout_env("HEALTH_TIMEOUT_SEC", 5.0)
-            try:
-                response = await asyncio.wait_for(call_next(request), timeout=health_timeout)
-            except (asyncio.TimeoutError, TimeoutError):
-                return _build_degraded_health_response("health_timeout")
-            except Exception as exc:
-                return _build_degraded_health_response(f"{type(exc).__name__}: {exc}")
-            if response.status_code >= 500:
-                return _build_degraded_health_response(f"upstream_http_{response.status_code}")
-            return response
-
-        cache_key = _screener_cache_key(request)
-        screener_timeout = _get_timeout_env("SCREENER_TIMEOUT_SEC", 20.0)
-        try:
-            response = await asyncio.wait_for(call_next(request), timeout=screener_timeout)
-        except (asyncio.TimeoutError, TimeoutError):
-            return _build_screener_fallback_response(cache_key, "screener_timeout")
-        except Exception as exc:
-            return _build_screener_fallback_response(cache_key, f"{type(exc).__name__}: {exc}")
-
-        if response.status_code >= 500:
-            return _build_screener_fallback_response(cache_key, f"upstream_http_{response.status_code}")
-
-        if response.status_code == 200 and not response.headers.get("content-encoding"):
-            raw_chunks: list[bytes] = []
-            async for chunk in response.body_iterator:
-                raw_chunks.append(chunk if isinstance(chunk, bytes) else chunk.encode("utf-8"))
-            raw_body = b"".join(raw_chunks)
-            if raw_body:
-                if len(_screener_stale_cache) >= _screener_stale_max_entries and cache_key not in _screener_stale_cache:
-                    oldest_key = min(_screener_stale_cache, key=lambda k: _screener_stale_cache[k][0])
-                    _screener_stale_cache.pop(oldest_key, None)
-                _screener_stale_cache[cache_key] = (time.time(), raw_body)
-            headers = {k: v for k, v in response.headers.items() if k.lower() != "content-length"}
-            return Response(
-                content=raw_body,
-                status_code=response.status_code,
-                headers=headers,
-                media_type=response.media_type,
-            )
-        return response
 
     app.add_middleware(GZipMiddleware, minimum_size=512)
     app.add_middleware(
@@ -814,7 +651,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.40",
+            "ui_version": "7.39",
         }
 
     @app.get("/api/health")
@@ -825,7 +662,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.40",
+            "ui_version": "7.39",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),

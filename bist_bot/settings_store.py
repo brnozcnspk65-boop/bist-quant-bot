@@ -89,47 +89,33 @@ class SettingsStore:
         self.db_path = Path(db_path) if db_path else self.config.db_path
         use_pg = db_path is None
         self.db = UnifiedDB(self.db_path, use_env_postgres=use_pg)
-        self._initialized = False
-        self._last_settings: RuntimeSettings | None = None
         self._init_db()
 
     def _init_db(self) -> None:
-        try:
-            self.db.execute_script(
-                [
-                    """
-                    CREATE TABLE IF NOT EXISTS runtime_settings (
-                        id INTEGER PRIMARY KEY CHECK (id = 1),
-                        payload TEXT NOT NULL
-                    )
-                    """
-                ]
-            )
-            self._initialized = True
-        except Exception:
-            self._initialized = False
+        self.db.execute_script(
+            [
+                """
+                CREATE TABLE IF NOT EXISTS runtime_settings (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    payload TEXT NOT NULL
+                )
+                """
+            ]
+        )
 
     def load(self) -> RuntimeSettings:
+        row = self.db.fetchone("SELECT payload FROM runtime_settings WHERE id = 1")
+        if not row:
+            return RuntimeSettings()
         try:
-            if not self._initialized:
-                self._init_db()
-            row = self.db.fetchone("SELECT payload FROM runtime_settings WHERE id = 1")
-            if not row:
-                default = RuntimeSettings()
-                self._last_settings = default
-                return default
             raw = json.loads(row["payload"])
             valid_fields = set(RuntimeSettings.__dataclass_fields__.keys())
             filtered = {k: v for k, v in raw.items() if k in valid_fields}
-            settings = RuntimeSettings(**filtered)
-            self._last_settings = settings
-            return settings
+            return RuntimeSettings(**filtered)
         except Exception:
-            return self._last_settings if self._last_settings is not None else RuntimeSettings()
+            return RuntimeSettings()
 
     def save(self, updates: dict[str, Any]) -> RuntimeSettings:
-        if not self._initialized:
-            self._init_db()
         current = self.load().to_dict()
         valid_fields = set(RuntimeSettings.__dataclass_fields__.keys())
         for k, v in updates.items():
@@ -142,13 +128,9 @@ class SettingsStore:
             self.db.execute("UPDATE runtime_settings SET payload = ? WHERE id = 1", (payload,))
         else:
             self.db.execute("INSERT INTO runtime_settings (id, payload) VALUES (1, ?)", (payload,))
-        self._last_settings = settings
         return settings
 
     def reset(self) -> RuntimeSettings:
-        if not self._initialized:
-            self._init_db()
         default = RuntimeSettings()
         self.db.execute("DELETE FROM runtime_settings WHERE id = 1")
-        self._last_settings = default
         return default
