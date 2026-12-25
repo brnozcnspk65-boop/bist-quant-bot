@@ -888,19 +888,6 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-18"
-    },
-    {
-      "version": "7.40",
-      "date": "2026-12-25",
-      "tier": "MAJOR",
-      "goal": "Health ve Screener 503 Koruması ve DB Timeout Düzeltmesi — PostgreSQL warmup_db_connection içinde psycopg3 ile uyumsuz timeout=3 hatası connect_timeout=3 olarak düzeltildi; UnifiedDB bağlantılarına PostgreSQL/SQLite zama",
-      "files": [
-        "bist_bot/api/app.py",
-        "bist_bot/data/bist_screener.py",
-        "bist_bot/db.py",
-        "tests/test_live_health_screener.py"
-      ],
-      "outcome": "MERGED"
     }
   ]
 }
