@@ -43,6 +43,24 @@ def is_postgres_active() -> bool:
         return False
 
 
+def _get_pg_connect_timeout() -> int:
+    raw = os.getenv("DB_CONNECT_TIMEOUT", "5").strip()
+    try:
+        val = int(raw)
+    except Exception:
+        val = 5
+    return max(1, min(30, val))
+
+
+def _get_sqlite_timeout() -> float:
+    raw = os.getenv("SQLITE_CONNECT_TIMEOUT", "5").strip()
+    try:
+        val = float(raw)
+    except Exception:
+        val = 5.0
+    return max(1.0, min(30.0, val))
+
+
 def get_db_backend_label() -> str:
     return "PostgreSQL (Kalıcı Bulut)" if is_postgres_active() else "SQLite (Yerel)"
 
@@ -52,12 +70,16 @@ def warmup_db_connection(sqlite_path: Path | None = None) -> bool:
     try:
         if is_postgres_active():
             import psycopg
-            conn = psycopg.connect(get_database_url(), timeout=3)
-            conn.close()
+            pg_timeout = min(3, _get_pg_connect_timeout())
+            conn = psycopg.connect(get_database_url(), connect_timeout=pg_timeout)
+            try:
+                conn.execute("SELECT 1")
+            finally:
+                conn.close()
             return True
         elif sqlite_path:
             sqlite_path.parent.mkdir(parents=True, exist_ok=True)
-            with sqlite3.connect(sqlite_path) as conn:
+            with sqlite3.connect(sqlite_path, timeout=_get_sqlite_timeout()) as conn:
                 conn.execute("SELECT 1")
             return True
     except Exception:
@@ -94,18 +116,26 @@ class UnifiedDB:
             import psycopg
             from psycopg.rows import dict_row
 
-            conn = psycopg.connect(self.pg_url, row_factory=dict_row)
+            conn = psycopg.connect(
+                self.pg_url,
+                row_factory=dict_row,
+                connect_timeout=_get_pg_connect_timeout(),
+            )
             try:
                 yield conn
                 conn.commit()
             except Exception:
-                conn.rollback()
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
                 raise
             finally:
                 conn.close()
         else:
-            conn = sqlite3.connect(self.sqlite_path)
+            conn = sqlite3.connect(self.sqlite_path, timeout=_get_sqlite_timeout())
             try:
+                conn.execute("PRAGMA busy_timeout=5000")
                 conn.execute("PRAGMA journal_mode=WAL")
                 conn.execute("PRAGMA synchronous=NORMAL")
             except Exception:
@@ -115,10 +145,22 @@ class UnifiedDB:
                 yield conn
                 conn.commit()
             except Exception:
-                conn.rollback()
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
                 raise
             finally:
                 conn.close()
+
+    def ping(self) -> bool:
+        """Return True when the backing database responds to a lightweight query."""
+        try:
+            with self.connect() as conn:
+                conn.execute("SELECT 1")
+            return True
+        except Exception:
+            return False
 
     def execute_script(self, statements: list[str]) -> None:
         with self.connect() as conn:

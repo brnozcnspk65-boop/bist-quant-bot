@@ -34,7 +34,18 @@ class AlertsStore:
         self.db_path = Path(db_path) if db_path else self.config.db_path
         use_pg = db_path is None  # Respect explicit tmp sqlite paths in unit tests
         self.db = UnifiedDB(self.db_path, use_env_postgres=use_pg)
-        self._init_db()
+        self._schema_ready = False
+        self._ensure_schema()
+
+    def _ensure_schema(self) -> bool:
+        if self._schema_ready:
+            return True
+        try:
+            self._init_db()
+            self._schema_ready = True
+            return True
+        except Exception:
+            return False
 
     def _init_db(self) -> None:
         self.db.execute_script(
@@ -103,9 +114,13 @@ class AlertsStore:
             ]
         )
         try:
-            self.db.execute("ALTER TABLE watchlist ADD COLUMN added_price REAL")
+            if self.db.use_pg:
+                self.db.execute("ALTER TABLE watchlist ADD COLUMN IF NOT EXISTS added_price REAL")
+            else:
+                self.db.execute("ALTER TABLE watchlist ADD COLUMN added_price REAL")
         except Exception:
             pass
+        self._schema_ready = True
 
     @staticmethod
     def _clean_chat(chat_id: str | None) -> str:
@@ -115,20 +130,30 @@ class AlertsStore:
     # ---------------- Watchlist ----------------
 
     def get_watchlist(self, chat_id: str | None = None) -> list[str]:
+        if not self._ensure_schema():
+            return []
         cid = self._clean_chat(chat_id)
-        rows = self.db.fetchall(
-            "SELECT symbol FROM watchlist WHERE chat_id = ? ORDER BY added_at DESC",
-            (cid,),
-        )
+        try:
+            rows = self.db.fetchall(
+                "SELECT symbol FROM watchlist WHERE chat_id = ? ORDER BY added_at DESC",
+                (cid,),
+            )
+        except Exception:
+            return []
         return [str(r["symbol"]) for r in rows]
 
     def get_watchlist_details(self, chat_id: str | None = None) -> list[dict[str, Any]]:
         """Return favorited symbols along with the TL price and timestamp when favorited."""
+        if not self._ensure_schema():
+            return []
         cid = self._clean_chat(chat_id)
-        rows = self.db.fetchall(
-            "SELECT symbol, added_at, added_price FROM watchlist WHERE chat_id = ? ORDER BY added_at DESC",
-            (cid,),
-        )
+        try:
+            rows = self.db.fetchall(
+                "SELECT symbol, added_at, added_price FROM watchlist WHERE chat_id = ? ORDER BY added_at DESC",
+                (cid,),
+            )
+        except Exception:
+            return []
         out: list[dict[str, Any]] = []
         for r in rows:
             ap = r.get("added_price")
@@ -153,6 +178,7 @@ class AlertsStore:
         chat_id: str | None = None,
         added_price: float | None = None,
     ) -> list[str]:
+        self._ensure_schema()
         cid = self._clean_chat(chat_id)
         sym = normalize_symbol(symbol)
         now = time.time()
@@ -199,7 +225,12 @@ class AlertsStore:
         return True, self.add_watchlist(sym, cid, added_price=added_price)
 
     def get_all_watchlists(self) -> dict[str, list[str]]:
-        rows = self.db.fetchall("SELECT chat_id, symbol FROM watchlist")
+        if not self._ensure_schema():
+            return {}
+        try:
+            rows = self.db.fetchall("SELECT chat_id, symbol FROM watchlist")
+        except Exception:
+            return {}
         out: dict[str, list[str]] = {}
         for r in rows:
             out.setdefault(str(r["chat_id"]), []).append(str(r["symbol"]))
@@ -223,6 +254,8 @@ class AlertsStore:
         return d
 
     def list_alerts(self, chat_id: str | None = None, active_only: bool = False) -> list[dict[str, Any]]:
+        if not self._ensure_schema():
+            return []
         clauses: list[str] = []
         params: list[Any] = []
         if chat_id is not None and str(chat_id).strip():
@@ -231,10 +264,13 @@ class AlertsStore:
         if active_only:
             clauses.append("active = 1")
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-        rows = self.db.fetchall(
-            f"SELECT * FROM price_alerts {where} ORDER BY active DESC, id DESC LIMIT 100",
-            params,
-        )
+        try:
+            rows = self.db.fetchall(
+                f"SELECT * FROM price_alerts {where} ORDER BY active DESC, id DESC LIMIT 100",
+                params,
+            )
+        except Exception:
+            return []
         return [self._row_to_dict(r) for r in rows]
 
     def create_alert(
@@ -509,8 +545,13 @@ class AlertsStore:
         return self.set_subscription(chat_id, evening_enabled=not cur["evening_enabled"])
 
     def list_subscribers(self, slot: str) -> list[str]:
+        if not self._ensure_schema():
+            return []
         col = "morning_enabled" if slot == "morning" else "evening_enabled"
-        rows = self.db.fetchall(f"SELECT chat_id FROM digest_subscriptions WHERE {col} = 1")
+        try:
+            rows = self.db.fetchall(f"SELECT chat_id FROM digest_subscriptions WHERE {col} = 1")
+        except Exception:
+            return []
         return [str(r["chat_id"]) for r in rows if str(r["chat_id"]) != "default"]
 
     def record_digest_sent(self, chat_id: str, slot: str, date_str: str) -> bool:
@@ -533,8 +574,13 @@ class AlertsStore:
         return True
 
     def get_favorite_notes(self, chat_id: str | None = None) -> dict[str, str]:
+        if not self._ensure_schema():
+            return {}
         cid = self._clean_chat(chat_id)
-        rows = self.db.fetchall("SELECT symbol, note FROM favorite_notes WHERE chat_id = ?", (cid,))
+        try:
+            rows = self.db.fetchall("SELECT symbol, note FROM favorite_notes WHERE chat_id = ?", (cid,))
+        except Exception:
+            return {}
         return {str(r["symbol"]): str(r["note"]) for r in rows}
 
     def save_favorite_note(self, symbol: str, note: str, chat_id: str | None = None) -> bool:
