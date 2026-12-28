@@ -144,7 +144,7 @@ def run_portfolio_backtest(
         total_w = sum(clamped.values()) or 1.0
         weights = StrategyWeights(**{k: v / total_w for k, v in clamped.items()})
 
-    if benchmark_df is None or len(benchmark_df) < 90:
+    if benchmark_df is None or len(benchmark_df) < 30:
         raise ValueError("Portföy backtesti için yeterli XU100 benchmark verisi yok.")
 
     b_ind = compute_indicators(benchmark_df)
@@ -154,7 +154,7 @@ def run_portfolio_backtest(
     sector_map: dict[str, str] = {}
     rets_dict: dict[str, pd.Series] = {}
     for sym, df in ohlcv_map.items():
-        if df is None or len(df) < 90:
+        if df is None or len(df) < 30:
             continue
         ind_map[sym] = compute_indicators(df, benchmark_df=benchmark_df)
         sector_map[sym] = get_stock_info(sym).sector
