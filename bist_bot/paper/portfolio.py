@@ -215,6 +215,25 @@ class PaperPortfolio:
             "updated_at": acc["updated_at"],
         }
 
+    def get_broker_snapshot(self, chat_id: str | None = None) -> dict[str, Any]:
+        """Return normalized cash and positions snapshot for OMS broker reconciliation."""
+        summary = self.get_summary(chat_id=chat_id)
+        return {
+            "chat_id": summary["chat_id"],
+            "cash": float(summary["cash"]),
+            "total_equity": float(summary["total_equity"]),
+            "positions": [
+                {
+                    "symbol": str(p["symbol"]),
+                    "shares": int(p["shares"]),
+                    "avg_price": float(p["avg_entry"]),
+                    "market_price": float(p["last_price"]),
+                }
+                for p in summary.get("positions", [])
+            ],
+            "updated_at": summary["updated_at"],
+        }
+
     def buy(
         self,
         symbol: str,

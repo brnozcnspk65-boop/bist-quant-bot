@@ -39,7 +39,13 @@ from bist_bot.backtest.market_impact import (
 )
 from bist_bot.backtest.bayesian_optimizer import run_dynamic_walk_forward
 from bist_bot.backtest.portfolio_engine import run_portfolio_backtest, run_walk_forward
-from bist_bot.brokers import list_broker_statuses
+from bist_bot.brokers import (
+    OrderManagementSystem,
+    OrderRequest,
+    PaperBrokerAdapter,
+    get_broker_adapter,
+    list_broker_statuses,
+)
 from bist_bot.config import BotConfig, DEFAULT_CONFIG
 from bist_bot.data.bist_screener import AllBistScreener, LivePatchedMarketProvider
 from bist_bot.data.demo_provider import DemoMarketDataProvider
@@ -231,6 +237,42 @@ class ViopCloseRequest(BaseModel):
 class PortfolioResetRequest(BaseModel):
     initial_capital: float = Field(250_000.0, gt=1000)
     chat_id: str | None = None
+
+
+class OmsSubmitOrderRequest(BaseModel):
+    symbol: str = Field(..., examples=["THYAO"])
+    side: str = Field(..., pattern="^(BUY|SELL|VIOP_SHORT|VIOP_CLOSE|buy|sell|viop_short|viop_close)$")
+    shares: int = Field(..., gt=0)
+    price: float = Field(..., gt=0)
+    arrival_price: float | None = Field(None, gt=0)
+    client_order_id: str | None = None
+    broker_mode: str | None = Field(None, pattern="^(paper|algolab|matriks|ideal|idealdata)$")
+    stop_loss: float | None = Field(None, gt=0)
+    tp1: float | None = Field(None, gt=0)
+    tp2: float | None = Field(None, gt=0)
+    note: str = ""
+    chat_id: str | None = None
+    execution_algo: str = Field("INSTANT", pattern="^(INSTANT|TWAP|VWAP|instant|twap|vwap)$")
+    num_slices: int = Field(1, ge=1, le=32)
+    adv_shares: float | None = Field(None, gt=0)
+    daily_volatility: float = Field(0.025, gt=0, le=0.25)
+
+
+class OmsCancelOrderRequest(BaseModel):
+    client_order_id: str
+    broker_mode: str | None = Field(None, pattern="^(paper|algolab|matriks|ideal|idealdata)$")
+    reason: str = "API_CANCEL"
+
+
+class OmsKillSwitchRequest(BaseModel):
+    active: bool
+    reason: str = "API_TOGGLE"
+    cancel_open: bool = False
+
+
+class OmsReconcileRequest(BaseModel):
+    broker_mode: str | None = Field(None, pattern="^(paper|algolab|matriks|ideal|idealdata)$")
+    chat_id: str = "default"
 
 
 class TelegramTestRequest(BaseModel):
@@ -653,7 +695,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.41",
+            "ui_version": "7.42",
         }
 
     @app.get("/api/health")
@@ -664,7 +706,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.41",
+            "ui_version": "7.42",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -1017,6 +1059,96 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
     @app.get("/api/brokers")
     def api_brokers() -> dict[str, Any]:
         return {"active_mode": settings_store.load().broker_mode, "brokers": list_broker_statuses()}
+
+    def _get_oms() -> OrderManagementSystem:
+        inst = getattr(app.state, "oms", None)
+        if inst is None:
+            inst = OrderManagementSystem(
+                broker=PaperBrokerAdapter(portfolio=portfolio),
+                portfolio=portfolio,
+            )
+            app.state.oms = inst
+        return inst
+
+    def _resolve_broker_adapter(broker_mode: str | None):
+        mode = (broker_mode or settings_store.load().broker_mode or "paper").strip().lower()
+        if mode == "paper":
+            return PaperBrokerAdapter(portfolio=portfolio), "paper"
+        return get_broker_adapter(mode), mode
+
+    @app.get("/api/oms/status")
+    def api_oms_status() -> dict[str, Any]:
+        return _get_oms().get_status()
+
+    @app.get("/api/oms/orders")
+    def api_oms_orders(
+        state: str | None = None,
+        symbol: str | None = None,
+        limit: int = Query(100, ge=1, le=500),
+    ) -> dict[str, Any]:
+        orders = _get_oms().list_orders(state=state, symbol=symbol, limit=limit)
+        return {"count": len(orders), "orders": orders}
+
+    @app.get("/api/oms/orders/{client_order_id}")
+    def api_oms_order_detail(client_order_id: str) -> dict[str, Any]:
+        oms_inst = _get_oms()
+        order = oms_inst.get_order(client_order_id)
+        if not order:
+            raise HTTPException(status_code=404, detail="Emir bulunamadı.")
+        return {"order": order, "events": oms_inst.get_order_events(client_order_id)}
+
+    @app.post("/api/oms/submit")
+    def api_oms_submit(req: OmsSubmitOrderRequest) -> dict[str, Any]:
+        adapter, resolved_mode = _resolve_broker_adapter(req.broker_mode)
+        order_req = OrderRequest(
+            symbol=req.symbol,
+            side=req.side.upper(),
+            shares=req.shares,
+            price=req.price,
+            stop_loss=req.stop_loss,
+            tp1=req.tp1,
+            tp2=req.tp2,
+            note=req.note,
+            execution_algo=req.execution_algo.upper(),
+            num_slices=req.num_slices,
+            adv_shares=req.adv_shares,
+            daily_volatility=req.daily_volatility,
+            client_order_id=req.client_order_id,
+            arrival_price=req.arrival_price,
+            chat_id=req.chat_id,
+        )
+        res = _get_oms().submit_order(order_req, broker=adapter, arrival_price=req.arrival_price)
+        res["broker_mode"] = resolved_mode
+        return res
+
+    @app.post("/api/oms/cancel")
+    def api_oms_cancel(req: OmsCancelOrderRequest) -> dict[str, Any]:
+        adapter, _ = _resolve_broker_adapter(req.broker_mode)
+        try:
+            return _get_oms().cancel_order(req.client_order_id, broker=adapter, reason=req.reason)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+
+    @app.post("/api/oms/kill-switch")
+    def api_oms_kill_switch(req: OmsKillSwitchRequest) -> dict[str, Any]:
+        oms_inst = _get_oms()
+        if req.active:
+            return oms_inst.activate_kill_switch(reason=req.reason, cancel_open=req.cancel_open)
+        return oms_inst.deactivate_kill_switch(reason=req.reason)
+
+    @app.post("/api/oms/reconcile")
+    def api_oms_reconcile(req: OmsReconcileRequest) -> dict[str, Any]:
+        adapter, resolved_mode = _resolve_broker_adapter(req.broker_mode)
+        rep = _get_oms().reconcile(broker=adapter, chat_id=req.chat_id, broker_name=resolved_mode)
+        return rep.to_dict()
+
+    @app.get("/api/oms/tca")
+    def api_oms_tca(
+        symbol: str | None = None,
+        broker: str | None = None,
+        limit: int = Query(500, ge=1, le=2000),
+    ) -> dict[str, Any]:
+        return _get_oms().compute_tca_report(symbol=symbol, broker=broker, limit=limit)
 
     @app.get("/api/regime")
     def get_regime(demo: bool = False, refresh: bool = False) -> dict[str, Any]:
