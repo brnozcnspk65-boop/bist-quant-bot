@@ -261,9 +261,10 @@
         "bist_bot/brokers/matriks.py",
         "bist_bot/brokers/__init__.py"
       ],
-      "status": "PENDING",
+      "status": "COMPLETED",
       "priority": 19,
-      "auto_generated": true
+      "auto_generated": true,
+      "last_version": "7.42"
     },
     {
       "id": "EPIC-20",
@@ -309,20 +310,6 @@
     }
   ],
   "history": [
-    {
-      "version": "7.0",
-      "date": "2026-12-09",
-      "tier": "MAJOR",
-      "goal": "3 aşamalı Mimar->Kodlayıcı->Denetçi AI ajanı, yeni dosya oluşturma, canlı anomali öz-denetimi, Walk-Forward 5-sütun genom evrimi ve backtest regresyon kapısı",
-      "files": [
-        "scripts/self_evolve_agent.py",
-        "bist_bot/evolution.py",
-        "bist_bot/settings_store.py",
-        "bist_bot/api/app.py",
-        "EVOLUTION_ROADMAP.json"
-      ],
-      "outcome": "MERGED"
-    },
     {
       "version": "7.1",
       "date": "2026-12-09",
@@ -905,6 +892,24 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-18"
+    },
+    {
+      "version": "7.42",
+      "date": "2026-12-28",
+      "tier": "MAJOR",
+      "goal": "EPIC-19: Kurumsal OMS/EMS, Devre Kesici, Mutabakat ve TCA — Idempotent client_order_id tekilleştirmeli emir yaşam döngüsü, durum geçiş doğrulaması, üstel geri çekilmeli yeniden deneme, devre kesici ve global kill-switch ",
+      "files": [
+        "bist_bot/api/app.py",
+        "bist_bot/brokers/__init__.py",
+        "bist_bot/brokers/algolab.py",
+        "bist_bot/brokers/base.py",
+        "bist_bot/brokers/matriks.py",
+        "bist_bot/brokers/oms.py",
+        "bist_bot/paper/portfolio.py",
+        "tests/test_oms_tca.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-19"
     }
   ]
 }
