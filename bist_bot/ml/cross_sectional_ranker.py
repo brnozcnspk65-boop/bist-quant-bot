@@ -369,6 +369,7 @@ def build_cross_sectional_leaderboard(
         "decile_summary": decile_summary,
         "factor_leaders": factor_leaders,
         "five_factor_coverage": five_factor_info["coverage"],
+        "active_factor_exposures": five_factor_info.get("summary_means", {}),
         "leaders": filtered[: max(1, limit)],
     }
 

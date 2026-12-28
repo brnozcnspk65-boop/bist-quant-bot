@@ -218,11 +218,13 @@ def _classify_stage1_candidate(
         best_notes.append(f"KAP Katalizör & Arbitraj Gücü (Skor {kap_sc:+.0f}, Arb {arb_sc:.0f})")
     raw_s1 = best_val + tier_bonus + catalyst_bonus - chase_penalty - illusion_penalty
     cross_alpha = it.get("cross_alpha_score")
+    zscores = it.get("cross_alpha_zscores") or {}
     if cross_alpha is not None:
         ca_val = float(cross_alpha)
         blended_s1 = 0.80 * raw_s1 + 0.20 * ca_val
         if ca_val >= 75.0:
-            best_notes = list(best_notes) + [f"Kesitsel Alpha {ca_val:.0f}/100 ({it.get('alpha_decile', 'Q1')})"]
+            dom_f = max(zscores.items(), key=lambda kv: kv[1])[0] if zscores else "momentum"
+            best_notes = list(best_notes) + [f"Kesitsel Alpha {ca_val:.0f}/100 ({it.get('alpha_decile', 'Q1')} · Dominant: {dom_f})"]
     else:
         blended_s1 = raw_s1
     final_s1 = blended_s1 * learn_mult
@@ -754,7 +756,7 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
     reg = alpha_data.get("regime") or {}
     cal = alpha_data.get("calibration") or {}
     lines = [
-        "💎 <b>BIST QUANT v7.43 — AI ALTIN FIRSATLAR</b>",
+        "💎 <b>BIST QUANT v7.44 — AI ALTIN FIRSATLAR</b>",
         f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",
