@@ -16,6 +16,7 @@ from bist_bot.risk.manager import build_trade_plan
 from bist_bot.risk.portfolio_risk import compute_tail_risk_summary, run_monte_carlo
 from bist_bot.settings_store import RuntimeSettings
 from bist_bot.strategy.mean_reversion import score_mean_reversion
+from bist_bot.analytics.attribution import reconstruct_portfolio_daily_brinson
 from bist_bot.strategy.scoring import score_bar
 from bist_bot.universe import get_stock_info
 
@@ -56,6 +57,7 @@ class PortfolioBacktestResult:
     es_95: float = 0.0
     es_99: float = 0.0
     stress_summary: dict[str, Any] = field(default_factory=dict)
+    brinson_attribution: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -541,6 +543,21 @@ def run_portfolio_backtest(
     ]
     mc = run_monte_carlo(trades, initial_capital=initial_capital, simulations=1000)
     stress_summary = compute_tail_risk_summary(rets, portfolio_value=final_equity, horizon_days=1)
+    sim_dates = dates[warmup : warmup + len(eq_series)]
+    brinson_attr = reconstruct_portfolio_daily_brinson(
+        trades=trades,
+        ind_map=ind_map,
+        sector_map=sector_map,
+        sim_dates=sim_dates,
+        equity_values=eq_series.to_numpy(dtype=float),
+        daily_cash_rate=daily_ppf,
+        benchmark_name=f"{universe_name.upper()} Sektör Kıstası",
+        xu100_return_pct=xu_ret,
+    )
+    brinson_attr["reported_backtest_return_pct"] = round(total_ret, 4)
+    brinson_attr["tracking_reconciliation_diff_pct"] = round(
+        total_ret - float(brinson_attr.get("portfolio_return_pct", total_ret)), 4
+    )
 
     return PortfolioBacktestResult(
         universe_name=universe_name,
@@ -577,6 +594,7 @@ def run_portfolio_backtest(
         es_95=float(stress_summary.get("es_95_pct", 0.0)),
         es_99=float(stress_summary.get("es_99_pct", 0.0)),
         stress_summary=stress_summary,
+        brinson_attribution=brinson_attr,
     )
 
 

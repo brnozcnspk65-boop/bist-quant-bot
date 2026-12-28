@@ -68,7 +68,11 @@ from bist_bot.sentiment import (
     analyze_stock_sentiment,
     scan_market_sentiment,
 )
-from bist_bot.ml.cross_sectional_ranker import build_cross_sectional_leaderboard
+from bist_bot.ml.cross_sectional_ranker import (
+    build_cross_sectional_leaderboard,
+    compute_five_factor_exposures,
+    evaluate_factor_ic_time_series,
+)
 from bist_bot.ml.drift_monitor import get_active_drift_meta_state
 from bist_bot.ml.meta_labeler import evaluate_meta_probability
 from bist_bot.notifications.telegram import TelegramNotifier
@@ -695,7 +699,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.42",
+            "ui_version": "7.43",
         }
 
     @app.get("/api/health")
@@ -706,7 +710,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.42",
+            "ui_version": "7.43",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -1497,6 +1501,111 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "source": data["source"],
             "regime": data["regime"],
             **lb,
+        }
+
+    @app.get("/api/analytics/brinson-attribution")
+    def api_brinson_attribution(
+        universe: str = Query("bist30"),
+        period: str = Query("1y"),
+        initial_capital: float = Query(250_000.0, gt=1000),
+        max_positions: int = Query(6, ge=2, le=15),
+        buy_threshold: float = Query(42.0, ge=10.0, le=80.0),
+        annual_ppf_rate_pct: float = Query(42.0, ge=0.0, le=100.0),
+        demo: bool = Query(False),
+    ) -> dict[str, Any]:
+        prov = _get_provider(demo)
+        rt = settings_store.load()
+        symbols = [s.symbol for s in get_universe(universe)]
+        bench = prov.get_benchmark(timeframe="1d", period=period)
+        raw_map = prov.get_many_ohlcv(symbols, timeframe="1d", period=period)
+        df_map = {sym: r.df for sym, r in raw_map.items() if r.df is not None and not r.df.empty}
+        if not df_map or bench.df is None or bench.df.empty:
+            raise HTTPException(status_code=404, detail="Brinson-Fachler atıf hesabı için yeterli geçmiş veri bulunamadı.")
+        try:
+            bt_res = run_portfolio_backtest(
+                ohlcv_map=df_map,
+                benchmark_df=bench.df,
+                universe_name=universe,
+                initial_capital=initial_capital,
+                max_positions=max_positions,
+                buy_threshold=buy_threshold,
+                annual_ppf_rate_pct=annual_ppf_rate_pct,
+                config=cfg,
+                settings=rt,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {
+            "universe": universe,
+            "period": period,
+            "symbols_tested": bt_res.symbols_tested,
+            "start_date": bt_res.start_date,
+            "end_date": bt_res.end_date,
+            "total_return_pct": bt_res.total_return_pct,
+            "xu100_return_pct": bt_res.xu100_return_pct,
+            "alpha_vs_xu100_pct": bt_res.alpha_vs_xu100_pct,
+            "brinson": bt_res.brinson_attribution,
+            "as_of": datetime.now(ZoneInfo("Europe/Istanbul")).isoformat(),
+            "source": bench.source,
+        }
+
+    @app.get("/api/ml/factor-ic-decay")
+    def api_factor_ic_decay(
+        universe: str = Query("bist30"),
+        period: str = Query("2y"),
+        step: int = Query(5, ge=1, le=20),
+        demo: bool = Query(False),
+    ) -> dict[str, Any]:
+        prov = _get_provider(demo)
+        symbols = [s.symbol for s in get_universe(universe)]
+        raw_map = prov.get_many_ohlcv(symbols, timeframe="1d", period=period)
+        df_map = {sym: r.df for sym, r in raw_map.items() if r.df is not None and len(r.df) >= 25}
+        if len(df_map) < 5:
+            raise HTTPException(status_code=404, detail="Rank IC / IC Decay analizi için en az 5 hissenin geçmiş OHLCV verisi gereklidir.")
+
+        fundamentals_map: dict[str, dict[str, Any]] = {}
+        current_exposures: dict[str, Any] = {"factors": [], "coverage": {}, "exposures": []}
+        try:
+            rt = settings_store.load()
+            scr = bist_screener.screen_all(
+                equity_try=portfolio.get_summary()["total_equity"],
+                risk_per_trade_pct=rt.risk_per_trade_pct,
+                force_refresh=False,
+                demo=demo,
+            )
+            scr_items = [x for x in (scr.get("items") or []) if str(x.get("symbol") or "").upper() in df_map]
+            for it in scr_items:
+                sym = str(it.get("symbol") or "").upper()
+                fundamentals_map[sym] = {
+                    "pe_ratio": it.get("pe_ratio"),
+                    "pb_ratio": it.get("pb_ratio"),
+                    "roe_pct": it.get("roe_pct"),
+                    "piotroski_score": it.get("piotroski_score"),
+                    "fund_score": it.get("fund_score"),
+                    "market_cap_try": it.get("market_cap_try"),
+                    "turnover_try": it.get("turnover_try"),
+                }
+            if scr_items:
+                current_exposures = compute_five_factor_exposures(scr_items, fundamentals_map=fundamentals_map)
+        except Exception:
+            fundamentals_map = {}
+
+        ic_result = evaluate_factor_ic_time_series(
+            ohlcv_map=df_map,
+            fundamentals_map=fundamentals_map if fundamentals_map else None,
+            horizons=(1, 5, 10, 20, 60),
+            step=step,
+            min_cross_section=5,
+        )
+        sample_source = next(iter(raw_map.values())).source if raw_map else ("demo" if demo else "yahoo")
+        return {
+            "universe": universe,
+            "period": period,
+            "symbols_used": len(df_map),
+            "as_of": datetime.now(ZoneInfo("Europe/Istanbul")).isoformat(),
+            "source": sample_source,
+            **ic_result,
+            "current_factor_exposures": current_exposures,
         }
 
     @app.get("/api/screener/ticks")
