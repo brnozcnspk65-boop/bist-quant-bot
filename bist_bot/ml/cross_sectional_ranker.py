@@ -15,6 +15,12 @@ import math
 from typing import Any, Sequence
 
 import numpy as np
+import pandas as pd
+
+from bist_bot.analytics.attribution import (
+    FIVE_FACTOR_NAMES,
+    compute_time_series_factor_ic_decay,
+)
 
 DEFAULT_FACTOR_WEIGHTS: dict[str, float] = {
     "momentum": 0.28,
@@ -357,9 +363,151 @@ def build_cross_sectional_leaderboard(
             reverse=True,
         )
 
+    five_factor_info = compute_five_factor_exposures(items)
     return {
         "factor_weights": dict(DEFAULT_FACTOR_WEIGHTS),
         "decile_summary": decile_summary,
         "factor_leaders": factor_leaders,
+        "five_factor_coverage": five_factor_info["coverage"],
         "leaders": filtered[: max(1, limit)],
     }
+
+
+def compute_five_factor_exposures(
+    items: list[dict[str, Any]],
+    fundamentals_map: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Compute distinct cross-sectional Z-scores for Momentum, Value, Quality, Size, and Volatility."""
+    n = len(items)
+    if n == 0:
+        return {
+            "factors": list(FIVE_FACTOR_NAMES),
+            "coverage": {f: {"count": 0, "coverage_pct": 0.0, "source": "none"} for f in FIVE_FACTOR_NAMES},
+            "exposures": [],
+        }
+
+    raw_map: dict[str, list[float | None]] = {f: [] for f in FIVE_FACTOR_NAMES}
+    size_sources: set[str] = set()
+    f_map = fundamentals_map or {}
+
+    for it in items:
+        sym = str(it.get("symbol") or "").upper()
+        fund = f_map.get(sym) or {}
+        p1w = _safe_float(it.get("perf_1w_pct"))
+        p1m = _safe_float(it.get("perf_1m_pct"))
+        p3m = _safe_float(it.get("perf_3m_pct"))
+        if p1m is not None or p3m is not None:
+            m_parts: list[tuple[float, float]] = []
+            if p1m is not None:
+                m_parts.append((0.60, p1m))
+            if p3m is not None:
+                m_parts.append((0.40, p3m))
+            w_sum = sum(w for w, _ in m_parts)
+            raw_map["momentum"].append(sum(w * v for w, v in m_parts) / w_sum)
+        elif p1w is not None:
+            raw_map["momentum"].append(p1w)
+        else:
+            raw_map["momentum"].append(None)
+
+        pe = _safe_float(it.get("pe_ratio") if it.get("pe_ratio") is not None else fund.get("pe_ratio"))
+        pb = _safe_float(it.get("pb_ratio") if it.get("pb_ratio") is not None else fund.get("pb_ratio"))
+        val_parts: list[float] = []
+        if pe is not None and 0.5 <= pe <= 100.0:
+            val_parts.append(100.0 / pe)
+        if pb is not None and 0.05 <= pb <= 25.0:
+            val_parts.append(10.0 / pb)
+        raw_map["value"].append(float(np.mean(val_parts)) if val_parts else None)
+
+        roe = _safe_float(it.get("roe_pct") if it.get("roe_pct") is not None else fund.get("roe_pct"))
+        piot = _safe_float(it.get("piotroski_score") if it.get("piotroski_score") is not None else fund.get("piotroski_score"))
+        fsc = _safe_float(it.get("fund_score") if it.get("fund_score") is not None else fund.get("fund_score"))
+        q_parts: list[float] = []
+        if fsc is not None:
+            q_parts.append(fsc)
+        if roe is not None:
+            q_parts.append(50.0 + max(-40.0, min(60.0, roe)) * 0.8)
+        if piot is not None:
+            q_parts.append(max(0.0, min(100.0, (piot / 9.0) * 100.0)))
+        raw_map["quality"].append(float(np.mean(q_parts)) if q_parts else None)
+
+        mcap = _safe_float(it.get("market_cap_try") if it.get("market_cap_try") is not None else fund.get("market_cap_try"))
+        if mcap is None:
+            mcap = _safe_float(it.get("market_cap") if it.get("market_cap") is not None else fund.get("market_cap"))
+        turn = _safe_float(it.get("turnover_try") if it.get("turnover_try") is not None else fund.get("turnover_try"))
+        if mcap is not None and mcap > 0:
+            raw_map["size"].append(math.log(mcap))
+            size_sources.add("market_cap")
+        elif turn is not None and turn > 0:
+            raw_map["size"].append(math.log(turn))
+            size_sources.add("adv_turnover_proxy")
+        else:
+            raw_map["size"].append(None)
+
+        atr_pct = _safe_float(it.get("atr_pct"))
+        if atr_pct is None or atr_pct <= 0:
+            tp = it.get("trade_plan") or {}
+            atr_pct = _safe_float(tp.get("stop_distance_pct"))
+        raw_vol = _safe_float(it.get("volatility_pct"))
+        if raw_vol is not None and raw_vol > 0:
+            raw_map["volatility"].append(raw_vol)
+        elif atr_pct is not None and atr_pct > 0:
+            raw_map["volatility"].append(atr_pct)
+        else:
+            raw_map["volatility"].append(None)
+
+    z_map: dict[str, list[float | None]] = {}
+    coverage: dict[str, dict[str, Any]] = {}
+    for f in FIVE_FACTOR_NAMES:
+        vals = raw_map[f]
+        valid_idx = [i for i, v in enumerate(vals) if v is not None]
+        cnt = len(valid_idx)
+        cov_pct = round((cnt / float(n)) * 100.0, 1)
+        if f == "size":
+            src = "+".join(sorted(size_sources)) if size_sources else "none"
+        elif f in ("value", "quality"):
+            src = "fundamentals" if cnt > 0 else "none"
+        elif f == "volatility":
+            src = "realized_or_atr_pct" if cnt > 0 else "none"
+        else:
+            src = "trailing_price_momentum" if cnt > 0 else "none"
+        coverage[f] = {"count": cnt, "coverage_pct": cov_pct, "source": src}
+        z_out: list[float | None] = [None] * n
+        if cnt >= 2:
+            z_valid = compute_cross_sectional_zscores([vals[i] for i in valid_idx])
+            for pos, i in enumerate(valid_idx):
+                z_out[i] = round(float(z_valid[pos]), 4)
+        z_map[f] = z_out
+
+    exposures: list[dict[str, Any]] = []
+    for i, it in enumerate(items):
+        exposures.append(
+            {
+                "symbol": str(it.get("symbol") or "").upper(),
+                "sector": it.get("sector") or "Diğer",
+                "zscores": {f: z_map[f][i] for f in FIVE_FACTOR_NAMES},
+            }
+        )
+    return {
+        "factors": list(FIVE_FACTOR_NAMES),
+        "coverage": coverage,
+        "exposures": exposures,
+    }
+
+
+def evaluate_factor_ic_time_series(
+    ohlcv_map: dict[str, pd.DataFrame],
+    fundamentals_map: dict[str, dict[str, Any]] | None = None,
+    fundamentals_panel: dict[str, dict[str, dict[str, Any]]] | None = None,
+    horizons: Sequence[int] = (1, 5, 10, 20, 60),
+    step: int = 5,
+    min_cross_section: int = 5,
+) -> dict[str, Any]:
+    """Evaluate true predictive time-series Spearman Rank IC and IC decay across 5 factors."""
+    return compute_time_series_factor_ic_decay(
+        ohlcv_map=ohlcv_map,
+        fundamentals_map=fundamentals_map,
+        fundamentals_panel=fundamentals_panel,
+        horizons=horizons,
+        step=step,
+        min_cross_section=min_cross_section,
+    )

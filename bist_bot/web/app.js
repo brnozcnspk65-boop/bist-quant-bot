@@ -5,7 +5,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v742";
+  const CACHE_KEY = "bistq_mkt_v743";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
 
   let _bootDismissed = false;
@@ -5129,6 +5129,119 @@
     loadSentimentRadar(true);
   }
 
+  async function loadBrinsonAttribution(silent = true) {
+    const sumEl = $("#brinson-summary");
+    const tbody = $("#brinson-tbody");
+    if (!sumEl || !tbody) return;
+    try {
+      const res = await api("/api/analytics/brinson-attribution?universe=bist30&period=1y");
+      const b = res.brinson || {};
+      const alloc = Number(b.allocation_effect_pct ?? 0);
+      const sel = Number(b.selection_effect_pct ?? 0);
+      const inter = Number(b.interaction_effect_pct ?? 0);
+      const exc = Number(b.total_excess_return_pct ?? 0);
+      sumEl.innerHTML = `Artık Getiri: <strong class="${chgClass(exc)}">${fmtPct(exc)}</strong> · Tahsis: <span class="${chgClass(alloc)}">${fmtPct(alloc)}</span> · Seçim: <span class="${chgClass(sel)}">${fmtPct(sel)}</span> · Etkileşim: <span class="${chgClass(inter)}">${fmtPct(inter)}</span>`;
+      const rows = Array.isArray(b.sectors) ? b.sectors : [];
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="7" style="padding:8px;text-align:center;opacity:.6">Sektör atıf verisi bulunamadı.</td></tr>';
+      } else {
+        tbody.innerHTML = rows.map((r) => `
+          <tr style="border-top:1px solid rgba(148,163,184,.12)">
+            <td style="padding:4px;font-weight:600">${esc(r.sector)}</td>
+            <td class="mono" style="padding:4px">${fmtNum(r.portfolio_weight_pct, 1)}% / ${fmtNum(r.benchmark_weight_pct, 1)}%</td>
+            <td class="mono" style="padding:4px">${fmtNum(r.portfolio_return_pct, 1)}% / ${fmtNum(r.benchmark_return_pct, 1)}%</td>
+            <td class="mono ${chgClass(r.allocation_effect_pct)}" style="padding:4px">${fmtPct(r.allocation_effect_pct)}</td>
+            <td class="mono ${chgClass(r.selection_effect_pct)}" style="padding:4px">${fmtPct(r.selection_effect_pct)}</td>
+            <td class="mono ${chgClass(r.interaction_effect_pct)}" style="padding:4px">${fmtPct(r.interaction_effect_pct)}</td>
+            <td class="mono ${chgClass(r.total_effect_pct)}" style="padding:4px;font-weight:700">${fmtPct(r.total_effect_pct)}</td>
+          </tr>`).join("");
+      }
+      if (!silent) toast("Brinson-Fachler atıf tablosu güncellendi", "success");
+    } catch (err) {
+      if (!silent) toast(`Brinson hatası: ${err.message}`, "error");
+    }
+  }
+
+  function renderIcDecaySvg(factorsObj, horizons) {
+    const keys = ["momentum", "value", "quality", "size", "volatility"];
+    const colors = { momentum: "#10b981", value: "#3b82f6", quality: "#a855f7", size: "#f59e0b", volatility: "#ef4444" };
+    const W = 320, H = 96, padL = 28, padR = 12, padT = 10, padB = 18;
+    const innerW = W - padL - padR, innerH = H - padT - padB;
+    let maxAbs = 0.05;
+    for (const k of keys) {
+      const hs = (factorsObj?.[k] || {}).horizons || {};
+      for (const h of horizons) {
+        const v = hs[String(h)]?.ic_mean;
+        if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
+          maxAbs = Math.max(maxAbs, Math.abs(Number(v)));
+        }
+      }
+    }
+    const yFor = (val) => padT + ((maxAbs - val) / (2 * maxAbs)) * innerH;
+    const xFor = (idx) => padL + (idx / Math.max(1, horizons.length - 1)) * innerW;
+    const zeroY = yFor(0);
+    const lines = [];
+    for (const k of keys) {
+      const hs = (factorsObj?.[k] || {}).horizons || {};
+      const pts = [];
+      horizons.forEach((h, idx) => {
+        const v = hs[String(h)]?.ic_mean;
+        if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
+          pts.push(`${xFor(idx).toFixed(1)},${yFor(Number(v)).toFixed(1)}`);
+        }
+      });
+      if (pts.length >= 2) {
+        lines.push(`<polyline fill="none" stroke="${colors[k]}" stroke-width="1.8" points="${pts.join(" ")}" />`);
+      }
+    }
+    const labels = horizons.map((h, idx) => `<text x="${xFor(idx).toFixed(1)}" y="${H - 4}" text-anchor="middle" font-size="9" fill="currentColor" opacity="0.7">T+${h}</text>`).join("");
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:96px;display:block"><line x1="${padL}" y1="${zeroY.toFixed(1)}" x2="${W - padR}" y2="${zeroY.toFixed(1)}" stroke="rgba(148,163,184,.45)" stroke-dasharray="3,3"/>${lines.join("")}${labels}</svg>`;
+  }
+
+  async function loadFactorIcDecay(silent = true) {
+    const sumEl = $("#ic-decay-summary");
+    const chartEl = $("#ic-decay-chart");
+    const tbody = $("#ic-decay-tbody");
+    if (!sumEl || !tbody) return;
+    try {
+      const res = await api("/api/ml/factor-ic-decay?universe=bist30&period=2y&step=5");
+      const factors = res.factors || {};
+      const horizons = Array.isArray(res.horizons) ? res.horizons : [1, 5, 10, 20, 60];
+      const best = res.summary?.best_factor_by_abs_ic_ir || "—";
+      sumEl.innerHTML = `Evren: ${res.symbols_used || 0} hisse · En güçlü |IC IR|: <strong>${esc(best)}</strong> · Gerçek T+h ileri getiri`;
+      if (chartEl) chartEl.innerHTML = renderIcDecaySvg(factors, horizons);
+      const names = {
+        momentum: "Momentum",
+        value: "Değer",
+        quality: "Kalite",
+        size: "Boyut",
+        volatility: "Volatilite"
+      };
+      const cell = (hObj) => {
+        if (!hObj || !hObj.available || hObj.ic_mean === null || hObj.ic_mean === undefined) return '<td class="mono" style="padding:4px;opacity:.45">—</td>';
+        const v = Number(hObj.ic_mean);
+        const ir = Number(hObj.ic_ir ?? 0);
+        return `<td class="mono ${chgClass(v)}" style="padding:4px" title="IC IR: ${fmtNum(ir, 2)} (n=${hObj.n_snapshots})">${v > 0 ? "+" : ""}${fmtNum(v, 3)}</td>`;
+      };
+      tbody.innerHTML = Object.keys(names).map((k) => {
+        const f = factors[k] || {};
+        const hs = f.horizons || {};
+        const hl = f.half_life_days !== null && f.half_life_days !== undefined ? `${fmtNum(f.half_life_days, 1)}g` : "—";
+        return `<tr style="border-top:1px solid rgba(148,163,184,.12)"><td style="padding:4px;font-weight:600">${names[k]}</td>${horizons.map((h) => cell(hs[String(h)])).join("")}<td class="mono" style="padding:4px">${hl}</td></tr>`;
+      }).join("");
+      if (!silent) toast("Faktör IC Decay analizi güncellendi", "success");
+    } catch (err) {
+      if (!silent) toast(`IC Decay hatası: ${err.message}`, "error");
+    }
+  }
+
+  function initAttributionAndIcDecay() {
+    $("#btn-refresh-brinson")?.addEventListener("click", () => loadBrinsonAttribution(false));
+    $("#btn-refresh-ic-decay")?.addEventListener("click", () => loadFactorIcDecay(false));
+    loadBrinsonAttribution(true);
+    loadFactorIcDecay(true);
+  }
+
   async function loadMicrostructureRadar(symbolOverride = null, silent = true) {
     const panel = ensureMicrostructurePanel();
     if (!panel) return;
@@ -5163,7 +5276,7 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v7.42";
+    if (hdrVer) hdrVer.textContent = "v7.43";
     const tgScheme = tg?.initData ? tg?.colorScheme : null;
     const savedTheme = localStorage.getItem("bistq_theme") || tgScheme || "dark";
     applyTheme(savedTheme);
@@ -5189,6 +5302,7 @@
     initSignalCalibrationMatrix();
     initMicrostructureRadar();
     initSentimentRadar();
+    initAttributionAndIcDecay();
 
     const cached = readMarketCache();
     if (cached) {

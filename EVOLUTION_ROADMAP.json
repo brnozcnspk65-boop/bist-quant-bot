@@ -276,9 +276,10 @@
         "bist_bot/alpha_engine.py",
         "bist_bot/api/app.py"
       ],
-      "status": "PENDING",
+      "status": "IN_PROGRESS",
       "priority": 20,
-      "auto_generated": true
+      "auto_generated": true,
+      "last_version": "7.43"
     },
     {
       "id": "EPIC-21",
@@ -310,21 +311,6 @@
     }
   ],
   "history": [
-    {
-      "version": "7.1",
-      "date": "2026-12-09",
-      "tier": "MAJOR",
-      "goal": "v7.1: Akıllı Para Akışı ve Hacim Profili Dedektörü Entegrasyonu — 649 BIST hissesi için OBV, MFI, RVOL ve dar aralık kırılımı temelli Akıllı Para / Kurumsal Birikim dedektörü indicators, alpha_engine ve ai_analyst bileşe",
-      "files": [
-        "EVOLUTION_ROADMAP.json",
-        "bist_bot/ai_analyst.py",
-        "bist_bot/alpha_engine.py",
-        "bist_bot/indicators/technical.py",
-        "tests/test_bist_bot.py"
-      ],
-      "outcome": "MERGED",
-      "epic_id": "EPIC-1"
-    },
     {
       "version": "7.4",
       "date": "2026-12-10",
@@ -910,6 +896,24 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-19"
+    },
+    {
+      "version": "7.43",
+      "date": "2026-12-28",
+      "tier": "MAJOR",
+      "goal": "Brinson-Fachler Atıf ve 5-Faktör IC Decay Motoru — Gerçek günlük sermaye ağırlıkları ve Carino çok dönemli bağlama ile Allocation, Selection ve Interaction etkilerini tam eşlikle hesaplayan Brinson-Fachler performans atı",
+      "files": [
+        "bist_bot/analytics/__init__.py",
+        "bist_bot/analytics/attribution.py",
+        "bist_bot/api/app.py",
+        "bist_bot/backtest/portfolio_engine.py",
+        "bist_bot/ml/cross_sectional_ranker.py",
+        "bist_bot/web/app.js",
+        "bist_bot/web/index.html",
+        "tests/test_attribution_ic_decay.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-20"
     }
   ]
 }

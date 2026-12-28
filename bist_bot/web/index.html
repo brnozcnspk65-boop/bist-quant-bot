@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=7420" />
+  <link rel="stylesheet" href="/static/styles.css?v=7430" />
   <script defer src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -77,7 +77,7 @@
         </span>
         <div class="brand-row">
           <h1 class="brand-title">BIST Quant</h1>
-          <span class="brand-ver mono" id="hdr-ver">v7.42</span>
+          <span class="brand-ver mono" id="hdr-ver">v7.43</span>
         </div>
         <span class="brand-count mono" id="hdr-count" title="Aktif BIST enstrümanı">649</span>
       </div>
@@ -795,7 +795,7 @@
       <div id="tool-settings" class="tool-pane tool-stack hidden">
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">Sistem Altyapısı &amp; Mobil Uygulama (v7.42)</h3>
+            <h3 class="card-title">Sistem Altyapısı &amp; Mobil Uygulama (v7.43)</h3>
             <button id="btn-pwa-install" class="btn btn-buy btn-sm hidden" type="button">Telefona Kur</button>
           </div>
           <div class="sys-strip">
@@ -1099,6 +1099,55 @@
           </div>
         </div>
 
+        <div class="card" id="brinson-attribution-card">
+          <div class="card-header">
+            <h3 class="card-title">Brinson-Fachler Performans Atıfı</h3>
+            <button id="btn-refresh-brinson" class="btn btn-secondary btn-sm" type="button">Yenile</button>
+          </div>
+          <div id="brinson-summary" class="mono" style="font-size:11px;margin-bottom:8px;opacity:.9">Sektör tahsis, hisse seçimi ve etkileşim hesaplanıyor…</div>
+          <div style="overflow-x:auto">
+            <table class="mini-table" style="width:100%;font-size:11px">
+              <thead>
+                <tr style="opacity:.7;text-align:left">
+                  <th style="padding:4px">Sektör</th>
+                  <th style="padding:4px">Wp / Wb</th>
+                  <th style="padding:4px">Rp / Rb</th>
+                  <th style="padding:4px">Tahsis</th>
+                  <th style="padding:4px">Seçim</th>
+                  <th style="padding:4px">Etkileşim</th>
+                  <th style="padding:4px">Toplam</th>
+                </tr>
+              </thead>
+              <tbody id="brinson-tbody"><tr><td colspan="7" style="padding:8px;text-align:center;opacity:.6">Veri bekleniyor…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card" id="factor-ic-decay-card">
+          <div class="card-header">
+            <h3 class="card-title">5-Faktör Rank IC &amp; IC Decay</h3>
+            <button id="btn-refresh-ic-decay" class="btn btn-secondary btn-sm" type="button">Yenile</button>
+          </div>
+          <div id="ic-decay-summary" class="mono" style="font-size:11px;margin-bottom:8px;opacity:.9">Gerçek ileri getiriler (T+1/5/10/20/60) ile Rank IC analiz ediliyor…</div>
+          <div id="ic-decay-chart" style="margin-bottom:8px;min-height:92px"></div>
+          <div style="overflow-x:auto">
+            <table class="mini-table" style="width:100%;font-size:11px">
+              <thead>
+                <tr style="opacity:.7;text-align:left">
+                  <th style="padding:4px">Faktör</th>
+                  <th style="padding:4px">T+1</th>
+                  <th style="padding:4px">T+5</th>
+                  <th style="padding:4px">T+10</th>
+                  <th style="padding:4px">T+20</th>
+                  <th style="padding:4px">T+60</th>
+                  <th style="padding:4px">Yarı Ömür</th>
+                </tr>
+              </thead>
+              <tbody id="ic-decay-tbody"><tr><td colspan="7" style="padding:8px;text-align:center;opacity:.6">Veri bekleniyor…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-header">
             <h3 class="card-title">Risk &amp; Strateji Ayarları</h3>
@@ -1154,6 +1203,6 @@
     </button>
   </nav>
 
-  <script defer src="/static/app.js?v=7420"></script>
+  <script defer src="/static/app.js?v=7430"></script>
 </body>
 </html>
