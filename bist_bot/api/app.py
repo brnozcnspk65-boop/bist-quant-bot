@@ -30,6 +30,7 @@ from bist_bot.ai_analyst import (
 )
 from bist_bot.alerts_store import AlertsStore
 from bist_bot.alpha_engine import AlphaEngine, build_digest_message
+from bist_bot.analytics.real_return import BISTCostSchedule, compute_tms29_normalization
 from bist_bot.backtest.engine import run_backtest
 from bist_bot.backtest.market_impact import (
     compare_execution_algorithms,
@@ -699,7 +700,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.44",
+            "ui_version": "7.45",
         }
 
     @app.get("/api/health")
@@ -710,7 +711,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.44",
+            "ui_version": "7.45",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -1204,10 +1205,24 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         )
 
     @app.get("/api/fundamentals/{symbol}")
-    def api_fundamentals(symbol: str, refresh: bool = False) -> dict[str, Any]:
+    def api_fundamentals(
+        symbol: str,
+        refresh: bool = False,
+        annual_cpi_pct: float | None = Query(None, gt=-50.0, le=500.0),
+    ) -> dict[str, Any]:
         prof = fund_provider.get_fundamentals(normalize_symbol(symbol), force_refresh=refresh)
         fq = compute_fundamental_quality(prof)
-        vt = prof.inflation_value_trap or detect_inflation_value_trap(prof)
+        vt = prof.inflation_value_trap or detect_inflation_value_trap(prof, annual_inflation_pct=annual_cpi_pct)
+        tms29 = compute_tms29_normalization(
+            symbol=prof.symbol,
+            pe_ratio=prof.pe_ratio,
+            pb_ratio=prof.pb_ratio,
+            roe_pct=prof.roe_pct,
+            revenue_growth_pct=prof.revenue_growth_pct,
+            earnings_growth_pct=prof.earnings_growth_pct,
+            debt_to_equity=prof.debt_to_equity,
+            annual_inflation_pct=annual_cpi_pct,
+        )
         return {
             "fundamentals": prof.to_dict(),
             "fundamental_quality": fq,
@@ -1216,6 +1231,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "piotroski_score": fq.get("piotroski_like_score", 0),
             "piotroski_breakdown": fq.get("piotroski_breakdown", {}),
             "value_trap": vt,
+            "tms29_normalization": tms29.to_dict(),
         }
 
     @app.get("/api/kap/{symbol}")
@@ -1501,6 +1517,122 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "source": data["source"],
             "regime": data["regime"],
             **lb,
+        }
+
+    @app.get("/api/analytics/real-return")
+    def api_real_return(
+        symbol: str = Query("THYAO"),
+        period: str = Query("1y"),
+        initial_capital: float = Query(250_000.0, gt=1000),
+        buy_threshold: float = Query(35.0, ge=0.0, le=90.0),
+        annual_cpi_pct: float | None = Query(None, gt=-50.0, le=500.0),
+        gold_return_pct: float | None = Query(None, gt=-90.0, le=1000.0),
+        commission_rate: float = Query(0.0004, ge=0.0, le=0.05),
+        exchange_fee_rate: float = Query(0.000025, ge=0.0, le=0.01),
+        bsmv_rate: float = Query(0.05, ge=0.0, le=0.5),
+        dividend_withholding_rate: float = Query(0.10, ge=0.0, le=0.5),
+        dividend_yield_pct: float = Query(0.0, ge=0.0, le=50.0),
+        demo: bool = Query(False),
+    ) -> dict[str, Any]:
+        clean_sym = normalize_symbol(symbol)
+        prov = _get_provider(demo)
+        stock_res = prov.get_ohlcv(clean_sym, timeframe="1d", period=period)
+        if stock_res.df is None or stock_res.df.empty:
+            raise HTTPException(status_code=404, detail=f"{clean_sym} verisi bulunamadı.")
+        bench_res = prov.get_benchmark(timeframe="1d", period=period)
+        usd_df = None
+        usd_source = "unavailable_demo" if demo else "unavailable"
+        if not demo:
+            fx_res = prov.get_ohlcv("TRY=X", timeframe="1d", period=period)
+            if fx_res.source != "demo" and fx_res.df is not None and not fx_res.df.empty:
+                usd_df = fx_res.df
+                usd_source = fx_res.source
+            else:
+                fx_res2 = prov.get_ohlcv("USDTRY=X", timeframe="1d", period=period)
+                if fx_res2.source != "demo" and fx_res2.df is not None and not fx_res2.df.empty:
+                    usd_df = fx_res2.df
+                    usd_source = fx_res2.source
+        schedule = BISTCostSchedule(
+            brokerage_commission_rate=commission_rate,
+            exchange_fee_rate=exchange_fee_rate,
+            bsmv_rate_on_commission=bsmv_rate,
+            dividend_withholding_rate=dividend_withholding_rate,
+        )
+        bt = run_backtest(
+            symbol=clean_sym,
+            df=stock_res.df,
+            benchmark_df=bench_res.df if bench_res.df is not None and not bench_res.df.empty else None,
+            timeframe="1d",
+            initial_capital=initial_capital,
+            buy_threshold=buy_threshold,
+            usdtry_df=usd_df,
+            annual_cpi_pct=annual_cpi_pct,
+            gold_return_pct=gold_return_pct,
+            dividend_yield_pct=dividend_yield_pct,
+            cost_schedule=schedule,
+        )
+        prof = fund_provider.get_fundamentals(clean_sym)
+        tms29 = compute_tms29_normalization(
+            symbol=clean_sym,
+            pe_ratio=prof.pe_ratio,
+            pb_ratio=prof.pb_ratio,
+            roe_pct=prof.roe_pct,
+            revenue_growth_pct=prof.revenue_growth_pct,
+            earnings_growth_pct=prof.earnings_growth_pct,
+            debt_to_equity=prof.debt_to_equity,
+            annual_inflation_pct=annual_cpi_pct,
+        )
+        return {
+            "symbol": clean_sym,
+            "source": stock_res.source,
+            "usd_source": usd_source,
+            "backtest_summary": {
+                "start_date": bt.start_date,
+                "end_date": bt.end_date,
+                "bars_tested": bt.bars_tested,
+                "total_trades": bt.total_trades,
+                "initial_capital": bt.initial_capital,
+                "final_equity": bt.final_equity,
+                "total_return_pct": bt.total_return_pct,
+                "cagr_pct": bt.cagr_pct,
+                "sharpe_ratio": bt.sharpe_ratio,
+                "max_drawdown_pct": bt.max_drawdown_pct,
+                "total_turnover_try": bt.total_turnover_try,
+                "brokerage_commission_try": bt.brokerage_commission_try,
+                "exchange_fee_try": bt.exchange_fee_try,
+                "bsmv_try": bt.bsmv_try,
+                "dividend_withholding_try": bt.dividend_withholding_try,
+                "total_tax_and_bsmv_try": bt.total_tax_and_bsmv_try,
+                "total_transaction_cost_try": bt.total_transaction_cost_try,
+            },
+            "real_return": bt.real_return_metrics,
+            "tms29_normalization": tms29.to_dict(),
+        }
+
+    @app.get("/api/analytics/tms29/{symbol}")
+    def api_tms29_symbol(
+        symbol: str,
+        annual_cpi_pct: float | None = Query(None, gt=-50.0, le=500.0),
+        period_years: float = Query(1.0, gt=0.08, le=10.0),
+        refresh: bool = Query(False),
+    ) -> dict[str, Any]:
+        clean_sym = normalize_symbol(symbol)
+        prof = fund_provider.get_fundamentals(clean_sym, force_refresh=refresh)
+        tms29 = compute_tms29_normalization(
+            symbol=clean_sym,
+            pe_ratio=prof.pe_ratio,
+            pb_ratio=prof.pb_ratio,
+            roe_pct=prof.roe_pct,
+            revenue_growth_pct=prof.revenue_growth_pct,
+            earnings_growth_pct=prof.earnings_growth_pct,
+            debt_to_equity=prof.debt_to_equity,
+            annual_inflation_pct=annual_cpi_pct,
+            period_years=period_years,
+        )
+        return {
+            "symbol": clean_sym,
+            "source": prof.source,
+            "tms29_normalization": tms29.to_dict(),
         }
 
     @app.get("/api/analytics/brinson-attribution")

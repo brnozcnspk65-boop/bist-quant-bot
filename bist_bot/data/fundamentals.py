@@ -48,6 +48,7 @@ class FundamentalProfile:
     bonus_potential_pct: float | None = None     # Bedelsiz Sermaye Potansiyeli %
     upcoming_ex_dividend_date: str | None = None # Yaklaşan Temettü Tarihi
     corporate_event_profile: dict[str, Any] = field(default_factory=dict)
+    tms29_profile: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -356,17 +357,59 @@ def compute_fundamental_quality(profile: FundamentalProfile) -> dict[str, Any]:
     }
 
 
+def compute_tms29_profile(
+    profile: FundamentalProfile,
+    annual_inflation_pct: float | None = None,
+    period_years: float = 1.0,
+    usd_analysis: dict[str, Any] | Any = None,
+    monetary_assets_ratio: float | None = None,
+    monetary_liabilities_ratio: float | None = None,
+    non_monetary_assets_ratio: float | None = None,
+) -> dict[str, Any]:
+    """Compute TMS 29 inflation-adjusted balance sheet & valuation profile for a stock."""
+    from bist_bot.analytics.real_return import compute_tms29_normalization
+
+    usd_60d: float | None = None
+    if usd_analysis is not None:
+        if isinstance(usd_analysis, dict):
+            usd_60d = _safe_float(usd_analysis.get("change_60d_usd_pct"))
+        else:
+            usd_60d = _safe_float(getattr(usd_analysis, "change_60d_usd_pct", None))
+
+    res = compute_tms29_normalization(
+        symbol=profile.symbol,
+        pe_ratio=_safe_float(profile.pe_ratio),
+        pb_ratio=_safe_float(profile.pb_ratio),
+        roe_pct=_safe_float(profile.roe_pct),
+        revenue_growth_pct=_safe_float(profile.revenue_growth_pct),
+        earnings_growth_pct=_safe_float(profile.earnings_growth_pct),
+        debt_to_equity=_safe_float(profile.debt_to_equity),
+        annual_inflation_pct=annual_inflation_pct,
+        period_years=period_years,
+        monetary_assets_ratio=monetary_assets_ratio,
+        monetary_liabilities_ratio=monetary_liabilities_ratio,
+        non_monetary_assets_ratio=non_monetary_assets_ratio,
+        usd_60d_return_pct=usd_60d,
+    )
+    return res.to_dict()
+
+
 def detect_inflation_value_trap(
     profile: FundamentalProfile,
     usd_analysis: dict[str, Any] | Any = None,
+    annual_inflation_pct: float | None = None,
 ) -> dict[str, Any]:
     """Detect inflation-adjusted value traps where optically cheap ratios mask real operational/USD erosion."""
+    from bist_bot.analytics.real_return import fisher_deflate_rate
+
     pe = _safe_float(profile.pe_ratio)
     pb = _safe_float(profile.pb_ratio)
     roe = _safe_float(profile.roe_pct)
     rg = _safe_float(profile.revenue_growth_pct)
     eg = _safe_float(profile.earnings_growth_pct)
     dte = _safe_float(profile.debt_to_equity)
+    real_roe = fisher_deflate_rate(roe, annual_inflation_pct) if (roe is not None and annual_inflation_pct is not None) else None
+    real_rg = fisher_deflate_rate(rg, annual_inflation_pct) if (rg is not None and annual_inflation_pct is not None) else None
 
     inf_illusion = False
     usd_60d: float | None = None
@@ -580,6 +623,7 @@ class FundamentalProvider:
         p.balance_sheet_quality_score = qual["balance_sheet_quality_score"]
         p.quality_grade = qual["quality_grade"]
         p.pillar_scores = qual["pillar_scores"]
+        p.tms29_profile = compute_tms29_profile(p, annual_inflation_pct=None)
         p.inflation_value_trap = detect_inflation_value_trap(p)
         if p.inflation_value_trap.get("is_trap"):
             notes.append(f"⚠️ Değer tuzağı riski ({p.inflation_value_trap.get('severity', 'MEDIUM')})")
