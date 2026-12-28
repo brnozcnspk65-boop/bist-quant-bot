@@ -10,12 +10,17 @@ Simulates:
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
+from bist_bot.analytics.real_return import (
+    BISTCostSchedule,
+    align_series_to_equity_curve,
+    compute_real_return_metrics,
+)
 from bist_bot.backtest.market_impact import simulate_order_execution
 from bist_bot.config import BotConfig, DEFAULT_CONFIG
 from bist_bot.indicators.technical import compute_indicators
@@ -69,6 +74,27 @@ class BacktestResult:
     algo_mode: str = "INSTANT"
     avg_slippage_bps: float = 0.0
     total_impact_cost_try: float = 0.0
+    try_net_return_pct: float | None = None
+    try_net_cagr_pct: float | None = None
+    try_net_sharpe: float | None = None
+    try_net_max_drawdown_pct: float | None = None
+    brokerage_commission_try: float = 0.0
+    exchange_fee_try: float = 0.0
+    bsmv_try: float = 0.0
+    dividend_withholding_try: float = 0.0
+    total_tax_and_bsmv_try: float = 0.0
+    total_transaction_cost_try: float = 0.0
+    total_turnover_try: float = 0.0
+    usd_net_return_pct: float | None = None
+    usd_net_cagr_pct: float | None = None
+    usd_net_sharpe: float | None = None
+    usd_net_max_drawdown_pct: float | None = None
+    cpi_real_return_pct: float | None = None
+    cpi_real_cagr_pct: float | None = None
+    tms29_multiplier: float | None = None
+    tms29_adjusted_cagr_pct: float | None = None
+    gold_real_return_pct: float | None = None
+    real_return_metrics: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -93,6 +119,12 @@ def run_backtest(
     tp1_r_multiple: float | None = None,
     tp2_r_multiple: float | None = None,
     trail_atr_multiplier: float = 2.5,
+    usdtry_df: pd.DataFrame | None = None,
+    annual_cpi_pct: float | None = None,
+    gold_df: pd.DataFrame | None = None,
+    gold_return_pct: float | None = None,
+    dividend_yield_pct: float = 0.0,
+    cost_schedule: BISTCostSchedule | None = None,
 ) -> BacktestResult:
     """Execute an event-driven bar-by-bar backtest on a single BIST stock."""
     cfg = config or DEFAULT_CONFIG
@@ -415,6 +447,28 @@ def run_backtest(
     avg_loss = float(np.mean([t.pnl_pct for t in losses])) if losses else 0.0
     expectancy = (sum(t.pnl_try for t in trades) / total_trades) if total_trades > 0 else 0.0
     avg_hold = float(np.mean([t.holding_bars for t in trades])) if trades else 0.0
+    trade_dicts = [asdict(t) for t in trades]
+    eff_cost_schedule = cost_schedule or BISTCostSchedule(brokerage_commission_rate=comm)
+    fx_aligned, fx_s, fx_e = align_series_to_equity_curve(equity_curve, usdtry_df)
+    gold_aligned, _, _ = align_series_to_equity_curve(equity_curve, gold_df)
+    rr = compute_real_return_metrics(
+        equity_curve=equity_curve,
+        initial_capital=initial_capital,
+        years=years,
+        bars_per_year=bars_per_year,
+        trades=trade_dicts,
+        usdtry_series=fx_aligned,
+        usdtry_start=fx_s,
+        usdtry_end=fx_e,
+        annual_cpi_pct=annual_cpi_pct,
+        gold_series=gold_aligned,
+        gold_return_pct=gold_return_pct,
+        dividend_yield_pct=dividend_yield_pct,
+        cost_schedule=eff_cost_schedule,
+        commission_already_deducted=True,
+        final_equity_override=final_equity,
+    )
+    rr_costs = rr.costs
 
     return BacktestResult(
         symbol=symbol,
@@ -444,4 +498,25 @@ def run_backtest(
         algo_mode=algo_norm,
         avg_slippage_bps=round(float(np.mean(slip_samples_bps)) if slip_samples_bps else slip * 10_000.0, 2),
         total_impact_cost_try=round(total_impact_cost_try, 2),
+        try_net_return_pct=rr.try_net_return_pct,
+        try_net_cagr_pct=rr.try_net_cagr_pct,
+        try_net_sharpe=rr.try_net_sharpe,
+        try_net_max_drawdown_pct=rr.try_net_max_drawdown_pct,
+        brokerage_commission_try=float(rr_costs.get("brokerage_commission_try", 0.0)),
+        exchange_fee_try=float(rr_costs.get("exchange_fee_try", 0.0)),
+        bsmv_try=float(rr_costs.get("bsmv_try", 0.0)),
+        dividend_withholding_try=float(rr_costs.get("dividend_withholding_try", 0.0)),
+        total_tax_and_bsmv_try=float(rr_costs.get("total_tax_and_bsmv_try", 0.0)),
+        total_transaction_cost_try=float(rr_costs.get("total_cost_try", 0.0)),
+        total_turnover_try=float(rr_costs.get("turnover_try", 0.0)),
+        usd_net_return_pct=rr.usd_net_return_pct,
+        usd_net_cagr_pct=rr.usd_net_cagr_pct,
+        usd_net_sharpe=rr.usd_net_sharpe,
+        usd_net_max_drawdown_pct=rr.usd_net_max_drawdown_pct,
+        cpi_real_return_pct=rr.cpi_real_return_pct,
+        cpi_real_cagr_pct=rr.cpi_real_cagr_pct,
+        tms29_multiplier=rr.tms29_multiplier,
+        tms29_adjusted_cagr_pct=rr.tms29_adjusted_cagr_pct,
+        gold_real_return_pct=rr.gold_real_return_pct,
+        real_return_metrics=rr.to_dict(),
     )

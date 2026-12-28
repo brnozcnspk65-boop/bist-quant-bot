@@ -1354,12 +1354,14 @@ class AllBistScreener:
 
         usdtry_rate = 51.07
         usdtry_1y_chg = 42.0
+        has_real_fx_1y = False
         xu_usd_dict = None
         if not demo and usd_df is not None and not usd_df.empty:
             try:
                 usdtry_rate = float(usd_df["Close"].iloc[-1])
                 if len(usd_df) > 1:
                     usdtry_1y_chg = float((usd_df["Close"].iloc[-1] / usd_df["Close"].iloc[0] - 1.0) * 100.0)
+                    has_real_fx_1y = True
                 xu_usd = compute_usd_analysis(bench_df, usd_df)
                 if xu_usd:
                     xu_usd_dict = xu_usd.to_dict()
@@ -1388,10 +1390,16 @@ class AllBistScreener:
             )
             for r in raw_rows
         ]
+        from bist_bot.analytics.real_return import enrich_screener_items_tms29
         from bist_bot.strategy.pair_alpha import enrich_items_with_pair_alpha
         from bist_bot.ml.cross_sectional_ranker import enrich_items_with_cross_sectional_alpha
         scored_items = enrich_items_with_pair_alpha(scored_items)
         scored_items = enrich_items_with_cross_sectional_alpha(scored_items)
+        scored_items = enrich_screener_items_tms29(
+            scored_items,
+            usdtry_1y_change_pct=(usdtry_1y_chg if has_real_fx_1y else None),
+            annual_cpi_pct=None,
+        )
         scored_items.sort(key=lambda x: (-x["composite_score"], x["rank"]))
 
         n = max(1, len(scored_items))
