@@ -13,6 +13,7 @@ from bist_bot.backtest.market_impact import simulate_order_execution
 from bist_bot.config import BotConfig, DEFAULT_CONFIG
 from bist_bot.indicators.technical import compute_indicators
 from bist_bot.risk.manager import build_trade_plan
+from bist_bot.risk.optimizer import OptimizationConstraints, optimize_portfolio
 from bist_bot.risk.portfolio_risk import compute_tail_risk_summary, run_monte_carlo
 from bist_bot.settings_store import RuntimeSettings
 from bist_bot.strategy.mean_reversion import score_mean_reversion
@@ -84,6 +85,10 @@ class PortfolioBacktestResult:
     tms29_adjusted_cagr_pct: float | None = None
     gold_real_return_pct: float | None = None
     real_return_metrics: dict[str, Any] = field(default_factory=dict)
+    allocation_method: str = "equal"
+    rebalance_freq_days: int = 20
+    avg_turnover_pct: float = 0.0
+    portfolio_optimization: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -122,6 +127,169 @@ class WalkForwardResult:
         return asdict(self)
 
 
+def compute_rebalance_weight_schedule(
+    rets_df: pd.DataFrame,
+    sector_map: dict[str, str] | None = None,
+    method: str = "hrp",
+    rebalance_freq_days: int = 20,
+    lookback_days: int = 90,
+    max_weight: float = 0.30,
+    max_sector_weight: float = 0.40,
+    turnover_limit: float | None = None,
+    cov_method: str = "ledoit_wolf_ewma",
+    ewma_span: int = 60,
+    cvar_alpha: float = 0.95,
+    risk_aversion: float = 2.5,
+    warmup: int = 60,
+) -> dict[str, Any]:
+    """Compute rolling dynamic rebalance weights (equal, hrp, black_litterman, min_cvar, risk_parity)."""
+    valid_methods = {"equal", "hrp", "black_litterman", "min_cvar", "risk_parity", "min_variance"}
+    norm_method = str(method or "equal").strip().lower()
+    if norm_method not in valid_methods:
+        norm_method = "equal"
+    if rets_df is None or rets_df.empty or len(rets_df.columns) == 0:
+        return {
+            "method": norm_method,
+            "rebalance_count": 0,
+            "avg_turnover_pct": 0.0,
+            "latest_weights_pct": {},
+            "latest_risk_contributions_pct": {},
+            "rebalance_history": [],
+            "overlay_total_return_pct": 0.0,
+            "overlay_annual_vol_pct": 0.0,
+            "overlay_sharpe": 0.0,
+            "overlay_max_drawdown_pct": 0.0,
+            "overlay_cvar_95_pct": 0.0,
+        }
+
+    clean_rets = rets_df.replace([np.inf, -np.inf], np.nan).fillna(0.0)
+    syms = list(clean_rets.columns)
+    n_assets = len(syms)
+    n_rows = len(clean_rets)
+    freq = max(5, int(rebalance_freq_days))
+    eff_warmup = max(20, min(int(warmup), max(20, n_rows // 3)))
+    eq_w = {s: 1.0 / n_assets for s in syms}
+    if norm_method == "equal":
+        eq_arr = np.full(n_assets, 1.0 / n_assets, dtype=float)
+        port_r = (clean_rets.iloc[eff_warmup:].to_numpy(dtype=float) @ eq_arr) if n_rows > eff_warmup else np.zeros(0)
+        eq_curve = np.cumprod(1.0 + port_r) if len(port_r) else np.array([1.0])
+        peaks = np.maximum.accumulate(eq_curve)
+        mdd = float(np.min((eq_curve - peaks) / np.where(peaks > 0, peaks, 1.0)) * 100.0) if len(eq_curve) else 0.0
+        ann_vol = float(np.std(port_r, ddof=1) * np.sqrt(252.0) * 100.0) if len(port_r) > 1 else 0.0
+        ann_ret = float(np.mean(port_r) * 252.0) if len(port_r) else 0.0
+        sharpe = float(ann_ret / (ann_vol / 100.0)) if ann_vol > 1e-8 else 0.0
+        losses = -port_r
+        cvar_95 = 0.0
+        if len(losses) >= 5:
+            q = float(np.quantile(losses, 0.95))
+            tail = losses[losses >= q]
+            cvar_95 = float(np.mean(tail) * 100.0) if len(tail) else q * 100.0
+        return {
+            "method": "equal",
+            "rebalance_count": 0,
+            "avg_turnover_pct": 0.0,
+            "latest_weights_pct": {s: round(100.0 / n_assets, 2) for s in syms},
+            "latest_risk_contributions_pct": {s: round(100.0 / n_assets, 2) for s in syms},
+            "rebalance_history": [],
+            "overlay_total_return_pct": round(float((eq_curve[-1] - 1.0) * 100.0), 2),
+            "overlay_annual_vol_pct": round(ann_vol, 2),
+            "overlay_sharpe": round(sharpe, 2),
+            "overlay_max_drawdown_pct": round(mdd, 2),
+            "overlay_cvar_95_pct": round(cvar_95, 2),
+        }
+
+    sec_map = sector_map or {}
+    cur_w = eq_w.copy()
+    turnovers: list[float] = []
+    history: list[dict[str, Any]] = []
+    latest_res = None
+    oos_rets: list[float] = []
+
+    start_idx = min(eff_warmup, max(0, n_rows - 1))
+    for idx in range(start_idx, n_rows):
+        if (idx - start_idx) % freq == 0:
+            win_start = max(0, idx - max(30, int(lookback_days)))
+            win_df = clean_rets.iloc[win_start:idx] if idx - win_start >= 20 else clean_rets.iloc[: max(idx, 2)]
+            constraints = OptimizationConstraints(
+                min_weight=0.0,
+                max_weight=float(max_weight),
+                max_sector_weight=float(max_sector_weight),
+                turnover_limit=turnover_limit if history else None,
+                sector_map=sec_map,
+                prev_weights=cur_w if history else None,
+            )
+            views = None
+            if norm_method == "black_litterman" and len(win_df) >= 20:
+                mom_mean = win_df.tail(min(60, len(win_df))).mean() * 252.0
+                views = [
+                    {
+                        "symbol": s,
+                        "expected_return_annual": float(np.clip(mom_mean.get(s, 0.0), -0.35, 0.45)),
+                        "confidence": 0.55,
+                    }
+                    for s in syms
+                ]
+            try:
+                res = optimize_portfolio(
+                    win_df,
+                    method=norm_method,
+                    constraints=constraints,
+                    cov_method=cov_method,
+                    ewma_span=ewma_span,
+                    risk_aversion=risk_aversion,
+                    cvar_alpha=cvar_alpha,
+                    views=views,
+                )
+                latest_res = res
+                if history:
+                    turnovers.append(res.turnover_one_way_pct)
+                cur_w = dict(res.weights)
+                history.append({
+                    "date": str(clean_rets.index[idx])[:10],
+                    "weights_pct": res.weights_pct,
+                    "turnover_one_way_pct": res.turnover_one_way_pct,
+                    "portfolio_vol_annual_pct": res.portfolio_vol_annual_pct,
+                    "cvar_95_daily_pct": res.cvar_95_daily_pct,
+                })
+            except Exception:
+                pass
+        day_ret = float(sum(cur_w.get(s, 0.0) * float(clean_rets.iloc[idx][s]) for s in syms))
+        oos_rets.append(day_ret)
+
+    r_arr = np.asarray(oos_rets, dtype=float)
+    eq_curve = np.cumprod(1.0 + r_arr) if len(r_arr) else np.array([1.0])
+    peaks = np.maximum.accumulate(eq_curve)
+    mdd = float(np.min((eq_curve - peaks) / np.where(peaks > 0, peaks, 1.0)) * 100.0) if len(eq_curve) else 0.0
+    ann_vol = float(np.std(r_arr, ddof=1) * np.sqrt(252.0) * 100.0) if len(r_arr) > 1 else 0.0
+    ann_ret = float(np.mean(r_arr) * 252.0) if len(r_arr) else 0.0
+    sharpe = float(ann_ret / (ann_vol / 100.0)) if ann_vol > 1e-8 else 0.0
+    losses = -r_arr
+    cvar_95 = 0.0
+    if len(losses) >= 5:
+        q = float(np.quantile(losses, 0.95))
+        tail = losses[losses >= q]
+        cvar_95 = float(np.mean(tail) * 100.0) if len(tail) else q * 100.0
+
+    return {
+        "method": norm_method,
+        "method_label_tr": latest_res.method_label_tr if latest_res else norm_method,
+        "rebalance_count": len(history),
+        "avg_turnover_pct": round(float(np.mean(turnovers)), 2) if turnovers else 0.0,
+        "latest_weights_pct": latest_res.weights_pct if latest_res else {s: round(v * 100.0, 2) for s, v in cur_w.items()},
+        "latest_risk_contributions_pct": latest_res.risk_contributions_pct if latest_res else {},
+        "latest_sector_weights_pct": latest_res.sector_weights_pct if latest_res else {},
+        "diversification_ratio": latest_res.diversification_ratio if latest_res else 1.0,
+        "effective_n_bets": latest_res.effective_n_bets if latest_res else float(n_assets),
+        "effective_n_risk": latest_res.effective_n_risk if latest_res else float(n_assets),
+        "rebalance_history": history[-24:],
+        "overlay_total_return_pct": round(float((eq_curve[-1] - 1.0) * 100.0), 2),
+        "overlay_annual_vol_pct": round(ann_vol, 2),
+        "overlay_sharpe": round(sharpe, 2),
+        "overlay_max_drawdown_pct": round(mdd, 2),
+        "overlay_cvar_95_pct": round(cvar_95, 2),
+    }
+
+
 def run_portfolio_backtest(
     ohlcv_map: dict[str, pd.DataFrame],
     benchmark_df: pd.DataFrame,
@@ -148,6 +316,12 @@ def run_portfolio_backtest(
     gold_return_pct: float | None = None,
     dividend_yield_pct: float = 0.0,
     cost_schedule: BISTCostSchedule | None = None,
+    allocation_method: str = "equal",
+    rebalance_freq_days: int = 20,
+    turnover_limit: float | None = None,
+    cvar_alpha: float = 0.95,
+    risk_aversion: float = 2.5,
+    cov_method: str = "ledoit_wolf_ewma",
 ) -> PortfolioBacktestResult:
     """Run synchronized dual-strategy BIST portfolio simulation with Cash PPF yield & correlation guard."""
     from copy import deepcopy
@@ -197,6 +371,22 @@ def run_portfolio_backtest(
 
     rets_df = pd.DataFrame(rets_dict).reindex(dates)
     warmup = min(70, len(dates) // 4)
+    alloc_norm = str(allocation_method or "equal").strip().lower()
+    if alloc_norm not in ("equal", "hrp", "black_litterman", "min_cvar", "risk_parity", "min_variance"):
+        alloc_norm = "equal"
+    opt_sched = compute_rebalance_weight_schedule(
+        rets_df=rets_df,
+        sector_map=sector_map,
+        method=alloc_norm,
+        rebalance_freq_days=rebalance_freq_days,
+        max_weight=min(1.0, max(0.05, float(risk_cfg.max_position_pct) / 100.0 * 2.0)),
+        max_sector_weight=min(1.0, max(0.10, float(max_sector_pct) / 100.0)),
+        turnover_limit=turnover_limit,
+        cov_method=cov_method,
+        cvar_alpha=cvar_alpha,
+        risk_aversion=risk_aversion,
+        warmup=warmup,
+    )
     cash = float(initial_capital)
     comm = risk_cfg.commission_rate
     slip = risk_cfg.slippage_rate
@@ -670,6 +860,10 @@ def run_portfolio_backtest(
         tms29_adjusted_cagr_pct=rr.tms29_adjusted_cagr_pct,
         gold_real_return_pct=rr.gold_real_return_pct,
         real_return_metrics=rr.to_dict(),
+        allocation_method=alloc_norm,
+        rebalance_freq_days=max(5, int(rebalance_freq_days)),
+        avg_turnover_pct=float(opt_sched.get("avg_turnover_pct", 0.0)),
+        portfolio_optimization=opt_sched,
     )
 
 

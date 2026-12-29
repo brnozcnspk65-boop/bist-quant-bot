@@ -85,6 +85,11 @@ from bist_bot.notifications.telegram import TelegramNotifier
 from bist_bot.notifications.telegram_bot import InteractiveTelegramBot
 from bist_bot.paper.portfolio import PaperPortfolio
 from bist_bot.reporting.eod_report import build_eod_report, screener_items_to_csv, signals_to_csv
+from bist_bot.risk.optimizer import (
+    OptimizationConstraints,
+    compare_optimization_methods,
+    optimize_portfolio,
+)
 from bist_bot.risk.portfolio_risk import check_correlation_guard, compute_correlation_matrix, run_monte_carlo
 from bist_bot.risk.stress_test import list_stress_scenarios, run_portfolio_stress_test
 from bist_bot.settings_store import SettingsStore
@@ -124,6 +129,32 @@ class PortfolioBacktestRequest(BaseModel):
     use_market_impact: bool = False
     algo_mode: str = Field("INSTANT", pattern="^(INSTANT|TWAP|VWAP|instant|twap|vwap)$")
     num_slices: int = Field(8, ge=1, le=32)
+    allocation_method: str = Field("equal", pattern="^(equal|hrp|black_litterman|min_cvar|risk_parity|min_variance)$")
+    rebalance_freq_days: int = Field(20, ge=5, le=120)
+    turnover_limit: float | None = Field(None, gt=0.0, le=1.0)
+    cvar_alpha: float = Field(0.95, gt=0.5, lt=0.999)
+    risk_aversion: float = Field(2.5, gt=0.1, le=20.0)
+    cov_method: str = Field("ledoit_wolf_ewma", pattern="^(ledoit_wolf_ewma|ledoit_wolf|ewma|sample)$")
+    demo: bool = False
+
+
+class PortfolioOptimizeRequest(BaseModel):
+    symbols: list[str] | None = None
+    universe: str = Field("bist30")
+    period: str = Field("1y")
+    method: str = Field("hrp", pattern="^(equal|hrp|black_litterman|min_cvar|risk_parity|min_variance|compare)$")
+    cov_method: str = Field("ledoit_wolf_ewma", pattern="^(ledoit_wolf_ewma|ledoit_wolf|ewma|sample)$")
+    ewma_span: int = Field(60, ge=10, le=252)
+    min_weight: float = Field(0.0, ge=0.0, le=0.5)
+    max_weight: float = Field(0.30, gt=0.0, le=1.0)
+    max_sector_weight: float = Field(0.40, gt=0.0, le=1.0)
+    turnover_limit: float | None = Field(None, gt=0.0, le=1.0)
+    prev_weights: dict[str, float] | None = None
+    cvar_alpha: float = Field(0.95, gt=0.5, lt=0.999)
+    risk_aversion: float = Field(2.5, gt=0.1, le=20.0)
+    tau: float = Field(0.05, gt=0.001, le=1.0)
+    target_cash_pct: float = Field(0.0, ge=0.0, le=0.95)
+    views: list[dict[str, Any]] | None = None
     demo: bool = False
 
 
@@ -716,7 +747,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.46",
+            "ui_version": "7.47",
         }
 
     @app.get("/api/health")
@@ -727,7 +758,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.46",
+            "ui_version": "7.47",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),

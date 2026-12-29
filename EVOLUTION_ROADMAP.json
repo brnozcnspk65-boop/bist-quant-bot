@@ -321,9 +321,10 @@
         "bist_bot/config.py",
         "bist_bot/api/app.py"
       ],
-      "status": "PENDING",
+      "status": "IN_PROGRESS",
       "priority": 23,
-      "auto_generated": true
+      "auto_generated": true,
+      "last_version": "7.47"
     },
     {
       "id": "EPIC-24",
@@ -369,22 +370,6 @@
     }
   ],
   "history": [
-    {
-      "version": "7.7",
-      "date": "2026-12-11",
-      "tier": "STANDARD",
-      "goal": "v7.7: Favori Hisse Notları & Kişisel Strateji Rozeti — Favori hisselere kişisel not ekleme, düzenleme ve silme mimarisi eklendi. Hisse kartlarında ve detay ekranında sarı not rozeti ile görsel zenginleştirme sağlandı.",
-      "files": [
-        "bist_bot/alerts_store.py",
-        "bist_bot/api/app.py",
-        "bist_bot/web/app.js",
-        "bist_bot/web/index.html",
-        "bist_bot/web/styles.css",
-        "tests/test_bist_bot.py"
-      ],
-      "outcome": "MERGED",
-      "epic_id": "EPIC-10"
-    },
     {
       "version": "7.8",
       "date": "2026-12-11",
@@ -980,6 +965,23 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-22"
+    },
+    {
+      "version": "7.47",
+      "date": "2026-12-29",
+      "tier": "MAJOR",
+      "goal": "EPIC-23: Konveks Portfoy Optimizasyonu ve Risk Butceleme — Ledoit-Wolf analitik shrinkage ve EWMA pozitif yari-kesin (PSD) kovaryans tahmincisi ile Lopez de Prado HRP, Black-Litterman, Rockafellar-Uryasev Min-CVaR ve Esi",
+      "files": [
+        "bist_bot/alpha_engine.py",
+        "bist_bot/api/app.py",
+        "bist_bot/backtest/portfolio_engine.py",
+        "bist_bot/config.py",
+        "bist_bot/risk/__init__.py",
+        "bist_bot/risk/optimizer.py",
+        "tests/test_portfolio_optimizer.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-23"
     }
   ]
 }

@@ -34,6 +34,10 @@ from bist_bot.ml.drift_monitor import get_active_drift_meta_state
 from bist_bot.analytics.explainability import build_signal_attribution_tree
 from bist_bot.audit_trail import AuditTrailStore
 from bist_bot.ml.meta_labeler import evaluate_meta_probability
+from bist_bot.risk.optimizer import (
+    OptimizationConstraints,
+    compute_portfolio_weights_from_picks,
+)
 from bist_bot.sentiment import analyze_stock_sentiment
 from bist_bot.signal_tracker import SignalTracker
 
@@ -266,6 +270,84 @@ class AlphaEngine:
         except Exception:
             return None
         return self.audit_store
+
+    def optimize_picks_allocation(
+        self,
+        alpha_data: dict[str, Any],
+        ohlcv_map: dict[str, pd.DataFrame] | None = None,
+        returns: pd.DataFrame | None = None,
+        method: str = "black_litterman",
+        equity_try: float | None = None,
+        max_weight: float = 0.35,
+        max_sector_weight: float = 0.50,
+        turnover_limit: float | None = None,
+        prev_weights: dict[str, float] | None = None,
+        cov_method: str = "ledoit_wolf_ewma",
+        risk_aversion: float = 2.5,
+        cvar_alpha: float = 0.95,
+    ) -> dict[str, Any]:
+        """Compute optimal portfolio weights and risk budget for AlphaEngine picks."""
+        picks = [p for p in (alpha_data.get("picks") or []) if isinstance(p, dict) and p.get("symbol")]
+        if not picks:
+            empty = {
+                "method": method,
+                "weights": {},
+                "weights_pct": {},
+                "risk_contributions_pct": {},
+                "sector_weights_pct": {},
+                "allocations": [],
+                "summary_tr": "Ağırlık optimizasyonu için uygun sinyal bulunmuyor.",
+            }
+            alpha_data["portfolio_optimization"] = empty
+            alpha_data["recommended_allocation"] = empty
+            return empty
+
+        sector_map = {str(p["symbol"]): str(p.get("sector") or "Diğer") for p in picks}
+        constraints = OptimizationConstraints(
+            min_weight=0.0,
+            max_weight=float(max_weight),
+            max_sector_weight=float(max_sector_weight),
+            turnover_limit=turnover_limit,
+            sector_map=sector_map,
+            prev_weights=prev_weights,
+        )
+        res = compute_portfolio_weights_from_picks(
+            picks=picks,
+            ohlcv_map=ohlcv_map,
+            returns=returns,
+            method=method,
+            constraints=constraints,
+            cov_method=cov_method,
+            risk_aversion=risk_aversion,
+            cvar_alpha=cvar_alpha,
+        )
+        res_dict = res.to_dict()
+        for p in picks:
+            sym = str(p["symbol"])
+            w = float(res.weights.get(sym, 0.0))
+            w_pct = float(res.weights_pct.get(sym, 0.0))
+            rc_pct = float(res.risk_contributions_pct.get(sym, 0.0))
+            p["recommended_weight_pct"] = w_pct
+            p["risk_contribution_pct"] = rc_pct
+            if equity_try is not None and equity_try > 0:
+                alloc_try = round(float(equity_try) * w, 2)
+                p["recommended_allocation_try"] = alloc_try
+                px = float(p.get("price") or 0.0)
+                p["recommended_lots"] = int(alloc_try // px) if px > 0 else 0
+        alpha_data["portfolio_optimization"] = res_dict
+        alpha_data["recommended_allocation"] = {
+            "method": res.method,
+            "weights_pct": res.weights_pct,
+            "risk_contributions_pct": res.risk_contributions_pct,
+            "sector_weights_pct": res.sector_weights_pct,
+            "portfolio_vol_annual_pct": res.portfolio_vol_annual_pct,
+            "cvar_95_daily_pct": res.cvar_95_daily_pct,
+            "diversification_ratio": res.diversification_ratio,
+            "effective_n_bets": res.effective_n_bets,
+            "effective_n_risk": res.effective_n_risk,
+            "summary_tr": res.summary_tr,
+        }
+        return res_dict
 
     def explain_pick(self, pick: dict[str, Any], regime: dict[str, Any] | None = None) -> dict[str, Any]:
         """Build a deterministic, exact additive XAI attribution tree for an AlphaEngine pick."""
@@ -865,7 +947,7 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
     reg = alpha_data.get("regime") or {}
     cal = alpha_data.get("calibration") or {}
     lines = [
-        "💎 <b>BIST QUANT v7.46 — AI ALTIN FIRSATLAR</b>",
+        "💎 <b>BIST QUANT v7.47 — AI ALTIN FIRSATLAR</b>",
         f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",

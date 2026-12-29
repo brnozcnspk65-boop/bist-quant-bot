@@ -52,6 +52,24 @@ class StrategyWeights:
 
 
 @dataclass
+class PortfolioOptimizationConfig:
+    default_method: str = os.getenv("OPT_DEFAULT_METHOD", "hrp")
+    cov_method: str = os.getenv("OPT_COV_METHOD", "ledoit_wolf_ewma")
+    ewma_span: int = int(os.getenv("OPT_EWMA_SPAN", "60"))
+    ewma_blend: float = float(os.getenv("OPT_EWMA_BLEND", "0.5"))
+    min_weight: float = float(os.getenv("OPT_MIN_WEIGHT", "0.0"))
+    max_weight: float = float(os.getenv("OPT_MAX_WEIGHT", "0.25"))
+    max_sector_weight: float = float(os.getenv("OPT_MAX_SECTOR_WEIGHT", "0.35"))
+    turnover_limit: float = float(os.getenv("OPT_TURNOVER_LIMIT", "0.35"))
+    cvar_alpha: float = float(os.getenv("OPT_CVAR_ALPHA", "0.95"))
+    bl_risk_aversion: float = float(os.getenv("OPT_BL_RISK_AVERSION", "2.5"))
+    bl_tau: float = float(os.getenv("OPT_BL_TAU", "0.05"))
+    rebalance_freq_days: int = int(os.getenv("OPT_REBALANCE_FREQ_DAYS", "20"))
+    min_history_days: int = int(os.getenv("OPT_MIN_HISTORY_DAYS", "30"))
+    risk_free_rate_pct: float = float(os.getenv("OPT_RISK_FREE_RATE_PCT", "42.0"))
+
+
+@dataclass
 class BotConfig:
     data_provider: str = os.getenv("DATA_PROVIDER", "yahoo")
     benchmark_symbol: str = "XU100.IS"
@@ -77,6 +95,9 @@ class BotConfig:
 
     risk: RiskConfig = field(default_factory=RiskConfig)
     weights: StrategyWeights = field(default_factory=StrategyWeights)
+    optimization: PortfolioOptimizationConfig = field(
+        default_factory=PortfolioOptimizationConfig
+    )
 
 
 DEFAULT_CONFIG = BotConfig()
