@@ -306,9 +306,10 @@
         "bist_bot/alerts_store.py",
         "bist_bot/db.py"
       ],
-      "status": "PENDING",
+      "status": "COMPLETED",
       "priority": 22,
-      "auto_generated": true
+      "auto_generated": true,
+      "last_version": "7.46"
     },
     {
       "id": "EPIC-23",
@@ -368,20 +369,6 @@
     }
   ],
   "history": [
-    {
-      "version": "7.6",
-      "date": "2026-12-10",
-      "tier": "STANDARD",
-      "goal": "Fast-Boot Mimari & Başlatma Gecikmesi Optimizasyonu — JSON sembol evreni lru_cache singleton ile önbelleklendi, veritabanı ısınması ve screener snapshot işlemleri non-blocking background task'lara taşınarak bot başlatma ",
-      "files": [
-        "bist_bot/api/app.py",
-        "bist_bot/data/bist_screener.py",
-        "bist_bot/db.py",
-        "bist_bot/universe.py",
-        "tests/test_bist_bot.py"
-      ],
-      "outcome": "MERGED"
-    },
     {
       "version": "7.7",
       "date": "2026-12-11",
@@ -974,6 +961,25 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-21"
+    },
+    {
+      "version": "7.46",
+      "date": "2026-12-29",
+      "tier": "MAJOR",
+      "goal": "EPIC-22: XAI Katkı Ağacı, Audit Trail ve Hipotez Lab — AlphaEngine ve SignalReport sinyallerini deterministik olarak ayrıştıran ve toplam skora birebir eşit XAI katkı ağacı, SQLite/PostgreSQL uyumlu SHA-256 hash zincirli",
+      "files": [
+        "bist_bot/ai_analyst.py",
+        "bist_bot/alerts_store.py",
+        "bist_bot/alpha_engine.py",
+        "bist_bot/analytics/__init__.py",
+        "bist_bot/analytics/explainability.py",
+        "bist_bot/api/app.py",
+        "bist_bot/audit_trail.py",
+        "bist_bot/evolution.py",
+        "tests/test_xai_audit_hypothesis.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-22"
     }
   ]
 }

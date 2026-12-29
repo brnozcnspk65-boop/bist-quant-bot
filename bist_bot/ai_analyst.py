@@ -10,6 +10,8 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from bist_bot.analytics.explainability import build_signal_attribution_tree, run_hypothesis_lab
+
 
 def is_gemini_configured() -> bool:
     return bool(os.getenv("GEMINI_API_KEY", "").strip())
@@ -213,6 +215,10 @@ def _build_quant_narrative(
     else:
         verdict = f"{name} ({sym}) şu an {sig_tr} (Skor {score:+.1f}) bölgesinde. Kırılım veya destek tepkisi görülmeden acele edilmemeli."
 
+    attribution_tree = build_signal_attribution_tree(report, regime=regime)
+    if attribution_tree.get("summary_tr"):
+        bullets.append(f"🧩 XAI Katkı Ağacı: {attribution_tree['summary_tr']}")
+
     risk_note = "⚠️ Bu analiz istatistiksel teknik/temel göstergelere dayanır, yatırım tavsiyesi değildir."
     return {
         "symbol": sym,
@@ -220,10 +226,46 @@ def _build_quant_narrative(
         "mode_label_tr": "Quant AI Analist",
         "verdict_tr": verdict,
         "summary_bullets": bullets,
+        "attribution_tree": attribution_tree,
         "risk_note_tr": risk_note,
         "score": score,
         "signal_tr": sig_tr,
         "as_of": datetime.now(ZoneInfo("Europe/Istanbul")).strftime("%Y-%m-%d %H:%M TRT"),
+    }
+
+
+def explain_signal_attribution_tr(
+    report_or_pick: dict[str, Any],
+    regime: dict[str, Any] | None = None,
+    source_type: str | None = None,
+) -> dict[str, Any]:
+    """Return deterministic Turkish XAI explanation and exact additive attribution tree."""
+    tree = build_signal_attribution_tree(report_or_pick, regime=regime, source_type=source_type)
+    narrative = _build_quant_narrative(report_or_pick, regime=regime)
+    return {
+        "symbol": tree.get("symbol", ""),
+        "source_type": tree.get("source_type", ""),
+        "attribution_tree": tree,
+        "summary_tr": tree.get("summary_tr", ""),
+        "verdict_tr": narrative.get("verdict_tr", ""),
+        "summary_bullets": narrative.get("summary_bullets", []),
+        "mode": "xai_deterministic",
+        "mode_label_tr": "Deterministik XAI Açıklayıcı",
+    }
+
+
+def answer_hypothesis_tr(
+    query: str,
+    records: list[dict[str, Any]],
+    target_metric: str | None = None,
+    alpha: float = 0.05,
+) -> dict[str, Any]:
+    """Safely evaluate a Turkish natural-language quant hypothesis without eval/exec."""
+    res = run_hypothesis_lab(query=query, records=records, target_metric=target_metric, alpha=alpha)
+    return {
+        **res,
+        "mode": "hypothesis_lab_deterministic",
+        "mode_label_tr": "Güvenli Hipotez Laboratuvarı",
     }
 
 

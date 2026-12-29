@@ -119,13 +119,63 @@ class EvolutionEngine:
         db_path: Path | None = None,
         config: BotConfig | None = None,
         genome_json_path: Path | None = None,
+        audit_store: Any | None = None,
     ) -> None:
         self.config = config or DEFAULT_CONFIG
         self.db_path = Path(db_path) if db_path else self.config.db_path
+        self._explicit_db_path = Path(db_path) if db_path else None
         use_pg = db_path is None
         self.db = UnifiedDB(self.db_path, use_env_postgres=use_pg)
+        self.audit_store = audit_store
         self.genome_json_path = self._resolve_genome_json_path(db_path, self.db_path, genome_json_path)
         self._init_db()
+
+    def _get_audit_store(self) -> Any | None:
+        if self.audit_store is not None:
+            return self.audit_store
+        try:
+            from bist_bot.audit_trail import AuditTrailStore
+
+            self.audit_store = AuditTrailStore(db_path=self._explicit_db_path, config=self.config)
+            return self.audit_store
+        except Exception:
+            return None
+
+    def record_genome_promotion_audit(
+        self,
+        genome: dict[str, Any],
+        reason: str = "",
+        actor: str = "evolution_engine",
+    ) -> dict[str, Any] | None:
+        """Record a model/genome version promotion into the immutable SHA-256 audit chain."""
+        audit = self._get_audit_store()
+        if audit is None:
+            return None
+        weights = genome.get("weights") if isinstance(genome.get("weights"), dict) else {}
+        ver = str(genome.get("genome_version") or "")
+        try:
+            return audit.record_event(
+                event_type="MODEL_PROMOTED",
+                symbol="PORTFOLIO",
+                actor=actor,
+                weights=weights,
+                attribution_summary={
+                    "fitness_score": float(genome.get("fitness_score") or 0.0),
+                    "oos_fitness": float(genome.get("oos_fitness") or 0.0),
+                    "return_pct": float(genome.get("return_pct") or 0.0),
+                    "sharpe_ratio": float(genome.get("sharpe_ratio") or 0.0),
+                    "max_drawdown_pct": float(genome.get("max_drawdown_pct") or 0.0),
+                },
+                rationale=reason or f"Strateji genomu {ver} şampiyon olarak terfi ettirildi",
+                metadata={
+                    "genome_version": ver,
+                    "atr_stop_multiplier": genome.get("atr_stop_multiplier"),
+                    "buy_threshold": genome.get("buy_threshold"),
+                    "trailing_stop_pct": genome.get("trailing_stop_pct"),
+                },
+            )
+        except Exception:
+            return None
 
     def _init_db(self) -> None:
         self.db.execute_script(
@@ -1148,6 +1198,21 @@ class EvolutionEngine:
             )
         except Exception:
             pass
+
+        audit = self._get_audit_store()
+        if audit is not None:
+            try:
+                audit.record_event(
+                    event_type="MODEL_PROMOTED",
+                    symbol="PORTFOLIO",
+                    actor="evolution_engine",
+                    weights=self.get_active_champion().get("weights") or {},
+                    attribution_summary={"pr_number": int(pr_number), "release_created": release_ok},
+                    rationale=f"Otonom sürüm PR #{pr_number} birleştirildi ({clean_tag or 'tag yok'})",
+                    metadata={"pr_number": int(pr_number), "version_tag": clean_tag, "release_created": release_ok},
+                )
+            except Exception:
+                pass
 
         return {
             "merged": True,
