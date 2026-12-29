@@ -29,13 +29,31 @@ _CONDITION_LABELS: dict[str, str] = {
 class AlertsStore:
     """Manages per-user watchlists, price/signal alerts, signal flips, and KAP/VBTS radar."""
 
-    def __init__(self, db_path: Path | None = None, config: BotConfig | None = None) -> None:
+    def __init__(
+        self,
+        db_path: Path | None = None,
+        config: BotConfig | None = None,
+        audit_store: Any | None = None,
+    ) -> None:
         self.config = config or DEFAULT_CONFIG
         self.db_path = Path(db_path) if db_path else self.config.db_path
+        self._explicit_db_path = Path(db_path) if db_path else None
         use_pg = db_path is None  # Respect explicit tmp sqlite paths in unit tests
         self.db = UnifiedDB(self.db_path, use_env_postgres=use_pg)
+        self.audit_store = audit_store
         self._schema_ready = False
         self._ensure_schema()
+
+    def get_audit_store(self) -> Any | None:
+        if self.audit_store is not None:
+            return self.audit_store
+        try:
+            from bist_bot.audit_trail import AuditTrailStore
+
+            self.audit_store = AuditTrailStore(db_path=self._explicit_db_path, config=self.config)
+            return self.audit_store
+        except Exception:
+            return None
 
     def _ensure_schema(self) -> bool:
         if self._schema_ready:
@@ -302,7 +320,22 @@ class AlertsStore:
             (cid, sym, cond, target_val, (note or "").strip()[:160], now),
         )
         row = self.db.fetchone("SELECT * FROM price_alerts WHERE id = ?", (aid,))
-        return self._row_to_dict(row or {"id": aid, "chat_id": cid, "symbol": sym, "condition": cond, "target_value": target_val, "note": note, "active": 1, "created_at": now})
+        result = self._row_to_dict(row or {"id": aid, "chat_id": cid, "symbol": sym, "condition": cond, "target_value": target_val, "note": note, "active": 1, "created_at": now})
+        audit = self.get_audit_store()
+        if audit is not None:
+            try:
+                audit.record_event(
+                    event_type="ALERT_CREATED",
+                    symbol=sym,
+                    actor=cid,
+                    price=target_val,
+                    attribution_summary={"condition": cond, "target_value": target_val},
+                    rationale=(note or "").strip()[:160] or f"{sym} için {result.get('condition_tr', cond)} alarmı oluşturuldu",
+                    metadata={"alert_id": int(aid), "condition": cond},
+                )
+            except Exception:
+                pass
+        return result
 
     def delete_alert(self, alert_id: int, chat_id: str | None = None) -> bool:
         if chat_id is not None and str(chat_id).strip():

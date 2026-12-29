@@ -30,7 +30,12 @@ from bist_bot.ai_analyst import (
 )
 from bist_bot.alerts_store import AlertsStore
 from bist_bot.alpha_engine import AlphaEngine, build_digest_message
+from bist_bot.analytics.explainability import (
+    build_signal_attribution_tree,
+    run_hypothesis_lab,
+)
 from bist_bot.analytics.real_return import BISTCostSchedule, compute_tms29_normalization
+from bist_bot.audit_trail import AuditTrailStore
 from bist_bot.backtest.engine import run_backtest
 from bist_bot.backtest.market_impact import (
     compare_execution_algorithms,
@@ -407,6 +412,15 @@ class DynamicWalkForwardRequest(BaseModel):
     demo: bool = False
 
 
+class HypothesisRunRequest(BaseModel):
+    query: str = Field(..., min_length=2, max_length=400, examples=["RSI < 40 ve RVOL > 1.5"])
+    target_metric: str | None = Field(None, examples=["change_pct"])
+    universe: str = Field("bist30")
+    alpha: float = Field(0.05, gt=0.001, lt=0.25)
+    demo: bool = False
+    records: list[dict[str, Any]] | None = None
+
+
 def _detect_public_base_url() -> str:
     url = os.getenv("PUBLIC_BASE_URL", "").strip() or os.getenv("RENDER_EXTERNAL_URL", "").strip()
     if not url:
@@ -423,11 +437,12 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
 
     yahoo_provider = YahooFinanceProvider(config=cfg, allow_demo_fallback=True)
     demo_provider = DemoMarketDataProvider()
+    audit_store = AuditTrailStore(config=cfg)
     portfolio = PaperPortfolio(config=cfg)
     settings_store = SettingsStore(config=cfg)
-    alerts_store = AlertsStore(config=cfg)
+    alerts_store = AlertsStore(config=cfg, audit_store=audit_store)
     signal_tracker = SignalTracker(config=cfg)
-    evolution_engine = EvolutionEngine(config=cfg)
+    evolution_engine = EvolutionEngine(config=cfg, audit_store=audit_store)
     try:
         evolution_engine.sync_from_genome_json(settings_store)
     except Exception:
@@ -441,6 +456,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         provider=live_provider,
         kap_monitor=kap_monitor,
         signal_tracker=signal_tracker,
+        audit_store=audit_store,
     )
 
     def _run_scheduled_digest(slot: str, send_telegram: bool = True, demo: bool = False) -> dict[str, Any]:
@@ -700,7 +716,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.45",
+            "ui_version": "7.46",
         }
 
     @app.get("/api/health")
@@ -711,7 +727,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.45",
+            "ui_version": "7.46",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -723,6 +739,132 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "ai_engine": get_ai_engine_label(),
             "gemini_active": is_gemini_configured(),
         }
+
+    @app.get("/api/xai/attribution/{symbol}")
+    def api_xai_attribution(
+        symbol: str,
+        timeframe: str = Query("1d", pattern="^(1d|4h|1wk)$"),
+        demo: bool = False,
+        record_audit: bool = False,
+    ) -> dict[str, Any]:
+        sym = normalize_symbol(symbol)
+        prov = demo_provider if demo else live_provider
+        bench = prov.get_benchmark(timeframe="1d")
+        regime = evaluate_market_regime(bench.df)
+        bench_rs = bench.df if timeframe == "1d" else prov.get_benchmark(timeframe=timeframe).df
+        ohlcv = prov.get_ohlcv(sym, timeframe=timeframe)
+        if ohlcv is None or len(ohlcv.df) < 35:
+            raise HTTPException(status_code=404, detail=f"{sym} için yeterli fiyat verisi bulunamadı.")
+        rt = settings_store.load()
+        fund_prof = None if demo else fund_provider.get_fundamentals(sym)
+        rep = score_symbol(
+            symbol=sym,
+            df=ohlcv.df,
+            source=ohlcv.source,
+            timeframe=timeframe,
+            benchmark_df=bench_rs,
+            regime=regime,
+            equity_try=portfolio.get_summary()["total_equity"],
+            config=cfg,
+            settings=rt,
+            fundamental_profile=fund_prof,
+        )
+        rep_dict = rep.to_dict()
+        from dataclasses import asdict as _asdict, is_dataclass as _is_dc
+        from bist_bot.ai_analyst import explain_signal_attribution_tr as _explain_tr
+
+        reg_dict = _asdict(regime) if _is_dc(regime) else (regime.to_dict() if hasattr(regime, "to_dict") else None)
+        xai = _explain_tr(rep_dict, regime=reg_dict, source_type="signal_report")
+        tree = xai["attribution_tree"]
+        if record_audit:
+            try:
+                audit_store.record_event(
+                    event_type="SIGNAL_GENERATED",
+                    symbol=sym,
+                    actor="xai_api",
+                    price=float(rep.price),
+                    attribution_summary={
+                        str(n.get("key")): round(float(n.get("contribution") or 0.0), 4)
+                        for n in (tree.get("nodes") or [])
+                        if n.get("available")
+                    },
+                    rationale=str(tree.get("summary_tr") or f"{sym} XAI katkı ağacı üretildi"),
+                    metadata={"signal": rep.signal, "composite_score": rep.composite_score, "timeframe": timeframe, "demo": demo},
+                )
+            except Exception:
+                pass
+        return {
+            "symbol": sym,
+            "signal": rep.signal,
+            "signal_tr": rep.signal_tr,
+            "price": rep.price,
+            "composite_score": rep.composite_score,
+            "attribution": tree,
+            "explanation_tr": xai["summary_tr"],
+            "verdict_tr": xai["verdict_tr"],
+            "summary_bullets": xai["summary_bullets"],
+            "regime": reg_dict,
+        }
+
+    @app.get("/api/audit/events")
+    def api_audit_events(
+        limit: int = Query(50, ge=1, le=500),
+        offset: int = Query(0, ge=0),
+        event_type: str | None = None,
+        symbol: str | None = None,
+    ) -> dict[str, Any]:
+        norm_sym = normalize_symbol(symbol) if symbol and symbol.strip() else None
+        events = audit_store.list_events(limit=limit, offset=offset, event_type=event_type, symbol=norm_sym)
+        total = audit_store.count_events(event_type=event_type, symbol=norm_sym)
+        return {
+            "events": events,
+            "count": len(events),
+            "total_count": total,
+            "limit": limit,
+            "offset": offset,
+            "backend": audit_store.db.backend,
+        }
+
+    @app.get("/api/audit/verify")
+    def api_audit_verify(limit: int | None = Query(None, ge=1, le=5000)) -> dict[str, Any]:
+        return audit_store.verify_chain(limit=limit)
+
+    @app.post("/api/hypothesis/run")
+    def api_hypothesis_run(req: HypothesisRunRequest) -> dict[str, Any]:
+        if req.records is not None:
+            records = req.records
+        else:
+            scr = bist_screener.screen_all(
+                equity_try=portfolio.get_summary()["total_equity"],
+                risk_per_trade_pct=settings_store.load().risk_per_trade_pct,
+                force_refresh=False,
+                demo=req.demo,
+            )
+            records = list(scr.get("items") or [])
+        res = run_hypothesis_lab(
+            query=req.query,
+            records=records,
+            target_metric=req.target_metric,
+            alpha=req.alpha,
+        )
+        try:
+            audit_store.record_event(
+                event_type="HYPOTHESIS_RUN",
+                symbol="PORTFOLIO",
+                actor="hypothesis_lab",
+                attribution_summary={
+                    "n_total": res.get("n_total", 0),
+                    "n_match": res.get("n_match", 0),
+                    "mean_diff": res.get("mean_diff"),
+                    "p_value_approx": res.get("p_value_approx"),
+                    "verdict": res.get("verdict"),
+                },
+                rationale=str(res.get("verdict_tr") or req.query)[:240],
+                metadata={"query": req.query[:240], "target_metric": res.get("target_metric"), "demo": req.demo},
+            )
+        except Exception:
+            pass
+        return res
 
     @app.get("/api/evolution/status")
     def api_evolution_status() -> dict[str, Any]:

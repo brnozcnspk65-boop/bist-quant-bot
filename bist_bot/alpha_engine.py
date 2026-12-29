@@ -31,6 +31,8 @@ from bist_bot.data.bist_screener import AllBistScreener
 from bist_bot.data.kap_news import KAPNewsMonitor
 from bist_bot.indicators.technical import compute_indicators, detect_chart_markers
 from bist_bot.ml.drift_monitor import get_active_drift_meta_state
+from bist_bot.analytics.explainability import build_signal_attribution_tree
+from bist_bot.audit_trail import AuditTrailStore
 from bist_bot.ml.meta_labeler import evaluate_meta_probability
 from bist_bot.sentiment import analyze_stock_sentiment
 from bist_bot.signal_tracker import SignalTracker
@@ -240,14 +242,121 @@ class AlphaEngine:
         provider: MarketDataProvider,
         kap_monitor: KAPNewsMonitor,
         signal_tracker: SignalTracker,
+        audit_store: AuditTrailStore | None = None,
     ) -> None:
         self.screener = screener
         self.provider = provider
         self.kap_monitor = kap_monitor
         self.signal_tracker = signal_tracker
+        self.audit_store = audit_store
         self._cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
+    def _get_audit_store(self) -> AuditTrailStore | None:
+        if self.audit_store is not None:
+            return self.audit_store
+        try:
+            cfg = getattr(self.signal_tracker, "config", None)
+            explicit_db = getattr(self.signal_tracker, "db_path", None)
+            if cfg is not None:
+                self.audit_store = AuditTrailStore(db_path=explicit_db if explicit_db and cfg.db_path != explicit_db else None, config=cfg)
+            elif explicit_db is not None:
+                self.audit_store = AuditTrailStore(db_path=explicit_db)
+            else:
+                return None
+        except Exception:
+            return None
+        return self.audit_store
+
+    def explain_pick(self, pick: dict[str, Any], regime: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Build a deterministic, exact additive XAI attribution tree for an AlphaEngine pick."""
+        return build_signal_attribution_tree(pick, regime=regime, source_type="alpha_pick")
+
+    def enrich_picks_with_xai(
+        self,
+        alpha_data: dict[str, Any],
+        record_audit: bool = True,
+        demo: bool = False,
+    ) -> dict[str, Any]:
+        """Attach XAI attribution trees to picks and append immutable audit records once per batch."""
+        if not isinstance(alpha_data, dict):
+            return alpha_data
+        if alpha_data.get("_xai_enriched"):
+            return alpha_data
+        regime = alpha_data.get("regime") if isinstance(alpha_data.get("regime"), dict) else None
+        picks = alpha_data.get("picks") or []
+        audit = self._get_audit_store() if record_audit else None
+        for p in picks:
+            if not isinstance(p, dict):
+                continue
+            if not p.get("attribution_tree"):
+                tree = self.explain_pick(p, regime=regime)
+                p["attribution_tree"] = tree
+                p["attribution_summary_tr"] = tree.get("summary_tr", "")
+            if audit is not None and not demo:
+                try:
+                    tree = p.get("attribution_tree") or {}
+                    attr_summary = {
+                        str(n.get("key")): round(float(n.get("contribution") or 0.0), 4)
+                        for n in (tree.get("nodes") or [])
+                        if n.get("available")
+                    }
+                    audit.record_event(
+                        event_type="SIGNAL_GENERATED",
+                        symbol=str(p.get("symbol") or ""),
+                        actor="alpha_engine",
+                        price=float(p["price"]) if p.get("price") is not None else None,
+                        weights={
+                            "setup_mult": p.get("setup_mult"),
+                            "sector_mult": p.get("sector_mult"),
+                        },
+                        attribution_summary=attr_summary,
+                        rationale=f"{p.get('setup_label_tr') or p.get('setup_type') or 'ALPHA'} | Alpha {p.get('alpha_score', 0)}",
+                        metadata={
+                            "alpha_score": p.get("alpha_score"),
+                            "win_probability_pct": p.get("win_probability_pct"),
+                            "expected_value_pct": p.get("expected_value_pct"),
+                            "regime_state": (regime or {}).get("state"),
+                            "demo": demo,
+                        },
+                    )
+                except Exception:
+                    pass
+        if audit is not None:
+            try:
+                audit.record_event(
+                    event_type="ALPHA_PICKS",
+                    symbol="PORTFOLIO",
+                    actor="alpha_engine",
+                    weights={str(p.get("symbol")): round(float(p.get("alpha_score") or 0.0), 2) for p in picks if isinstance(p, dict) and p.get("symbol")},
+                    attribution_summary={"pick_count": len(picks), "regime": (regime or {}).get("state", "UNKNOWN")},
+                    rationale=str(alpha_data.get("ai_council_note") or f"Top-{len(picks)} AI Alpha seçimi üretildi"),
+                    metadata={"demo": demo, "pick_symbols": [p.get("symbol") for p in picks if isinstance(p, dict)]},
+                )
+            except Exception:
+                pass
+        alpha_data["_xai_enriched"] = True
+        return alpha_data
+
     def generate_picks(
+        self,
+        equity_try: float = 250_000.0,
+        risk_per_trade_pct: float = 1.5,
+        top_n: int = 5,
+        force_refresh: bool = False,
+        demo: bool = False,
+        override_provider: MarketDataProvider | None = None,
+    ) -> dict[str, Any]:
+        res = self._generate_picks_core(
+            equity_try=equity_try,
+            risk_per_trade_pct=risk_per_trade_pct,
+            top_n=top_n,
+            force_refresh=force_refresh,
+            demo=demo,
+            override_provider=override_provider,
+        )
+        return self.enrich_picks_with_xai(res, record_audit=True, demo=demo)
+
+    def _generate_picks_core(
         self,
         equity_try: float = 250_000.0,
         risk_per_trade_pct: float = 1.5,
@@ -756,7 +865,7 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
     reg = alpha_data.get("regime") or {}
     cal = alpha_data.get("calibration") or {}
     lines = [
-        "💎 <b>BIST QUANT v7.45 — AI ALTIN FIRSATLAR</b>",
+        "💎 <b>BIST QUANT v7.46 — AI ALTIN FIRSATLAR</b>",
         f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",
