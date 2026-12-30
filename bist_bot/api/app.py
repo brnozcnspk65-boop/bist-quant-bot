@@ -747,7 +747,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.47",
+            "ui_version": "7.48",
         }
 
     @app.get("/api/health")
@@ -758,7 +758,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.47",
+            "ui_version": "7.48",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -2862,9 +2862,35 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
                 max_sector_pct=req.max_sector_pct, buy_threshold=req.buy_threshold,
                 annual_ppf_rate_pct=req.annual_ppf_rate_pct,
                 enable_mean_reversion=req.enable_mean_reversion,
-                max_correlation=req.max_correlation, config=cfg, settings=rt,
+                max_correlation=req.max_correlation,
+                use_market_impact=req.use_market_impact,
+                algo_mode=req.algo_mode,
+                allocation_method=req.allocation_method,
+                rebalance_freq_days=req.rebalance_freq_days,
+                turnover_limit=req.turnover_limit,
+                cvar_alpha=req.cvar_alpha,
+                risk_aversion=req.risk_aversion,
+                cov_method=req.cov_method,
+                config=cfg, settings=rt,
             )
-            return {"portfolio_backtest": res.to_dict()}
+            po = res.portfolio_optimization or {}
+            return {
+                "portfolio_backtest": res.to_dict(),
+                "optimization_diagnostics": {
+                    "allocation_method": res.allocation_method,
+                    "rebalance_freq_days": res.rebalance_freq_days,
+                    "avg_turnover_pct": res.avg_turnover_pct,
+                    "cov_method": po.get("cov_method", req.cov_method),
+                    "ewma_span": po.get("ewma_span"),
+                    "ewma_blend": po.get("ewma_blend"),
+                    "matrix_diagnostics": po.get("matrix_diagnostics", {}),
+                    "diversification_ratio": po.get("diversification_ratio"),
+                    "effective_n_bets": po.get("effective_n_bets"),
+                    "effective_n_risk": po.get("effective_n_risk"),
+                    "latest_weights_pct": po.get("latest_weights_pct", {}),
+                    "latest_risk_contributions_pct": po.get("latest_risk_contributions_pct", {}),
+                },
+            }
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

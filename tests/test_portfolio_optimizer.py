@@ -308,3 +308,179 @@ def test_alpha_engine_allocation_and_views_integration() -> None:
     alpha_fallback = {"picks": [dict(p) for p in picks]}
     out_fb = engine.optimize_picks_allocation(alpha_fallback, method="hrp")
     assert math.isclose(sum(out_fb["weights"].values()), 1.0, abs_tol=1e-4)
+
+
+def test_config_and_schedule_matrix_diagnostics() -> None:
+    cfg_opt = PortfolioOptimizationConfig(
+        default_method="INVALID",
+        cov_method="INVALID",
+        ewma_span=45,
+        ewma_blend=0.6,
+        min_weight=0.02,
+        max_weight=0.35,
+        turnover_limit=0.30,
+    )
+    assert cfg_opt.normalized_method() == "hrp"
+    assert cfg_opt.normalized_cov_method() == "ledoit_wolf_ewma"
+    cfg_dict = cfg_opt.to_dict()
+    assert cfg_dict["ewma_span"] == 45
+    assert cfg_dict["default_method"] == "hrp"
+    assert "min_cvar" in cfg_dict["supported_methods"]
+
+    rets = _make_synthetic_returns(n_days=220, seed=77)
+    eq_sched = compute_rebalance_weight_schedule(
+        rets,
+        method="equal",
+        cov_method="ledoit_wolf_ewma",
+        ewma_span=40,
+        ewma_blend=0.4,
+    )
+    assert eq_sched["cov_method"] == "ledoit_wolf_ewma"
+    assert eq_sched["ewma_span"] == 40
+    assert eq_sched["matrix_diagnostics"]["is_psd"] is True
+    assert eq_sched["matrix_diagnostics"]["condition_number"] >= 1.0
+
+    for m in ("hrp", "black_litterman", "min_cvar", "risk_parity"):
+        sched = compute_rebalance_weight_schedule(
+            rets,
+            method=m,
+            rebalance_freq_days=20,
+            cov_method="ledoit_wolf_ewma",
+            ewma_span=40,
+            ewma_blend=0.4,
+            min_weight=0.05,
+            max_weight=0.45,
+            max_sector_weight=0.60,
+            turnover_limit=0.30,
+            target_cash_pct=0.05,
+            bl_tau=0.04,
+            risk_free_rate_pct=40.0,
+            warmup=60,
+        )
+        assert sched["method"] == m
+        assert sched["rebalance_count"] >= 1
+        assert sched["target_cash_pct"] == 5.0
+        diag = sched["matrix_diagnostics"]
+        assert diag["is_psd"] is True
+        assert diag["ewma_span"] == 40
+        assert diag["condition_number"] >= 1.0
+        assert math.isclose(sum(sched["latest_weights_pct"].values()), 95.0, abs_tol=1.0)
+        assert "is_psd" in sched["rebalance_history"][-1]
+
+    ohlcv_map = {sym: _make_ohlcv_from_returns(rets[sym], base_price=100.0 + i * 15) for i, sym in enumerate(rets.columns)}
+    bench_df = _make_ohlcv_from_returns(rets.mean(axis=1), base_price=9500.0)
+    bt_bl = run_portfolio_backtest(
+        ohlcv_map=ohlcv_map,
+        benchmark_df=bench_df,
+        allocation_method="black_litterman",
+        cov_method="ledoit_wolf_ewma",
+        rebalance_freq_days=25,
+        turnover_limit=0.35,
+    )
+    assert bt_bl.allocation_method == "black_litterman"
+    assert bt_bl.portfolio_optimization["matrix_diagnostics"]["is_psd"] is True
+
+
+def test_paper_portfolio_convex_rebalance_plan(tmp_path) -> None:
+    from bist_bot.paper.portfolio import PaperPortfolio
+
+    pp = PaperPortfolio(db_path=tmp_path / "paper_opt.db")
+    # Empty portfolio returns structured fallback cleanly
+    empty_plan = pp.optimize_rebalance_plan(method="hrp")
+    assert empty_plan["status"] == "empty_portfolio"
+    assert empty_plan["orders"] == []
+
+    rets = _make_synthetic_returns(n_days=140, seed=31)
+    ohlcv_map = {sym: _make_ohlcv_from_returns(rets[sym], base_price=100.0) for sym in rets.columns}
+
+    pp.buy("THYAO", shares=100, price=100.0, stop_loss=92.0, tp1=116.0, tp2=130.0)
+    pp.buy("BIMAS", shares=80, price=100.0, stop_loss=93.0, tp1=115.0, tp2=128.0)
+    pp.buy("ASELS", shares=120, price=100.0, stop_loss=91.0, tp1=118.0, tp2=132.0)
+    pp.buy("AKBNK", shares=100, price=100.0, stop_loss=90.0, tp1=118.0, tp2=135.0)
+
+    # Missing OHLCV data returns graceful diagnostic
+    no_data = pp.optimize_rebalance_plan(method="hrp", ohlcv_map={})
+    assert no_data["status"] == "insufficient_data"
+
+    plan_bl = pp.optimize_rebalance_plan(
+        ohlcv_map=ohlcv_map,
+        method="black_litterman",
+        signal_scores={"THYAO": 75.0, "BIMAS": 30.0, "ASELS": 85.0, "AKBNK": -10.0},
+        cov_method="ledoit_wolf_ewma",
+        ewma_span=40,
+        max_weight=0.45,
+        max_sector_pct=60.0,
+        turnover_limit=0.40,
+    )
+    assert plan_bl["status"] == "ok"
+    assert plan_bl["method"] == "black_litterman"
+    assert plan_bl["matrix_diagnostics"]["is_psd"] is True
+    assert len(plan_bl["orders"]) == 4
+    assert all(o["action"] in ("BUY", "SELL", "HOLD") for o in plan_bl["orders"])
+    assert json.dumps(plan_bl)
+
+    # Backward compatible analyze_rebalance_needs + optional convex attachment
+    base_need = pp.analyze_rebalance_needs(ohlcv_map=ohlcv_map)
+    assert "convex_optimization" not in base_need
+    opt_need = pp.analyze_rebalance_needs(
+        ohlcv_map=ohlcv_map,
+        allocation_method="min_cvar",
+        cvar_alpha=0.95,
+    )
+    assert opt_need["convex_optimization"]["method"] == "min_cvar"
+    assert opt_need["convex_optimization"]["matrix_diagnostics"]["is_psd"] is True
+
+
+def test_alpha_telegram_format_includes_convex_weights() -> None:
+    from bist_bot.alpha_engine import format_alpha_telegram_html
+
+    sample_alpha = {
+        "regime": {"label_tr": "Risk-On"},
+        "ai_council_note": "Test notu",
+        "recommended_allocation": {
+            "method_label_tr": "Hiyerarşik Risk Paritesi (HRP)",
+            "portfolio_vol_annual_pct": 18.4,
+            "cvar_95_daily_pct": 2.15,
+        },
+        "picks": [
+            {
+                "symbol": "THYAO",
+                "price": 300.0,
+                "change_pct": 2.1,
+                "alpha_score": 86.0,
+                "setup_label_tr": "⚡ Sıkışma Kırılımı (VCP)",
+                "win_probability_pct": 68.0,
+                "expected_value_pct": 3.8,
+                "rr_ratio": 2.4,
+                "mtf_aligned": True,
+                "recommended_weight_pct": 34.5,
+                "risk_contribution_pct": 25.0,
+                "recommended_allocation_try": 103500.0,
+                "trade_plan": {"stop_loss": 282.0, "take_profit_1": 336.0, "tp1_gain_pct": 12.0, "take_profit_2": 360.0},
+            }
+        ],
+    }
+    html = format_alpha_telegram_html(sample_alpha)
+    assert "Portföy Ağırlığı" in html
+    assert "%34.5" in html
+    assert "Risk Katkısı: %25.0" in html
+    assert "Hiyerarşik Risk Paritesi (HRP)" in html
+
+
+def test_portfolio_backtest_request_convex_schema() -> None:
+    from bist_bot.api.app import PortfolioBacktestRequest
+
+    req = PortfolioBacktestRequest(
+        allocation_method="min_cvar",
+        rebalance_freq_days=15,
+        turnover_limit=0.30,
+        cvar_alpha=0.97,
+        risk_aversion=3.0,
+        cov_method="ledoit_wolf_ewma",
+    )
+    assert req.allocation_method == "min_cvar"
+    assert req.rebalance_freq_days == 15
+    assert req.cvar_alpha == 0.97
+    assert req.cov_method == "ledoit_wolf_ewma"
+    with pytest.raises(Exception):
+        PortfolioBacktestRequest(allocation_method="invalid_solver")

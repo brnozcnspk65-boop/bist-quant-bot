@@ -324,7 +324,7 @@
       "status": "IN_PROGRESS",
       "priority": 23,
       "auto_generated": true,
-      "last_version": "7.47"
+      "last_version": "7.48"
     },
     {
       "id": "EPIC-24",
@@ -370,20 +370,6 @@
     }
   ],
   "history": [
-    {
-      "version": "7.8",
-      "date": "2026-12-11",
-      "tier": "STANDARD",
-      "goal": "Vektörel SVG Logo & Marka Kimliği Entegrasyonu — BIST Quant için modern boğa ve mum grafik harmanından oluşan yüksek çözünürlüklü vektörel SVG logosu web arayüzüne entegre edildi. CSS mikro-animasyonlar ve neon parıltı e",
-      "files": [
-        "bist_bot/api/app.py",
-        "bist_bot/web/index.html",
-        "bist_bot/web/styles.css",
-        "tests/test_bist_bot.py"
-      ],
-      "outcome": "MERGED",
-      "epic_id": "EPIC-10"
-    },
     {
       "version": "7.9",
       "date": "2026-12-11",
@@ -978,6 +964,22 @@
         "bist_bot/config.py",
         "bist_bot/risk/__init__.py",
         "bist_bot/risk/optimizer.py",
+        "tests/test_portfolio_optimizer.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-23"
+    },
+    {
+      "version": "7.48",
+      "date": "2026-12-30",
+      "tier": "MAJOR",
+      "goal": "EPIC-23 Konveks Optimizasyon ve Matris Teşhis Entegrasyonu — Konveks portföy optimizasyonu (HRP, Black-Litterman, Min-CVaR, Risk Parity) ve Ledoit-Wolf/EWMA kovaryans matris teşhisleri backtest motoru, kağıt üstü portföy",
+      "files": [
+        "bist_bot/alpha_engine.py",
+        "bist_bot/api/app.py",
+        "bist_bot/backtest/portfolio_engine.py",
+        "bist_bot/config.py",
+        "bist_bot/paper/portfolio.py",
         "tests/test_portfolio_optimizer.py"
       ],
       "outcome": "MERGED",

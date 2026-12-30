@@ -698,12 +698,245 @@ class PaperPortfolio:
         self.db.execute("DELETE FROM user_viop_positions WHERE chat_id = ? AND symbol = ?", (cid, symbol))
         return self.get_summary(chat_id=cid)
 
+    def optimize_rebalance_plan(
+        self,
+        chat_id: str | None = None,
+        ohlcv_map: dict[str, Any] | None = None,
+        returns_df: Any | None = None,
+        signal_scores: dict[str, float] | None = None,
+        alpha_picks: list[dict[str, Any]] | None = None,
+        views: list[dict[str, Any]] | None = None,
+        method: str | None = None,
+        cov_method: str | None = None,
+        ewma_span: int | None = None,
+        ewma_blend: float | None = None,
+        cvar_alpha: float | None = None,
+        risk_aversion: float | None = None,
+        bl_tau: float | None = None,
+        min_weight: float | None = None,
+        max_weight: float | None = None,
+        max_sector_pct: float | None = None,
+        turnover_limit: float | None = None,
+        target_cash_pct: float | None = None,
+        risk_free_rate_pct: float | None = None,
+    ) -> dict[str, Any]:
+        """Generate convex-optimization-backed target weights & lot-level rebalance orders for open positions."""
+        import pandas as pd
+        from bist_bot.risk.optimizer import (
+            OptimizationConstraints,
+            build_views_from_alpha_picks,
+            optimize_portfolio,
+        )
+
+        cid = self._clean_chat(chat_id)
+        summary = self.get_summary(chat_id=cid)
+        positions = summary.get("positions", [])
+        opt_cfg = self.config.optimization
+        eff_method = str(method or opt_cfg.normalized_method()).strip().lower()
+        eff_cov_method = str(cov_method or opt_cfg.normalized_cov_method()).strip().lower()
+        eff_ewma_span = max(2, int(ewma_span if ewma_span is not None else opt_cfg.ewma_span))
+        eff_ewma_blend = float(ewma_blend if ewma_blend is not None else opt_cfg.ewma_blend)
+        eff_cvar_alpha = float(cvar_alpha if cvar_alpha is not None else opt_cfg.cvar_alpha)
+        eff_ra = float(risk_aversion if risk_aversion is not None else opt_cfg.bl_risk_aversion)
+        eff_tau = float(bl_tau if bl_tau is not None else opt_cfg.bl_tau)
+        eff_rf = float(risk_free_rate_pct if risk_free_rate_pct is not None else opt_cfg.risk_free_rate_pct) / 100.0
+        eff_cash = max(0.0, min(0.95, float(target_cash_pct if target_cash_pct is not None else opt_cfg.target_cash_pct)))
+        eff_max_w = max(0.05, min(1.0, float(max_weight if max_weight is not None else opt_cfg.max_weight)))
+        eff_min_w = max(0.0, min(eff_max_w, float(min_weight if min_weight is not None else opt_cfg.min_weight)))
+        eff_sec_w = (
+            max(0.10, min(1.0, float(max_sector_pct) / 100.0))
+            if max_sector_pct is not None
+            else max(0.10, min(1.0, float(opt_cfg.max_sector_weight)))
+        )
+        eff_turnover = float(turnover_limit) if turnover_limit is not None else float(opt_cfg.turnover_limit)
+        if eff_turnover <= 0 or eff_turnover > 1.0:
+            eff_turnover = None
+
+        total_equity = float(summary.get("total_equity", 0.0))
+        if not positions or total_equity <= 0:
+            return {
+                "chat_id": cid,
+                "status": "empty_portfolio",
+                "method": eff_method,
+                "cov_method": eff_cov_method,
+                "total_equity": round(total_equity, 2),
+                "orders": [],
+                "weights_pct": {},
+                "risk_contributions_pct": {},
+                "matrix_diagnostics": {},
+                "summary_tr": "Açık pozisyon bulunmadığı için optimizasyon dengelemesi üretilemedi.",
+            }
+
+        pos_by_sym = {str(p["symbol"]): p for p in positions}
+        syms = list(pos_by_sym.keys())
+        sector_map = {s: str(pos_by_sym[s].get("sector") or "Diğer") for s in syms}
+        prev_weights = {
+            s: max(0.0, float(pos_by_sym[s].get("market_value", 0.0)) / total_equity)
+            for s in syms
+        }
+
+        rets_input: pd.DataFrame | None = None
+        if isinstance(returns_df, pd.DataFrame) and not returns_df.empty:
+            cols = [s for s in syms if s in returns_df.columns]
+            if cols:
+                rets_input = returns_df[cols].copy()
+        elif ohlcv_map:
+            series_map: dict[str, pd.Series] = {}
+            for s in syms:
+                df = ohlcv_map.get(s)
+                if isinstance(df, pd.DataFrame) and "Close" in df.columns and len(df) >= 3:
+                    series_map[s] = df["Close"].pct_change()
+            if series_map:
+                rets_input = pd.DataFrame(series_map).dropna(how="all")
+
+        if rets_input is None or rets_input.empty or len(rets_input.columns) == 0:
+            return {
+                "chat_id": cid,
+                "status": "insufficient_data",
+                "method": eff_method,
+                "cov_method": eff_cov_method,
+                "total_equity": round(total_equity, 2),
+                "orders": [],
+                "weights_pct": {},
+                "risk_contributions_pct": {},
+                "matrix_diagnostics": {},
+                "summary_tr": "Optimizasyon için yeterli geçmiş getiri verisi bulunamadı.",
+            }
+
+        opt_syms = list(rets_input.columns)
+        eff_min_w_adj = min(eff_min_w, (1.0 - eff_cash) / max(1, len(opt_syms)))
+        eff_max_w_adj = max(eff_max_w, (1.0 - eff_cash) / max(1, len(opt_syms)))
+        eff_sec_w_adj = max(eff_sec_w, eff_max_w_adj)
+
+        eff_views: list[dict[str, Any]] | None = list(views) if views else None
+        if eff_method == "black_litterman" and not eff_views:
+            if alpha_picks:
+                eff_views = build_views_from_alpha_picks(alpha_picks, symbols=opt_syms)
+            elif signal_scores:
+                auto_views: list[dict[str, Any]] = []
+                for s in opt_syms:
+                    if s in signal_scores:
+                        sc = float(signal_scores[s])
+                        exp_ret = float(max(-0.25, min(0.35, (sc / 100.0) * 0.30 + 0.05)))
+                        conf = float(max(0.30, min(0.85, 0.40 + abs(sc) / 200.0)))
+                        auto_views.append(
+                            {
+                                "symbol": s,
+                                "expected_return_annual": exp_ret,
+                                "confidence": conf,
+                            }
+                        )
+                eff_views = auto_views or None
+
+        constraints = OptimizationConstraints(
+            min_weight=eff_min_w_adj,
+            max_weight=eff_max_w_adj,
+            max_sector_weight=eff_sec_w_adj,
+            turnover_limit=eff_turnover,
+            sector_map={s: sector_map[s] for s in opt_syms},
+            prev_weights={s: prev_weights.get(s, 0.0) for s in opt_syms},
+            target_cash_pct=eff_cash,
+        )
+
+        res = optimize_portfolio(
+            returns=rets_input,
+            method=eff_method,
+            constraints=constraints,
+            cov_method=eff_cov_method,
+            ewma_span=eff_ewma_span,
+            ewma_blend=eff_ewma_blend,
+            risk_aversion=eff_ra,
+            tau=eff_tau,
+            risk_free_rate=eff_rf,
+            cvar_alpha=eff_cvar_alpha,
+            views=eff_views,
+            alpha_picks=alpha_picks if eff_method == "black_litterman" and not eff_views else None,
+        )
+
+        comm_rate = float(self.config.risk.commission_rate)
+        orders: list[dict[str, Any]] = []
+        for s in opt_syms:
+            p = pos_by_sym[s]
+            px = float(p.get("last_price") or 0.0)
+            cur_shares = int(p.get("shares") or 0)
+            target_w = float(res.weights.get(s, 0.0))
+            target_val = total_equity * target_w
+            target_shares = int(target_val // px) if px > 0 else cur_shares
+            delta_shares = target_shares - cur_shares
+            if delta_shares > 0:
+                action = "BUY"
+            elif delta_shares < 0:
+                action = "SELL"
+            else:
+                action = "HOLD"
+            est_comm = round(abs(delta_shares) * px * comm_rate, 2) if px > 0 else 0.0
+            cur_w_pct = round(prev_weights.get(s, 0.0) * 100.0, 2)
+            tgt_w_pct = round(target_w * 100.0, 2)
+            orders.append(
+                {
+                    "symbol": s,
+                    "sector": sector_map[s],
+                    "last_price": round(px, 2),
+                    "current_shares": cur_shares,
+                    "target_shares": target_shares,
+                    "delta_shares": delta_shares,
+                    "action": action,
+                    "current_weight_pct": cur_w_pct,
+                    "target_weight_pct": tgt_w_pct,
+                    "weight_delta_pct": round(tgt_w_pct - cur_w_pct, 2),
+                    "target_value_try": round(target_val, 2),
+                    "estimated_commission_try": est_comm,
+                    "risk_contribution_pct": float(res.risk_contributions_pct.get(s, 0.0)),
+                }
+            )
+
+        cm = res.covariance_meta or {}
+        mat_diag = {
+            "method": cm.get("method"),
+            "shrinkage_intensity": cm.get("shrinkage_intensity"),
+            "ewma_span": cm.get("ewma_span"),
+            "min_eigenvalue": cm.get("min_eigenvalue"),
+            "max_eigenvalue": cm.get("max_eigenvalue"),
+            "condition_number": cm.get("condition_number"),
+            "is_psd": cm.get("is_psd"),
+            "observations": cm.get("observations"),
+        }
+        return {
+            "chat_id": cid,
+            "status": "ok",
+            "method": res.method,
+            "method_label_tr": res.method_label_tr,
+            "cov_method": eff_cov_method,
+            "total_equity": round(total_equity, 2),
+            "target_cash_pct": res.cash_weight_pct,
+            "weights_pct": res.weights_pct,
+            "risk_contributions_pct": res.risk_contributions_pct,
+            "sector_weights_pct": res.sector_weights_pct,
+            "portfolio_vol_annual_pct": res.portfolio_vol_annual_pct,
+            "cvar_95_daily_pct": res.cvar_95_daily_pct,
+            "diversification_ratio": res.diversification_ratio,
+            "turnover_one_way_pct": res.turnover_one_way_pct,
+            "constraints_satisfied": res.constraints_satisfied,
+            "constraint_notes": res.constraint_notes,
+            "matrix_diagnostics": mat_diag,
+            "orders": orders,
+            "summary_tr": res.summary_tr or f"{res.method_label_tr} ile {len(orders)} pozisyon için dengeleme planı hazırlandı.",
+        }
+
     def analyze_rebalance_needs(
         self,
         chat_id: str | None = None,
         ohlcv_map: dict[str, Any] | None = None,
         max_sector_pct: float | None = None,
         correlation_threshold: float = 0.75,
+        allocation_method: str | None = None,
+        signal_scores: dict[str, float] | None = None,
+        alpha_picks: list[dict[str, Any]] | None = None,
+        views: list[dict[str, Any]] | None = None,
+        cov_method: str | None = None,
+        ewma_span: int | None = None,
+        cvar_alpha: float | None = None,
+        turnover_limit: float | None = None,
     ) -> dict[str, Any]:
         """Evaluate sector concentration and pairwise correlations, producing lot-level rebalance plan."""
         from bist_bot.risk.portfolio_risk import generate_portfolio_rebalance_plan
@@ -719,10 +952,25 @@ class PaperPortfolio:
             max_sector_pct=sec_limit,
             correlation_threshold=correlation_threshold,
         )
-        return {
+        out = {
             "chat_id": cid,
             "max_sector_limit_pct": sec_limit,
             "correlation_threshold": correlation_threshold,
             **plan.to_dict(),
         }
+        if allocation_method is not None:
+            out["convex_optimization"] = self.optimize_rebalance_plan(
+                chat_id=cid,
+                ohlcv_map=ohlcv_map,
+                signal_scores=signal_scores,
+                alpha_picks=alpha_picks,
+                views=views,
+                method=allocation_method,
+                cov_method=cov_method,
+                ewma_span=ewma_span,
+                cvar_alpha=cvar_alpha,
+                max_sector_pct=sec_limit,
+                turnover_limit=turnover_limit,
+            )
+        return out
 
