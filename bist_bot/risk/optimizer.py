@@ -67,6 +67,36 @@ class CovarianceEstimate:
             "observations": int(self.observations),
         }
 
+    def diagnostics(self) -> dict[str, Any]:
+        """Compact matrix conditioning and PSD health diagnostics without full matrix payload."""
+        cond = float(self.condition_number)
+        if not self.is_psd or self.min_eigenvalue < -1e-10:
+            health = "NON_PSD"
+            label_tr = "PSD Dışı (Düzeltme Gerekli)"
+        elif cond <= 50.0:
+            health = "WELL_CONDITIONED"
+            label_tr = "İyi Koşullu Matris"
+        elif cond <= 250.0:
+            health = "MODERATE"
+            label_tr = "Orta Koşullu Matris"
+        else:
+            health = "ILL_CONDITIONED"
+            label_tr = "Yüksek Koşul Sayısı (Shrinkage Önerilir)"
+        return {
+            "method": self.method,
+            "n_assets": len(self.symbols),
+            "observations": int(self.observations),
+            "shrinkage_intensity": round(float(self.shrinkage_intensity), 4),
+            "ewma_span": int(self.ewma_span),
+            "annualization_factor": int(self.annualization_factor),
+            "min_eigenvalue": round(float(self.min_eigenvalue), 10),
+            "max_eigenvalue": round(float(self.max_eigenvalue), 8),
+            "condition_number": round(cond, 2),
+            "is_psd": bool(self.is_psd),
+            "health": health,
+            "health_label_tr": label_tr,
+        }
+
 
 @dataclass
 class OptimizationConstraints:

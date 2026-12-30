@@ -698,6 +698,278 @@ class PaperPortfolio:
         self.db.execute("DELETE FROM user_viop_positions WHERE chat_id = ? AND symbol = ?", (cid, symbol))
         return self.get_summary(chat_id=cid)
 
+    def compute_risk_budget_allocation(
+        self,
+        chat_id: str | None = None,
+        ohlcv_map: dict[str, Any] | None = None,
+        returns_df: Any | None = None,
+        alpha_picks: list[dict[str, Any]] | None = None,
+        method: str | None = None,
+        cov_method: str | None = None,
+        ewma_span: int | None = None,
+        ewma_blend: float | None = None,
+        min_weight: float | None = None,
+        max_weight: float | None = None,
+        max_sector_pct: float | None = None,
+        turnover_limit: float | None = None,
+        target_cash_pct: float | None = None,
+        risk_aversion: float | None = None,
+        cvar_alpha: float | None = None,
+        min_trade_try: float = 500.0,
+    ) -> dict[str, Any]:
+        """Compute cost-aware convex risk-budgeted target allocation and rebalance orders for open positions."""
+        import numpy as np
+        import pandas as pd
+        from bist_bot.risk.optimizer import (
+            OptimizationConstraints,
+            build_views_from_alpha_picks,
+            estimate_psd_covariance,
+            optimize_portfolio,
+        )
+
+        cid = self._clean_chat(chat_id)
+        summary = self.get_summary(chat_id=cid)
+        positions = summary.get("positions", [])
+        total_equity = float(summary.get("total_equity", 0.0))
+        opt_cfg = self.config.optimization
+        eff_method = str(method or opt_cfg.normalized_method()).strip().lower()
+        eff_cov_method = str(cov_method or opt_cfg.normalized_cov_method()).strip().lower()
+        eff_ewma_span = max(2, int(ewma_span if ewma_span is not None else opt_cfg.ewma_span))
+        eff_ewma_blend = float(np.clip(ewma_blend if ewma_blend is not None else opt_cfg.ewma_blend, 0.0, 1.0))
+        eff_cvar_alpha = float(np.clip(cvar_alpha if cvar_alpha is not None else opt_cfg.cvar_alpha, 0.5, 0.999))
+        eff_ra = max(0.1, float(risk_aversion if risk_aversion is not None else opt_cfg.bl_risk_aversion))
+        eff_cash = float(np.clip(target_cash_pct if target_cash_pct is not None else opt_cfg.target_cash_pct, 0.0, 0.95))
+        eff_max_w = float(np.clip(max_weight if max_weight is not None else opt_cfg.max_weight, 0.05, 1.0))
+        eff_min_w = float(np.clip(min_weight if min_weight is not None else opt_cfg.min_weight, 0.0, eff_max_w))
+        eff_sec_w = (
+            float(np.clip(float(max_sector_pct) / 100.0, 0.10, 1.0))
+            if max_sector_pct is not None
+            else float(np.clip(opt_cfg.max_sector_weight, 0.10, 1.0))
+        )
+        eff_turnover_raw = float(turnover_limit) if turnover_limit is not None else float(opt_cfg.turnover_limit)
+        eff_turnover = eff_turnover_raw if 0.0 < eff_turnover_raw <= 1.0 else None
+
+        if not positions or total_equity <= 0.0:
+            return {
+                "status": "empty_portfolio",
+                "method": eff_method,
+                "cov_method": eff_cov_method,
+                "total_equity": round(total_equity, 2),
+                "matrix_diagnostics": {},
+                "orders": [],
+                "summary_tr": "Risk bütçeli dengeleme için açık pozisyon bulunmuyor.",
+            }
+
+        pos_by_sym = {str(p["symbol"]): p for p in positions}
+        syms = list(pos_by_sym.keys())
+        rets_clean = pd.DataFrame()
+        if isinstance(returns_df, pd.DataFrame) and not returns_df.empty:
+            avail = [s for s in syms if s in returns_df.columns]
+            if avail:
+                rets_clean = returns_df[avail].replace([np.inf, -np.inf], np.nan).dropna(how="all").fillna(0.0)
+        elif isinstance(ohlcv_map, dict) and ohlcv_map:
+            s_map: dict[str, pd.Series] = {}
+            for s in syms:
+                df_s = ohlcv_map.get(s)
+                if isinstance(df_s, pd.DataFrame) and "Close" in df_s.columns and len(df_s) >= 2:
+                    s_map[s] = df_s["Close"].pct_change()
+            if s_map:
+                rets_clean = pd.DataFrame(s_map).replace([np.inf, -np.inf], np.nan).dropna(how="all").fillna(0.0)
+
+        if rets_clean.empty or len(rets_clean) < 15 or len(rets_clean.columns) == 0:
+            return {
+                "status": "insufficient_data",
+                "method": eff_method,
+                "cov_method": eff_cov_method,
+                "total_equity": round(total_equity, 2),
+                "matrix_diagnostics": {},
+                "orders": [],
+                "summary_tr": "Kovaryans ve risk bütçesi hesabı için yeterli geçmiş getiri verisi bulunamadı.",
+            }
+
+        used_syms = list(rets_clean.columns)
+        prev_weights = {
+            s: float(pos_by_sym[s]["market_value"]) / total_equity
+            for s in used_syms
+        }
+        sector_map = {s: str(pos_by_sym[s].get("sector") or "Diğer") for s in used_syms}
+        cov_est = estimate_psd_covariance(
+            rets_clean,
+            method=eff_cov_method,
+            ewma_span=eff_ewma_span,
+            ewma_blend=eff_ewma_blend,
+        )
+        matrix_diag = cov_est.diagnostics()
+
+        views = None
+        if eff_method == "black_litterman" and alpha_picks:
+            raw_views = build_views_from_alpha_picks(alpha_picks)
+            views = [v for v in raw_views if v.get("symbol") in used_syms]
+
+        constraints = OptimizationConstraints(
+            min_weight=min(eff_min_w, (1.0 - eff_cash) / max(1, len(used_syms))),
+            max_weight=eff_max_w,
+            max_sector_weight=eff_sec_w,
+            turnover_limit=eff_turnover,
+            sector_map=sector_map,
+            prev_weights=prev_weights,
+            target_cash_pct=eff_cash,
+        )
+        opt_res = optimize_portfolio(
+            rets_clean,
+            method=eff_method,
+            constraints=constraints,
+            cov_method=eff_cov_method,
+            ewma_span=eff_ewma_span,
+            ewma_blend=eff_ewma_blend,
+            risk_aversion=eff_ra,
+            tau=float(opt_cfg.bl_tau),
+            risk_free_rate=float(opt_cfg.risk_free_rate_pct) / 100.0,
+            cvar_alpha=eff_cvar_alpha,
+            views=views,
+        )
+
+        comm_rate = float(self.config.risk.commission_rate)
+        slip_rate = float(self.config.risk.slippage_rate)
+        orders: list[dict[str, Any]] = []
+        est_comm_total = 0.0
+        est_slip_total = 0.0
+        for sym in used_syms:
+            pos = pos_by_sym[sym]
+            px = float(pos.get("last_price") or pos.get("avg_entry") or 0.0)
+            cur_shares = int(pos.get("shares") or 0)
+            cur_val = float(pos.get("market_value") or (cur_shares * px))
+            target_w = float(opt_res.weights.get(sym, 0.0))
+            target_val = total_equity * target_w
+            delta_val = target_val - cur_val
+            if px <= 0.0 or abs(delta_val) < max(0.0, float(min_trade_try)):
+                action = "HOLD"
+                delta_shares = 0
+                notional = 0.0
+            elif delta_val > 0.0:
+                delta_shares = int(delta_val // px)
+                action = "BUY" if delta_shares > 0 else "HOLD"
+                notional = delta_shares * px
+            else:
+                delta_shares = -min(cur_shares, int(abs(delta_val) // px))
+                action = "SELL" if delta_shares < 0 else "HOLD"
+                notional = abs(delta_shares) * px
+            comm_try = notional * comm_rate
+            slip_try = notional * slip_rate
+            est_comm_total += comm_try
+            est_slip_total += slip_try
+            orders.append({
+                "symbol": sym,
+                "sector": sector_map[sym],
+                "action": action,
+                "current_shares": cur_shares,
+                "delta_shares": delta_shares,
+                "target_shares": max(0, cur_shares + delta_shares),
+                "reference_price": round(px, 2),
+                "current_weight_pct": round(prev_weights[sym] * 100.0, 2),
+                "target_weight_pct": round(target_w * 100.0, 2),
+                "risk_contribution_pct": round(float(opt_res.risk_contributions_pct.get(sym, 0.0)), 2),
+                "notional_try": round(notional, 2),
+                "estimated_cost_try": round(comm_try + slip_try, 2),
+                "stop_loss": round(float(pos.get("stop_loss") or (px * 0.92)), 2),
+                "tp1": round(float(pos.get("tp1") or (px * 1.15)), 2),
+                "tp2": round(float(pos.get("tp2") or (px * 1.25)), 2),
+            })
+
+        active_count = sum(1 for o in orders if o["action"] != "HOLD")
+        est_total_cost = est_comm_total + est_slip_total
+        return {
+            "status": "ok",
+            "chat_id": cid,
+            "method": opt_res.method,
+            "method_label_tr": opt_res.method_label_tr,
+            "cov_method": eff_cov_method,
+            "total_equity": round(total_equity, 2),
+            "cash_available": round(float(summary.get("cash", 0.0)), 2),
+            "target_cash_pct": round(float(opt_res.cash_weight_pct), 2),
+            "current_weights_pct": {s: round(v * 100.0, 2) for s, v in prev_weights.items()},
+            "target_weights_pct": opt_res.weights_pct,
+            "risk_contributions_pct": opt_res.risk_contributions_pct,
+            "sector_weights_pct": opt_res.sector_weights_pct,
+            "portfolio_vol_annual_pct": opt_res.portfolio_vol_annual_pct,
+            "cvar_95_daily_pct": opt_res.cvar_95_daily_pct,
+            "diversification_ratio": opt_res.diversification_ratio,
+            "effective_n_bets": opt_res.effective_n_bets,
+            "effective_n_risk": opt_res.effective_n_risk,
+            "turnover_one_way_pct": opt_res.turnover_one_way_pct,
+            "constraints_satisfied": opt_res.constraints_satisfied,
+            "constraint_notes": opt_res.constraint_notes,
+            "estimated_commission_try": round(est_comm_total, 2),
+            "estimated_slippage_try": round(est_slip_total, 2),
+            "estimated_total_cost_try": round(est_total_cost, 2),
+            "matrix_diagnostics": matrix_diag,
+            "active_order_count": active_count,
+            "orders": orders,
+            "summary_tr": (
+                f"{opt_res.method_label_tr} ile {active_count} aktif dengeleme emri üretildi; "
+                f"tek yön devir %{opt_res.turnover_one_way_pct:.1f}, tahmini maliyet ₺{est_total_cost:,.2f}, "
+                f"matris durumu: {matrix_diag.get('health_label_tr', 'N/A')}."
+            ),
+        }
+
+    def apply_rebalance_plan(
+        self,
+        plan: dict[str, Any],
+        chat_id: str | None = None,
+        dry_run: bool = True,
+    ) -> dict[str, Any]:
+        """Execute sells-before-buys from a risk-budgeted rebalance plan (dry-run by default)."""
+        cid = self._clean_chat(chat_id or plan.get("chat_id"))
+        orders = [o for o in (plan.get("orders") or []) if isinstance(o, dict) and o.get("action") in ("BUY", "SELL")]
+        if dry_run or not orders:
+            return {
+                "dry_run": bool(dry_run),
+                "executed": [],
+                "skipped": orders if dry_run else [],
+                "errors": [],
+                "portfolio": self.get_summary(chat_id=cid),
+            }
+
+        sells = [o for o in orders if o["action"] == "SELL"]
+        buys = [o for o in orders if o["action"] == "BUY"]
+        executed: list[dict[str, Any]] = []
+        errors: list[dict[str, Any]] = []
+
+        for order in sells:
+            sym = str(order["symbol"])
+            qty = abs(int(order.get("delta_shares") or 0))
+            px = float(order.get("reference_price") or 0.0)
+            if qty <= 0 or px <= 0.0:
+                continue
+            try:
+                self.sell(symbol=sym, price=px, shares=qty, reason="CONVEX_REBALANCE", chat_id=cid)
+                executed.append({"symbol": sym, "side": "SELL", "shares": qty, "price": px})
+            except Exception as exc:
+                errors.append({"symbol": sym, "side": "SELL", "error": str(exc)})
+
+        for order in buys:
+            sym = str(order["symbol"])
+            qty = abs(int(order.get("delta_shares") or 0))
+            px = float(order.get("reference_price") or 0.0)
+            if qty <= 0 or px <= 0.0:
+                continue
+            sl = float(order.get("stop_loss") or round(px * 0.92, 2))
+            tp1 = float(order.get("tp1") or round(px * 1.15, 2))
+            tp2 = float(order.get("tp2") or round(px * 1.25, 2))
+            try:
+                self.buy(symbol=sym, shares=qty, price=px, stop_loss=sl, tp1=tp1, tp2=tp2, note="CONVEX_REBALANCE", chat_id=cid)
+                executed.append({"symbol": sym, "side": "BUY", "shares": qty, "price": px})
+            except Exception as exc:
+                errors.append({"symbol": sym, "side": "BUY", "error": str(exc)})
+
+        return {
+            "dry_run": False,
+            "executed": executed,
+            "skipped": [],
+            "errors": errors,
+            "portfolio": self.get_summary(chat_id=cid),
+        }
+
     def optimize_rebalance_plan(
         self,
         chat_id: str | None = None,

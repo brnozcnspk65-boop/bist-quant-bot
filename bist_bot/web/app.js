@@ -5,7 +5,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v748";
+  const CACHE_KEY = "bistq_mkt_v749";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
 
   let _bootDismissed = false;
@@ -2934,10 +2934,39 @@
         ...(Array.isArray(d.strengths) ? d.strengths : []),
         ...(Array.isArray(d.recommendations) ? d.recommendations : [])
       ];
+      const optMeta = d.convex_optimization || d.portfolio_optimization || d.rebalance_plan?.convex_optimization || null;
+      const matDiag = optMeta?.matrix_diagnostics || d.matrix_diagnostics || d.rebalance_plan?.matrix_diagnostics || null;
+      const diagHtml = (matDiag && typeof matDiag === "object" && (matDiag.condition_number !== undefined || matDiag.is_psd !== undefined)) ? (() => {
+        const psdOk = matDiag.is_psd !== false;
+        const condTxt = num(matDiag.condition_number) !== null ? fmtNum(matDiag.condition_number, 1) : "—";
+        const shrinkTxt = num(matDiag.shrinkage_intensity) !== null ? fmtNum(matDiag.shrinkage_intensity, 2) : "—";
+        const effNTxt = num(optMeta?.effective_n_risk) !== null ? fmtNum(optMeta.effective_n_risk, 1) : "—";
+        const divTxt = num(optMeta?.diversification_ratio) !== null ? fmtNum(optMeta.diversification_ratio, 2) : "—";
+        const turnTxt = num(optMeta?.turnover_one_way_pct) !== null ? `${fmtNum(optMeta.turnover_one_way_pct, 1)}%` : "—";
+        const costTxt = num(optMeta?.estimated_total_cost_try) !== null ? fmtMoney(optMeta.estimated_total_cost_try) : "—";
+        const tone = psdOk ? (matDiag.health === "ILL_CONDITIONED" ? "#f59e0b" : "#10b981") : "#ef4444";
+        return `
+          <div class="opt-diag-box" style="margin-top:10px;padding:9px 10px;background:rgba(16,185,129,0.06);border-radius:8px;border:1px solid var(--border)">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:700;margin-bottom:6px;gap:6px">
+              <span>📐 Konveks Optimizasyon & Matris Teşhisi</span>
+              <span class="mono" style="color:${tone};font-size:10px">${psdOk ? "PSD ✓" : "PSD ✗"} · κ=${esc(condTxt)}</span>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;font-size:10.5px;color:var(--text-muted)">
+              <div><span style="opacity:0.8">Shrinkage:</span> <strong class="mono" style="color:var(--text)">${esc(shrinkTxt)}</strong></div>
+              <div><span style="opacity:0.8">Etkin N(Risk):</span> <strong class="mono" style="color:var(--text)">${esc(effNTxt)}</strong></div>
+              <div><span style="opacity:0.8">Çeşitl.:</span> <strong class="mono" style="color:var(--text)">${esc(divTxt)}x</strong></div>
+              <div><span style="opacity:0.8">Devir:</span> <strong class="mono" style="color:var(--text)">${esc(turnTxt)}</strong></div>
+              <div><span style="opacity:0.8">Maliyet:</span> <strong class="mono" style="color:var(--text)">${esc(costTxt)}</strong></div>
+              <div><span style="opacity:0.8">Yöntem:</span> <strong style="color:var(--text)">${esc(optMeta?.method || matDiag.method || "—")}</strong></div>
+            </div>
+            ${matDiag.health_label_tr ? `<div style="font-size:10px;color:${tone};margin-top:5px">${esc(matDiag.health_label_tr)}</div>` : ""}
+          </div>`;
+      })() : "";
       body.className = "";
       body.innerHTML = `
         <div style="font-size:12.5px;font-weight:600;color:var(--text)">${esc(d.verdict_tr || "")}</div>
         ${items.length ? `<ul class="doc-list">${items.slice(0, 5).map((ln) => `<li>${esc(ln)}</li>`).join("")}</ul>` : ""}
+        ${diagHtml}
         ${d.rebalance_plan?.rebalance_needed ? `
           <div class="rebalance-box" style="margin-top:12px;padding:10px;background:rgba(245,158,11,0.08);border-radius:8px;border:1px solid rgba(245,158,11,0.2)">
             <div style="font-size:11px;color:var(--warn);font-weight:700;margin-bottom:6px;display:flex;align-items:center;gap:4px">
@@ -2948,10 +2977,10 @@
               ${d.rebalance_plan.actions.map(a => `
                 <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;background:var(--card);padding:6px 8px;border-radius:6px;border:1px solid var(--border)">
                   <div style="display:flex;flex-direction:column">
-                    <span style="font-weight:700">${a.symbol}</span>
+                    <span style="font-weight:700">${esc(a.symbol)}</span>
                     <span style="font-size:10px;color:var(--neg)">-${a.reduce_shares} Lot</span>
                   </div>
-                  <button class="btn btn-xs btn-buy" style="padding:2px 8px" onclick="executeSell('${a.symbol}', ${a.current_price}, ${a.reduce_shares})">Uygula</button>
+                  <button class="btn btn-xs btn-buy" style="padding:2px 8px" onclick="executeSell('${esc(a.symbol)}', ${a.current_price}, ${a.reduce_shares})">Uygula</button>
                 </div>
               `).join('')}
             </div>
@@ -5276,7 +5305,7 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v7.48";
+    if (hdrVer) hdrVer.textContent = "v7.49";
     const tgScheme = tg?.initData ? tg?.colorScheme : null;
     const savedTheme = localStorage.getItem("bistq_theme") || tgScheme || "dark";
     applyTheme(savedTheme);
