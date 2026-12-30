@@ -947,7 +947,7 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
     reg = alpha_data.get("regime") or {}
     cal = alpha_data.get("calibration") or {}
     lines = [
-        "💎 <b>BIST QUANT v7.47 — AI ALTIN FIRSATLAR</b>",
+        "💎 <b>BIST QUANT v7.48 — AI ALTIN FIRSATLAR</b>",
         f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",
@@ -965,9 +965,23 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
             f"   {p['setup_label_tr']} | ML: <b>%{p['win_probability_pct']:.0f}</b> | EV: <b>{p['expected_value_pct']:+.2f}%</b> | R:R {p['rr_ratio']}x ({mtf_ic})",
             f"   🛡️ Stop ₺{tp['stop_loss']:.2f} | 🎯 H1 ₺{tp['take_profit_1']:.2f} (+%{tp['tp1_gain_pct']:.1f}) | H2 ₺{tp['take_profit_2']:.2f}",
         ]
+        if p.get("recommended_weight_pct") is not None:
+            alloc_parts = [f"⚖️ Portföy Ağırlığı: <b>%{float(p['recommended_weight_pct']):.1f}</b>"]
+            if p.get("risk_contribution_pct") is not None:
+                alloc_parts.append(f"Risk Katkısı: %{float(p['risk_contribution_pct']):.1f}")
+            if p.get("recommended_allocation_try") is not None:
+                alloc_parts.append(f"₺{float(p['recommended_allocation_try']):,.0f}")
+            block.append("   " + " | ".join(alloc_parts))
         if cal_badge:
             block.append(f"   {cal_badge}")
         lines.append("\n".join(block))
+    rec_alloc = alpha_data.get("recommended_allocation") or {}
+    if isinstance(rec_alloc, dict) and rec_alloc.get("method_label_tr"):
+        lines.append(
+            f"\n🧮 <b>Optimizasyon:</b> {rec_alloc['method_label_tr']}"
+            f" | Vol %{float(rec_alloc.get('portfolio_vol_annual_pct') or 0.0):.1f}"
+            f" | CVaR95 %{float(rec_alloc.get('cvar_95_daily_pct') or 0.0):.2f}"
+        )
     lines.append("\n<i>👇 Aşağıdaki hisse butonlarına dokunarak AI yorum, analiz veya alarm kurabilirsin.</i>")
     return "\n".join(lines)
 

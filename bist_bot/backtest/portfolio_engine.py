@@ -13,7 +13,11 @@ from bist_bot.backtest.market_impact import simulate_order_execution
 from bist_bot.config import BotConfig, DEFAULT_CONFIG
 from bist_bot.indicators.technical import compute_indicators
 from bist_bot.risk.manager import build_trade_plan
-from bist_bot.risk.optimizer import OptimizationConstraints, optimize_portfolio
+from bist_bot.risk.optimizer import (
+    OptimizationConstraints,
+    estimate_psd_covariance,
+    optimize_portfolio,
+)
 from bist_bot.risk.portfolio_risk import compute_tail_risk_summary, run_monte_carlo
 from bist_bot.settings_store import RuntimeSettings
 from bist_bot.strategy.mean_reversion import score_mean_reversion
@@ -127,6 +131,21 @@ class WalkForwardResult:
         return asdict(self)
 
 
+def _extract_cov_diagnostics(cov_meta: dict[str, Any] | None) -> dict[str, Any]:
+    if not cov_meta:
+        return {}
+    return {
+        "method": cov_meta.get("method"),
+        "shrinkage_intensity": cov_meta.get("shrinkage_intensity"),
+        "ewma_span": cov_meta.get("ewma_span"),
+        "min_eigenvalue": cov_meta.get("min_eigenvalue"),
+        "max_eigenvalue": cov_meta.get("max_eigenvalue"),
+        "condition_number": cov_meta.get("condition_number"),
+        "is_psd": cov_meta.get("is_psd"),
+        "observations": cov_meta.get("observations"),
+    }
+
+
 def compute_rebalance_weight_schedule(
     rets_df: pd.DataFrame,
     sector_map: dict[str, str] | None = None,
@@ -141,19 +160,35 @@ def compute_rebalance_weight_schedule(
     cvar_alpha: float = 0.95,
     risk_aversion: float = 2.5,
     warmup: int = 60,
+    ewma_blend: float = 0.5,
+    min_weight: float = 0.0,
+    target_cash_pct: float = 0.0,
+    bl_tau: float = 0.05,
+    risk_free_rate_pct: float = 0.0,
 ) -> dict[str, Any]:
     """Compute rolling dynamic rebalance weights (equal, hrp, black_litterman, min_cvar, risk_parity)."""
     valid_methods = {"equal", "hrp", "black_litterman", "min_cvar", "risk_parity", "min_variance"}
+    valid_cov_methods = {"ledoit_wolf_ewma", "ledoit_wolf", "ewma", "sample"}
     norm_method = str(method or "equal").strip().lower()
     if norm_method not in valid_methods:
         norm_method = "equal"
+    norm_cov_method = str(cov_method or "ledoit_wolf_ewma").strip().lower()
+    if norm_cov_method not in valid_cov_methods:
+        norm_cov_method = "ledoit_wolf_ewma"
+    eff_ewma_span = max(2, int(ewma_span))
+    eff_ewma_blend = float(np.clip(ewma_blend, 0.0, 1.0))
+    eff_cash_pct = float(np.clip(target_cash_pct, 0.0, 0.95))
     if rets_df is None or rets_df.empty or len(rets_df.columns) == 0:
         return {
             "method": norm_method,
+            "cov_method": norm_cov_method,
+            "ewma_span": eff_ewma_span,
+            "ewma_blend": eff_ewma_blend,
             "rebalance_count": 0,
             "avg_turnover_pct": 0.0,
             "latest_weights_pct": {},
             "latest_risk_contributions_pct": {},
+            "matrix_diagnostics": {},
             "rebalance_history": [],
             "overlay_total_return_pct": 0.0,
             "overlay_annual_vol_pct": 0.0,
@@ -184,12 +219,27 @@ def compute_rebalance_weight_schedule(
             q = float(np.quantile(losses, 0.95))
             tail = losses[losses >= q]
             cvar_95 = float(np.mean(tail) * 100.0) if len(tail) else q * 100.0
+        cov_diag: dict[str, Any] = {}
+        try:
+            cov_est = estimate_psd_covariance(
+                clean_rets,
+                method=norm_cov_method,
+                ewma_span=eff_ewma_span,
+                ewma_blend=eff_ewma_blend,
+            )
+            cov_diag = _extract_cov_diagnostics(cov_est.to_dict())
+        except Exception:
+            cov_diag = {}
         return {
             "method": "equal",
+            "cov_method": norm_cov_method,
+            "ewma_span": eff_ewma_span,
+            "ewma_blend": eff_ewma_blend,
             "rebalance_count": 0,
             "avg_turnover_pct": 0.0,
             "latest_weights_pct": {s: round(100.0 / n_assets, 2) for s in syms},
             "latest_risk_contributions_pct": {s: round(100.0 / n_assets, 2) for s in syms},
+            "matrix_diagnostics": cov_diag,
             "rebalance_history": [],
             "overlay_total_return_pct": round(float((eq_curve[-1] - 1.0) * 100.0), 2),
             "overlay_annual_vol_pct": round(ann_vol, 2),
@@ -210,13 +260,18 @@ def compute_rebalance_weight_schedule(
         if (idx - start_idx) % freq == 0:
             win_start = max(0, idx - max(30, int(lookback_days)))
             win_df = clean_rets.iloc[win_start:idx] if idx - win_start >= 20 else clean_rets.iloc[: max(idx, 2)]
+            eff_min_w = min(
+                float(np.clip(min_weight, 0.0, max(0.0, float(max_weight)))),
+                (1.0 - eff_cash_pct) / max(1, n_assets),
+            )
             constraints = OptimizationConstraints(
-                min_weight=0.0,
+                min_weight=eff_min_w,
                 max_weight=float(max_weight),
                 max_sector_weight=float(max_sector_weight),
                 turnover_limit=turnover_limit if history else None,
                 sector_map=sec_map,
                 prev_weights=cur_w if history else None,
+                target_cash_pct=eff_cash_pct,
             )
             views = None
             if norm_method == "black_litterman" and len(win_df) >= 20:
@@ -234,9 +289,12 @@ def compute_rebalance_weight_schedule(
                     win_df,
                     method=norm_method,
                     constraints=constraints,
-                    cov_method=cov_method,
-                    ewma_span=ewma_span,
+                    cov_method=norm_cov_method,
+                    ewma_span=eff_ewma_span,
+                    ewma_blend=eff_ewma_blend,
                     risk_aversion=risk_aversion,
+                    tau=float(bl_tau),
+                    risk_free_rate=float(risk_free_rate_pct) / 100.0,
                     cvar_alpha=cvar_alpha,
                     views=views,
                 )
@@ -244,12 +302,16 @@ def compute_rebalance_weight_schedule(
                 if history:
                     turnovers.append(res.turnover_one_way_pct)
                 cur_w = dict(res.weights)
+                diag = _extract_cov_diagnostics(res.covariance_meta)
                 history.append({
                     "date": str(clean_rets.index[idx])[:10],
                     "weights_pct": res.weights_pct,
                     "turnover_one_way_pct": res.turnover_one_way_pct,
                     "portfolio_vol_annual_pct": res.portfolio_vol_annual_pct,
                     "cvar_95_daily_pct": res.cvar_95_daily_pct,
+                    "condition_number": diag.get("condition_number"),
+                    "shrinkage_intensity": diag.get("shrinkage_intensity"),
+                    "is_psd": diag.get("is_psd"),
                 })
             except Exception:
                 pass
@@ -273,11 +335,16 @@ def compute_rebalance_weight_schedule(
     return {
         "method": norm_method,
         "method_label_tr": latest_res.method_label_tr if latest_res else norm_method,
+        "cov_method": norm_cov_method,
+        "ewma_span": eff_ewma_span,
+        "ewma_blend": eff_ewma_blend,
+        "target_cash_pct": round(eff_cash_pct * 100.0, 2),
         "rebalance_count": len(history),
         "avg_turnover_pct": round(float(np.mean(turnovers)), 2) if turnovers else 0.0,
         "latest_weights_pct": latest_res.weights_pct if latest_res else {s: round(v * 100.0, 2) for s, v in cur_w.items()},
         "latest_risk_contributions_pct": latest_res.risk_contributions_pct if latest_res else {},
         "latest_sector_weights_pct": latest_res.sector_weights_pct if latest_res else {},
+        "matrix_diagnostics": _extract_cov_diagnostics(latest_res.covariance_meta) if latest_res else {},
         "diversification_ratio": latest_res.diversification_ratio if latest_res else 1.0,
         "effective_n_bets": latest_res.effective_n_bets if latest_res else float(n_assets),
         "effective_n_risk": latest_res.effective_n_risk if latest_res else float(n_assets),
@@ -374,17 +441,25 @@ def run_portfolio_backtest(
     alloc_norm = str(allocation_method or "equal").strip().lower()
     if alloc_norm not in ("equal", "hrp", "black_litterman", "min_cvar", "risk_parity", "min_variance"):
         alloc_norm = "equal"
+    opt_cfg = (config or DEFAULT_CONFIG).optimization
     opt_sched = compute_rebalance_weight_schedule(
         rets_df=rets_df,
         sector_map=sector_map,
         method=alloc_norm,
         rebalance_freq_days=rebalance_freq_days,
+        lookback_days=opt_cfg.lookback_days,
+        min_weight=opt_cfg.min_weight,
         max_weight=min(1.0, max(0.05, float(risk_cfg.max_position_pct) / 100.0 * 2.0)),
         max_sector_weight=min(1.0, max(0.10, float(max_sector_pct) / 100.0)),
         turnover_limit=turnover_limit,
         cov_method=cov_method,
+        ewma_span=opt_cfg.ewma_span,
+        ewma_blend=opt_cfg.ewma_blend,
         cvar_alpha=cvar_alpha,
         risk_aversion=risk_aversion,
+        bl_tau=opt_cfg.bl_tau,
+        risk_free_rate_pct=opt_cfg.risk_free_rate_pct,
+        target_cash_pct=opt_cfg.target_cash_pct,
         warmup=warmup,
     )
     cash = float(initial_capital)

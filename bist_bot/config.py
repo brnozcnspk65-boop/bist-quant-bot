@@ -65,8 +65,56 @@ class PortfolioOptimizationConfig:
     bl_risk_aversion: float = float(os.getenv("OPT_BL_RISK_AVERSION", "2.5"))
     bl_tau: float = float(os.getenv("OPT_BL_TAU", "0.05"))
     rebalance_freq_days: int = int(os.getenv("OPT_REBALANCE_FREQ_DAYS", "20"))
+    lookback_days: int = int(os.getenv("OPT_LOOKBACK_DAYS", "90"))
     min_history_days: int = int(os.getenv("OPT_MIN_HISTORY_DAYS", "30"))
+    target_cash_pct: float = float(os.getenv("OPT_TARGET_CASH_PCT", "0.0"))
+    long_only: bool = os.getenv("OPT_LONG_ONLY", "true").strip().lower() in ("1", "true", "yes")
     risk_free_rate_pct: float = float(os.getenv("OPT_RISK_FREE_RATE_PCT", "42.0"))
+    supported_methods: tuple[str, ...] = (
+        "equal",
+        "hrp",
+        "black_litterman",
+        "min_cvar",
+        "risk_parity",
+        "min_variance",
+    )
+    supported_cov_methods: tuple[str, ...] = (
+        "ledoit_wolf_ewma",
+        "ledoit_wolf",
+        "ewma",
+        "sample",
+    )
+
+    def normalized_method(self) -> str:
+        m = str(self.default_method or "hrp").strip().lower()
+        return m if m in self.supported_methods else "hrp"
+
+    def normalized_cov_method(self) -> str:
+        cm = str(self.cov_method or "ledoit_wolf_ewma").strip().lower()
+        return cm if cm in self.supported_cov_methods else "ledoit_wolf_ewma"
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "default_method": self.normalized_method(),
+            "cov_method": self.normalized_cov_method(),
+            "ewma_span": max(2, int(self.ewma_span)),
+            "ewma_blend": min(1.0, max(0.0, float(self.ewma_blend))),
+            "min_weight": min(0.5, max(0.0, float(self.min_weight))),
+            "max_weight": min(1.0, max(0.05, float(self.max_weight))),
+            "max_sector_weight": min(1.0, max(0.10, float(self.max_sector_weight))),
+            "turnover_limit": min(1.0, max(0.01, float(self.turnover_limit))),
+            "cvar_alpha": min(0.999, max(0.50, float(self.cvar_alpha))),
+            "bl_risk_aversion": max(0.1, float(self.bl_risk_aversion)),
+            "bl_tau": min(1.0, max(0.001, float(self.bl_tau))),
+            "rebalance_freq_days": max(5, int(self.rebalance_freq_days)),
+            "lookback_days": max(20, int(self.lookback_days)),
+            "min_history_days": max(10, int(self.min_history_days)),
+            "target_cash_pct": min(0.95, max(0.0, float(self.target_cash_pct))),
+            "long_only": bool(self.long_only),
+            "risk_free_rate_pct": max(0.0, float(self.risk_free_rate_pct)),
+            "supported_methods": list(self.supported_methods),
+            "supported_cov_methods": list(self.supported_cov_methods),
+        }
 
 
 @dataclass
