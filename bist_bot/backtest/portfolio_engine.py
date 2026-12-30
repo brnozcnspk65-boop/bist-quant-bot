@@ -134,15 +134,39 @@ class WalkForwardResult:
 def _extract_cov_diagnostics(cov_meta: dict[str, Any] | None) -> dict[str, Any]:
     if not cov_meta:
         return {}
+    cond = float(cov_meta.get("condition_number") or 0.0)
+    is_psd = bool(cov_meta.get("is_psd", True))
+    min_eig = float(cov_meta.get("min_eigenvalue") or 0.0)
+    health = cov_meta.get("health")
+    label_tr = cov_meta.get("health_label_tr")
+    if not health:
+        if not is_psd or min_eig < -1e-10:
+            health = "NON_PSD"
+            label_tr = "PSD Dışı (Düzeltme Gerekli)"
+        elif cond <= 50.0:
+            health = "WELL_CONDITIONED"
+            label_tr = "İyi Koşullu Matris"
+        elif cond <= 250.0:
+            health = "MODERATE"
+            label_tr = "Orta Koşullu Matris"
+        else:
+            health = "ILL_CONDITIONED"
+            label_tr = "Yüksek Koşul Sayısı (Shrinkage Önerilir)"
+    syms = cov_meta.get("symbols")
+    n_assets = cov_meta.get("n_assets") if cov_meta.get("n_assets") is not None else (len(syms) if isinstance(syms, list) else None)
     return {
         "method": cov_meta.get("method"),
+        "n_assets": n_assets,
         "shrinkage_intensity": cov_meta.get("shrinkage_intensity"),
         "ewma_span": cov_meta.get("ewma_span"),
+        "annualization_factor": cov_meta.get("annualization_factor", 252),
         "min_eigenvalue": cov_meta.get("min_eigenvalue"),
         "max_eigenvalue": cov_meta.get("max_eigenvalue"),
         "condition_number": cov_meta.get("condition_number"),
-        "is_psd": cov_meta.get("is_psd"),
+        "is_psd": is_psd,
         "observations": cov_meta.get("observations"),
+        "health": health,
+        "health_label_tr": label_tr,
     }
 
 
@@ -227,7 +251,7 @@ def compute_rebalance_weight_schedule(
                 ewma_span=eff_ewma_span,
                 ewma_blend=eff_ewma_blend,
             )
-            cov_diag = _extract_cov_diagnostics(cov_est.to_dict())
+            cov_diag = cov_est.diagnostics()
         except Exception:
             cov_diag = {}
         return {

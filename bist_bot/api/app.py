@@ -150,10 +150,12 @@ class PortfolioOptimizeRequest(BaseModel):
     max_sector_weight: float = Field(0.40, gt=0.0, le=1.0)
     turnover_limit: float | None = Field(None, gt=0.0, le=1.0)
     prev_weights: dict[str, float] | None = None
+    ewma_blend: float = Field(0.5, ge=0.0, le=1.0)
     cvar_alpha: float = Field(0.95, gt=0.5, lt=0.999)
     risk_aversion: float = Field(2.5, gt=0.1, le=20.0)
     tau: float = Field(0.05, gt=0.001, le=1.0)
     target_cash_pct: float = Field(0.0, ge=0.0, le=0.95)
+    risk_free_rate_pct: float = Field(42.0, ge=0.0, le=150.0)
     views: list[dict[str, Any]] | None = None
     demo: bool = False
 
@@ -747,7 +749,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.48",
+            "ui_version": "7.49",
         }
 
     @app.get("/api/health")
@@ -758,7 +760,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.48",
+            "ui_version": "7.49",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),

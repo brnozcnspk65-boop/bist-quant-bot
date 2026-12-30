@@ -37,6 +37,8 @@ from bist_bot.ml.meta_labeler import evaluate_meta_probability
 from bist_bot.risk.optimizer import (
     OptimizationConstraints,
     compute_portfolio_weights_from_picks,
+    estimate_psd_covariance,
+    optimize_portfolio,
 )
 from bist_bot.sentiment import analyze_stock_sentiment
 from bist_bot.signal_tracker import SignalTracker
@@ -271,6 +273,75 @@ class AlphaEngine:
             return None
         return self.audit_store
 
+    def build_black_litterman_views(
+        self,
+        picks: list[dict[str, Any]],
+        max_abs_view_pct: float = 45.0,
+    ) -> list[dict[str, Any]]:
+        """Build calibrated Black-Litterman absolute return views and uncertainty metrics from Alpha Council picks."""
+        views: list[dict[str, Any]] = []
+        cap = max(5.0, float(max_abs_view_pct))
+        for p in picks:
+            if not isinstance(p, dict) or not p.get("symbol"):
+                continue
+            sym = str(p["symbol"]).strip().upper()
+            alpha_score = float(p.get("alpha_score") if p.get("alpha_score") is not None else 50.0)
+            win_prob = float(p.get("win_probability_pct") if p.get("win_probability_pct") is not None else 55.0)
+            ev_val = p.get("expected_value_pct")
+            ev_pct = float(ev_val) if ev_val is not None else 0.0
+            mtf_aligned = bool(p.get("mtf_aligned"))
+            setup_type = str(p.get("setup_type") or "").upper()
+            sent = p.get("sentiment_analysis") if isinstance(p.get("sentiment_analysis"), dict) else {}
+            sent_score = float(sent.get("sentiment_score") or 0.0)
+            div_type = str(sent.get("divergence_type") or "")
+
+            score_tilt = (alpha_score - 50.0) * 0.50
+            prob_tilt = (win_prob - 50.0) * 0.35
+            ev_tilt = ev_pct * 2.5 if ev_val is not None else 0.0
+            sent_tilt = max(-8.0, min(8.0, sent_score * 0.08)) if sent else 0.0
+            exp_ret_pct = max(-cap, min(cap, score_tilt + prob_tilt + ev_tilt + sent_tilt))
+
+            base_conf = 0.35 + max(0.0, min(1.0, (win_prob - 35.0) / 50.0)) * 0.35
+            alpha_bonus = max(-0.08, min(0.10, (alpha_score - 55.0) * 0.0025))
+            setup_bonus = 0.05 if setup_type in ("VCP_SQUEEZE", "SECTOR_LEADER") else (0.03 if setup_type == "TREND_PULLBACK" else 0.0)
+            mtf_adj = 0.08 if mtf_aligned else -0.04
+            sent_adj = 0.05 if div_type == "BULLISH_DIVERGENCE" else (-0.12 if div_type == "BEARISH_EUPHORIA" else 0.0)
+
+            stop_pen = 0.0
+            px = float(p.get("price") or 0.0)
+            tp = p.get("trade_plan") if isinstance(p.get("trade_plan"), dict) else {}
+            sl = float(tp.get("stop_loss") or 0.0)
+            if px > 0.0 and 0.0 < sl < px:
+                stop_dist_pct = (px - sl) / px * 100.0
+                if stop_dist_pct > 7.0:
+                    stop_pen = min(0.10, (stop_dist_pct - 7.0) * 0.015)
+
+            meta_unc = max(0.0, min(0.20, float(p.get("uncertainty") or p.get("drift_penalty") or 0.0)))
+            confidence = max(0.15, min(0.95, base_conf + alpha_bonus + setup_bonus + mtf_adj + sent_adj - stop_pen - meta_unc))
+            omega_uncertainty = max(0.05, 1.0 - confidence)
+
+            rationale_parts = [f"Alfa {alpha_score:.0f}", f"P(Kazan) %{win_prob:.0f}"]
+            if ev_val is not None:
+                rationale_parts.append(f"EV %{ev_pct:+.1f}")
+            if mtf_aligned:
+                rationale_parts.append("MTF uyumlu")
+            if div_type == "BEARISH_EUPHORIA":
+                rationale_parts.append("öfori belirsizlik indirimi")
+            elif div_type == "BULLISH_DIVERGENCE":
+                rationale_parts.append("boğa duyarlılık teyidi")
+
+            views.append({
+                "symbol": sym,
+                "expected_return_pct": round(exp_ret_pct, 2),
+                "expected_return_annual": round(exp_ret_pct / 100.0, 4),
+                "confidence": round(confidence, 4),
+                "omega_uncertainty": round(omega_uncertainty, 4),
+                "alpha_score": round(alpha_score, 2),
+                "setup_type": setup_type or "GENERAL",
+                "rationale_tr": " · ".join(rationale_parts),
+            })
+        return views
+
     def optimize_picks_allocation(
         self,
         alpha_data: dict[str, Any],
@@ -286,7 +357,7 @@ class AlphaEngine:
         risk_aversion: float = 2.5,
         cvar_alpha: float = 0.95,
     ) -> dict[str, Any]:
-        """Compute optimal portfolio weights and risk budget for AlphaEngine picks."""
+        """Compute optimal portfolio weights, Black-Litterman council views, and PSD diagnostics for AlphaEngine picks."""
         picks = [p for p in (alpha_data.get("picks") or []) if isinstance(p, dict) and p.get("symbol")]
         if not picks:
             empty = {
@@ -296,12 +367,16 @@ class AlphaEngine:
                 "risk_contributions_pct": {},
                 "sector_weights_pct": {},
                 "allocations": [],
+                "black_litterman_views": [],
+                "matrix_diagnostics": {},
                 "summary_tr": "Ağırlık optimizasyonu için uygun sinyal bulunmuyor.",
             }
             alpha_data["portfolio_optimization"] = empty
             alpha_data["recommended_allocation"] = empty
+            alpha_data["black_litterman_views"] = []
             return empty
 
+        pick_syms = [str(p["symbol"]) for p in picks]
         sector_map = {str(p["symbol"]): str(p.get("sector") or "Diğer") for p in picks}
         constraints = OptimizationConstraints(
             min_weight=0.0,
@@ -311,17 +386,63 @@ class AlphaEngine:
             sector_map=sector_map,
             prev_weights=prev_weights,
         )
-        res = compute_portfolio_weights_from_picks(
-            picks=picks,
-            ohlcv_map=ohlcv_map,
-            returns=returns,
-            method=method,
-            constraints=constraints,
-            cov_method=cov_method,
-            risk_aversion=risk_aversion,
-            cvar_alpha=cvar_alpha,
+
+        norm_method = str(method or "black_litterman").strip().lower()
+        bl_views = self.build_black_litterman_views(picks)
+        view_by_sym = {v["symbol"]: v for v in bl_views}
+
+        aligned_rets: pd.DataFrame | None = None
+        if isinstance(returns, pd.DataFrame) and not returns.empty:
+            avail = [s for s in pick_syms if s in returns.columns]
+            if avail:
+                aligned_rets = returns[avail].dropna(how="all").fillna(0.0)
+        elif isinstance(ohlcv_map, dict) and ohlcv_map:
+            series_map: dict[str, pd.Series] = {}
+            for s in pick_syms:
+                df_s = ohlcv_map.get(s)
+                if isinstance(df_s, pd.DataFrame) and "Close" in df_s.columns and len(df_s) >= 2:
+                    series_map[s] = df_s["Close"].pct_change()
+            if series_map:
+                aligned_rets = pd.DataFrame(series_map).dropna(how="all").fillna(0.0)
+
+        matrix_diag: dict[str, Any] = {}
+        if aligned_rets is not None and len(aligned_rets) >= 2 and len(aligned_rets.columns) >= 1:
+            try:
+                cov_est = estimate_psd_covariance(aligned_rets, method=cov_method)
+                matrix_diag = cov_est.diagnostics()
+            except Exception:
+                matrix_diag = {}
+
+        has_full_history = (
+            aligned_rets is not None
+            and len(aligned_rets) >= 20
+            and all(s in aligned_rets.columns for s in pick_syms)
         )
+        if norm_method == "black_litterman" and has_full_history and aligned_rets is not None:
+            res = optimize_portfolio(
+                aligned_rets[pick_syms],
+                method="black_litterman",
+                constraints=constraints,
+                cov_method=cov_method,
+                risk_aversion=risk_aversion,
+                cvar_alpha=cvar_alpha,
+                views=bl_views,
+            )
+        else:
+            res = compute_portfolio_weights_from_picks(
+                picks=picks,
+                ohlcv_map=ohlcv_map,
+                returns=returns,
+                method=norm_method,
+                constraints=constraints,
+                cov_method=cov_method,
+                risk_aversion=risk_aversion,
+                cvar_alpha=cvar_alpha,
+            )
+
         res_dict = res.to_dict()
+        res_dict["alpha_council_views"] = bl_views
+        res_dict["matrix_diagnostics"] = matrix_diag
         for p in picks:
             sym = str(p["symbol"])
             w = float(res.weights.get(sym, 0.0))
@@ -329,17 +450,29 @@ class AlphaEngine:
             rc_pct = float(res.risk_contributions_pct.get(sym, 0.0))
             p["recommended_weight_pct"] = w_pct
             p["risk_contribution_pct"] = rc_pct
+            v_info = view_by_sym.get(sym.upper())
+            if v_info:
+                p["bl_view_return_pct"] = v_info["expected_return_pct"]
+                p["bl_view_confidence"] = v_info["confidence"]
+                p["bl_uncertainty"] = v_info["omega_uncertainty"]
+            if sym in res.posterior_returns_pct:
+                p["posterior_return_pct"] = res.posterior_returns_pct[sym]
             if equity_try is not None and equity_try > 0:
                 alloc_try = round(float(equity_try) * w, 2)
                 p["recommended_allocation_try"] = alloc_try
                 px = float(p.get("price") or 0.0)
                 p["recommended_lots"] = int(alloc_try // px) if px > 0 else 0
+
+        alpha_data["black_litterman_views"] = bl_views
         alpha_data["portfolio_optimization"] = res_dict
         alpha_data["recommended_allocation"] = {
             "method": res.method,
             "weights_pct": res.weights_pct,
             "risk_contributions_pct": res.risk_contributions_pct,
             "sector_weights_pct": res.sector_weights_pct,
+            "posterior_returns_pct": res.posterior_returns_pct,
+            "black_litterman_views": bl_views,
+            "matrix_diagnostics": matrix_diag,
             "portfolio_vol_annual_pct": res.portfolio_vol_annual_pct,
             "cvar_95_daily_pct": res.cvar_95_daily_pct,
             "diversification_ratio": res.diversification_ratio,
@@ -947,7 +1080,7 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
     reg = alpha_data.get("regime") or {}
     cal = alpha_data.get("calibration") or {}
     lines = [
-        "💎 <b>BIST QUANT v7.48 — AI ALTIN FIRSATLAR</b>",
+        "💎 <b>BIST QUANT v7.49 — AI ALTIN FIRSATLAR</b>",
         f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",

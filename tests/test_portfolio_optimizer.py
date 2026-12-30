@@ -379,6 +379,175 @@ def test_config_and_schedule_matrix_diagnostics() -> None:
     )
     assert bt_bl.allocation_method == "black_litterman"
     assert bt_bl.portfolio_optimization["matrix_diagnostics"]["is_psd"] is True
+    assert bt_bl.portfolio_optimization["matrix_diagnostics"]["health"] in (
+        "WELL_CONDITIONED",
+        "MODERATE",
+        "ILL_CONDITIONED",
+    )
+    assert bt_bl.portfolio_optimization["matrix_diagnostics"]["n_assets"] == len(rets.columns)
+
+
+def test_covariance_estimate_diagnostics_health_classification() -> None:
+    from bist_bot.risk.optimizer import CovarianceEstimate
+
+    rets = _make_synthetic_returns(n_days=180, seed=9)
+    est = estimate_psd_covariance(rets, method="ledoit_wolf_ewma", ewma_span=40)
+    diag = est.diagnostics()
+    assert "matrix" not in diag
+    assert diag["n_assets"] == len(rets.columns)
+    assert diag["is_psd"] is True
+    assert diag["health"] in ("WELL_CONDITIONED", "MODERATE", "ILL_CONDITIONED")
+    assert diag["annualization_factor"] == 252
+    assert isinstance(diag["health_label_tr"], str) and diag["health_label_tr"]
+
+    bad = CovarianceEstimate(
+        symbols=["A", "B"],
+        matrix=np.eye(2),
+        method="sample",
+        shrinkage_intensity=0.0,
+        ewma_span=20,
+        annualization_factor=252,
+        min_eigenvalue=-0.05,
+        max_eigenvalue=1.0,
+        condition_number=20.0,
+        is_psd=False,
+        observations=30,
+    )
+    bad_diag = bad.diagnostics()
+    assert bad_diag["health"] == "NON_PSD"
+    assert bad_diag["is_psd"] is False
+
+    ill = CovarianceEstimate(
+        symbols=["A", "B"],
+        matrix=np.eye(2),
+        method="sample",
+        shrinkage_intensity=0.0,
+        ewma_span=20,
+        annualization_factor=252,
+        min_eigenvalue=0.001,
+        max_eigenvalue=1.0,
+        condition_number=500.0,
+        is_psd=True,
+        observations=30,
+    )
+    assert ill.diagnostics()["health"] == "ILL_CONDITIONED"
+
+
+def test_alpha_engine_bl_views_uncertainty_and_diagnostics() -> None:
+    rets = _make_synthetic_returns(n_days=150, seed=21)
+    picks = [
+        {
+            "symbol": "ASELS",
+            "sector": "Savunma",
+            "price": 80.0,
+            "alpha_score": 90.0,
+            "expected_value_pct": 5.2,
+            "win_probability_pct": 74.0,
+            "mtf_aligned": True,
+            "setup_type": "SECTOR_LEADER",
+            "trade_plan": {"stop_loss": 75.5},
+            "sentiment_analysis": {"sentiment_score": 40.0, "divergence_type": "BULLISH_DIVERGENCE"},
+        },
+        {
+            "symbol": "THYAO",
+            "sector": "Ulaştırma",
+            "price": 300.0,
+            "alpha_score": 68.0,
+            "expected_value_pct": 2.0,
+            "win_probability_pct": 56.0,
+            "mtf_aligned": False,
+            "setup_type": "DIP_REVERSAL",
+            "trade_plan": {"stop_loss": 270.0},
+            "sentiment_analysis": {"sentiment_score": -20.0, "divergence_type": "BEARISH_EUPHORIA"},
+        },
+        {
+            "symbol": "BIMAS",
+            "sector": "Perakende",
+            "price": 500.0,
+            "alpha_score": 78.0,
+            "expected_value_pct": 3.1,
+            "win_probability_pct": 65.0,
+            "mtf_aligned": True,
+            "setup_type": "VCP_SQUEEZE",
+            "trade_plan": {"stop_loss": 478.0},
+        },
+    ]
+    engine = AlphaEngine(MagicMock(), MagicMock(), MagicMock(), MagicMock())
+    views = engine.build_black_litterman_views(picks)
+    assert len(views) == 3
+    by_sym = {v["symbol"]: v for v in views}
+    assert by_sym["ASELS"]["expected_return_pct"] > by_sym["BIMAS"]["expected_return_pct"] > by_sym["THYAO"]["expected_return_pct"]
+    assert by_sym["ASELS"]["confidence"] > by_sym["THYAO"]["confidence"]
+    assert by_sym["THYAO"]["omega_uncertainty"] > by_sym["ASELS"]["omega_uncertainty"]
+    assert "öfori belirsizlik indirimi" in by_sym["THYAO"]["rationale_tr"]
+
+    alpha_data = {"picks": [dict(p) for p in picks]}
+    out = engine.optimize_picks_allocation(
+        alpha_data,
+        returns=rets,
+        method="black_litterman",
+        equity_try=400_000.0,
+        max_weight=0.55,
+        max_sector_weight=0.60,
+    )
+    assert out["matrix_diagnostics"]["is_psd"] is True
+    assert out["matrix_diagnostics"]["health"] in ("WELL_CONDITIONED", "MODERATE", "ILL_CONDITIONED")
+    assert len(out["alpha_council_views"]) == 3
+    assert len(alpha_data["black_litterman_views"]) == 3
+    assert alpha_data["recommended_allocation"]["matrix_diagnostics"]["n_assets"] == 3
+    assert all("bl_view_return_pct" in p and "bl_view_confidence" in p and "bl_uncertainty" in p for p in alpha_data["picks"])
+    assert math.isclose(sum(out["weights"].values()), 1.0, abs_tol=1e-4)
+
+
+def test_paper_portfolio_risk_budget_allocation_and_apply(tmp_path) -> None:
+    from bist_bot.paper.portfolio import PaperPortfolio
+
+    pp = PaperPortfolio(db_path=tmp_path / "paper_rb.db")
+    assert pp.compute_risk_budget_allocation(method="hrp")["status"] == "empty_portfolio"
+
+    rets = _make_synthetic_returns(n_days=140, seed=42)
+    ohlcv_map = {sym: _make_ohlcv_from_returns(rets[sym], base_price=100.0) for sym in rets.columns}
+
+    pp.buy("THYAO", shares=120, price=100.0, stop_loss=92.0, tp1=116.0, tp2=130.0)
+    pp.buy("BIMAS", shares=40, price=100.0, stop_loss=93.0, tp1=115.0, tp2=128.0)
+    pp.buy("ASELS", shares=80, price=100.0, stop_loss=91.0, tp1=118.0, tp2=132.0)
+    pp.buy("AKBNK", shares=100, price=100.0, stop_loss=90.0, tp1=118.0, tp2=135.0)
+
+    assert pp.compute_risk_budget_allocation(ohlcv_map={}, method="hrp")["status"] == "insufficient_data"
+
+    alpha_picks = [
+        {"symbol": "ASELS", "alpha_score": 88.0, "expected_value_pct": 4.5, "win_probability_pct": 70.0},
+        {"symbol": "BIMAS", "alpha_score": 74.0, "expected_value_pct": 3.0, "win_probability_pct": 63.0},
+        {"symbol": "THYAO", "alpha_score": 55.0, "expected_value_pct": 1.0, "win_probability_pct": 52.0},
+    ]
+    plan = pp.compute_risk_budget_allocation(
+        ohlcv_map=ohlcv_map,
+        alpha_picks=alpha_picks,
+        method="black_litterman",
+        cov_method="ledoit_wolf_ewma",
+        ewma_span=40,
+        max_weight=0.45,
+        max_sector_pct=60.0,
+        turnover_limit=0.45,
+        min_trade_try=250.0,
+    )
+    assert plan["status"] == "ok"
+    assert plan["matrix_diagnostics"]["is_psd"] is True
+    assert plan["matrix_diagnostics"]["health"] in ("WELL_CONDITIONED", "MODERATE", "ILL_CONDITIONED")
+    assert plan["estimated_total_cost_try"] >= 0.0
+    assert len(plan["orders"]) == 4
+    assert json.dumps(plan)
+
+    before_summary = pp.get_summary()
+    dry_res = pp.apply_rebalance_plan(plan, dry_run=True)
+    assert dry_res["dry_run"] is True
+    assert dry_res["executed"] == []
+    assert pp.get_summary()["cash"] == before_summary["cash"]
+
+    if plan["active_order_count"] > 0:
+        live_res = pp.apply_rebalance_plan(plan, dry_run=False)
+        assert live_res["dry_run"] is False
+        assert len(live_res["executed"]) >= 1
 
 
 def test_paper_portfolio_convex_rebalance_plan(tmp_path) -> None:
