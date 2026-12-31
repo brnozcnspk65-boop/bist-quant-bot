@@ -15,6 +15,7 @@ from bist_bot.indicators.technical import compute_indicators
 from bist_bot.risk.manager import build_trade_plan
 from bist_bot.risk.optimizer import (
     OptimizationConstraints,
+    compute_risk_contributions,
     estimate_psd_covariance,
     optimize_portfolio,
 )
@@ -244,6 +245,12 @@ def compute_rebalance_weight_schedule(
             tail = losses[losses >= q]
             cvar_95 = float(np.mean(tail) * 100.0) if len(tail) else q * 100.0
         cov_diag: dict[str, Any] = {}
+        eq_rc_pct = {s: round(100.0 / n_assets, 2) for s in syms}
+        eq_sec_pct: dict[str, float] = {}
+        sec_lookup = sector_map or {}
+        for s in syms:
+            sec = str(sec_lookup.get(s) or "Diğer")
+            eq_sec_pct[sec] = round(eq_sec_pct.get(sec, 0.0) + (100.0 / n_assets), 2)
         try:
             cov_est = estimate_psd_covariance(
                 clean_rets,
@@ -252,17 +259,22 @@ def compute_rebalance_weight_schedule(
                 ewma_blend=eff_ewma_blend,
             )
             cov_diag = cov_est.diagnostics()
+            _, _, _, rc_share = compute_risk_contributions(eq_arr, cov_est.matrix)
+            if len(rc_share) == n_assets and np.all(np.isfinite(rc_share)):
+                eq_rc_pct = {syms[i]: round(float(rc_share[i]) * 100.0, 2) for i in range(n_assets)}
         except Exception:
             cov_diag = {}
         return {
             "method": "equal",
+            "method_label_tr": "Eşit Ağırlık (1/N)",
             "cov_method": norm_cov_method,
             "ewma_span": eff_ewma_span,
             "ewma_blend": eff_ewma_blend,
             "rebalance_count": 0,
             "avg_turnover_pct": 0.0,
             "latest_weights_pct": {s: round(100.0 / n_assets, 2) for s in syms},
-            "latest_risk_contributions_pct": {s: round(100.0 / n_assets, 2) for s in syms},
+            "latest_risk_contributions_pct": eq_rc_pct,
+            "latest_sector_weights_pct": eq_sec_pct,
             "matrix_diagnostics": cov_diag,
             "rebalance_history": [],
             "overlay_total_return_pct": round(float((eq_curve[-1] - 1.0) * 100.0), 2),

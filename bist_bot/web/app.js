@@ -5,7 +5,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v749";
+  const CACHE_KEY = "bistq_mkt_v750";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
 
   let _bootDismissed = false;
@@ -5264,6 +5264,157 @@
     }
   }
 
+  function ensureConvexOptimizerPanel() {
+    let panel = document.querySelector('[data-opt="panel"]');
+    if (panel) return panel;
+    const brinsonBtn = $("#btn-refresh-brinson");
+    const anchor = brinsonBtn?.closest(".card, .panel, section") || brinsonBtn?.parentElement?.parentElement || document.querySelector("main") || document.body;
+    if (!anchor) return null;
+    panel = document.createElement("section");
+    panel.setAttribute("data-opt", "panel");
+    panel.className = "card";
+    panel.style.marginTop = "12px";
+    panel.innerHTML = [
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">',
+      '<div><strong style="font-size:.95rem">Konveks Portföy Optimizasyonu &amp; Risk Bütçeleme</strong>',
+      '<div style="font-size:.72rem;opacity:.7">HRP · Black-Litterman · Min-CVaR · Risk Parity · Ledoit-Wolf / EWMA PSD</div></div>',
+      '<div style="display:flex;gap:6px;flex-wrap:wrap">',
+      '<button type="button" class="btn btn-sm" data-opt="run-btn">Optimize Et</button>',
+      '<button type="button" class="btn btn-sm" data-opt="compare-btn">Karşılaştır</button>',
+      '</div></div>',
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:10px">',
+      '<label style="font-size:.72rem;display:flex;flex-direction:column;gap:3px">Yöntem<select data-opt="method" class="inp">',
+      '<option value="hrp">HRP (Hiyerarşik)</option>',
+      '<option value="black_litterman">Black-Litterman</option>',
+      '<option value="min_cvar">Min-CVaR (95%)</option>',
+      '<option value="risk_parity">Risk Parity (ERC)</option>',
+      '<option value="min_variance">Min Varyans (GMV)</option>',
+      '<option value="equal">Eşit Ağırlık (1/N)</option>',
+      '</select></label>',
+      '<label style="font-size:.72rem;display:flex;flex-direction:column;gap:3px">Kovaryans<select data-opt="cov-method" class="inp">',
+      '<option value="ledoit_wolf_ewma">LW + EWMA (PSD)</option>',
+      '<option value="ledoit_wolf">Ledoit-Wolf</option>',
+      '<option value="ewma">EWMA</option>',
+      '<option value="sample">Örneklem</option>',
+      '</select></label>',
+      '<label style="font-size:.72rem;display:flex;flex-direction:column;gap:3px">Evren<select data-opt="universe" class="inp">',
+      '<option value="bist30">BIST 30</option>',
+      '<option value="bist100">BIST 100</option>',
+      '</select></label>',
+      '<label style="font-size:.72rem;display:flex;flex-direction:column;gap:3px">Maks. Hisse (%)<input data-opt="max-weight" type="number" class="inp" value="25" min="5" max="100" step="1"></label>',
+      '<label style="font-size:.72rem;display:flex;flex-direction:column;gap:3px">Maks. Sektör (%)<input data-opt="max-sector" type="number" class="inp" value="35" min="10" max="100" step="1"></label>',
+      '<label style="font-size:.72rem;display:flex;flex-direction:column;gap:3px">Nakit (%)<input data-opt="cash" type="number" class="inp" value="0" min="0" max="90" step="1"></label>',
+      '</div>',
+      '<div data-opt="diag" style="font-size:.73rem;padding:6px 8px;border-radius:8px;background:rgba(148,163,184,.08);margin-bottom:8px">Matris teşhisi bekleniyor...</div>',
+      '<div data-opt="metrics" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:6px;margin-bottom:10px"></div>',
+      '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:.74rem">',
+      '<thead><tr style="opacity:.7;text-align:left;border-bottom:1px solid rgba(148,163,184,.2)">',
+      '<th style="padding:4px">Sembol</th><th style="padding:4px">Sektör</th><th style="padding:4px">Ağırlık %</th>',
+      '<th style="padding:4px">Risk Katkısı %</th><th style="padding:4px">Yıllık Vol %</th><th style="padding:4px">Sonsal Getiri %</th>',
+      '</tr></thead><tbody data-opt="table-body"><tr><td colspan="6" style="padding:8px;opacity:.6">Veri bekleniyor...</td></tr></tbody></table></div>',
+      '<div data-opt="compare-box" style="margin-top:8px;font-size:.72rem"></div>'
+    ].join("");
+    if (anchor === document.body) {
+      document.body.appendChild(panel);
+    } else if (anchor.parentNode) {
+      anchor.parentNode.insertBefore(panel, anchor.nextSibling);
+    } else {
+      anchor.appendChild(panel);
+    }
+    return panel;
+  }
+
+  function renderConvexOptimization(rawData, isCompare = false) {
+    const panel = ensureConvexOptimizerPanel();
+    if (!panel || !rawData) return;
+    const diagEl = panel.querySelector('[data-opt="diag"]');
+    const metEl = panel.querySelector('[data-opt="metrics"]');
+    const tbody = panel.querySelector('[data-opt="table-body"]');
+    const cmpEl = panel.querySelector('[data-opt="compare-box"]');
+    const payload = rawData.comparison || rawData.result || rawData.optimization || rawData;
+    if (isCompare && payload.methods) {
+      const rows = Object.entries(payload.methods).map(([key, r]) => {
+        const m = r || {};
+        return `<tr style="border-top:1px solid rgba(148,163,184,.12)"><td style="padding:4px;font-weight:600">${esc(m.method_label_tr || key)}</td><td class="mono" style="padding:4px">${fmtPct(m.expected_return_annual_pct)}</td><td class="mono" style="padding:4px">${fmtNum(m.portfolio_vol_annual_pct, 2)}%</td><td class="mono" style="padding:4px">${fmtNum(m.sharpe_estimate, 2)}</td><td class="mono" style="padding:4px">${fmtNum(m.cvar_95_daily_pct, 2)}%</td><td class="mono" style="padding:4px">${fmtNum(m.diversification_ratio, 2)}</td></tr>`;
+      }).join("");
+      if (cmpEl) {
+        cmpEl.innerHTML = `<div style="margin-bottom:4px;opacity:.8">En düşük CVaR: <strong>${esc(payload.best_min_cvar || "-")}</strong> · En düşük Vol: <strong>${esc(payload.best_min_vol || "-")}</strong></div><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:.72rem"><thead><tr style="opacity:.7;text-align:left;border-bottom:1px solid rgba(148,163,184,.2)"><th style="padding:4px">Yöntem</th><th style="padding:4px">Beklenen</th><th style="padding:4px">Vol</th><th style="padding:4px">Sharpe</th><th style="padding:4px">CVaR 95%</th><th style="padding:4px">Çeşitlendirme</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+      }
+      return;
+    }
+    const cov = payload.matrix_diagnostics || payload.covariance_meta || {};
+    if (diagEl) {
+      const psdTxt = cov.is_psd === false ? "PSD Dışı" : "PSD Geçerli";
+      diagEl.innerHTML = `<strong>${esc(psdTxt)}</strong> · Yöntem: ${esc(cov.method || "-")} · Koşul Sayısı: <span class="mono">${fmtNum(cov.condition_number, 2)}</span> · Shrinkage: <span class="mono">${fmtNum(cov.shrinkage_intensity, 3)}</span> · EWMA: <span class="mono">${fmtInt(cov.ewma_span)}</span>${cov.health_label_tr ? " · " + esc(cov.health_label_tr) : ""}`;
+    }
+    if (metEl) {
+      const kpis = [
+        ["Yıllık Getiri", fmtPct(payload.expected_return_annual_pct)],
+        ["Yıllık Vol", payload.portfolio_vol_annual_pct !== undefined ? `${fmtNum(payload.portfolio_vol_annual_pct, 2)}%` : "—"],
+        ["Sharpe", fmtNum(payload.sharpe_estimate, 2)],
+        ["CVaR %95", payload.cvar_95_daily_pct !== undefined ? `${fmtNum(payload.cvar_95_daily_pct, 2)}%` : "—"],
+        ["Çeşitlendirme", fmtNum(payload.diversification_ratio, 2)],
+        ["Efektif N (Risk)", fmtNum(payload.effective_n_risk, 2)],
+        ["Devir", payload.turnover_one_way_pct !== undefined ? `${fmtNum(payload.turnover_one_way_pct, 2)}%` : "—"],
+        ["Nakit", payload.cash_weight_pct !== undefined ? `${fmtNum(payload.cash_weight_pct, 1)}%` : "—"]
+      ];
+      metEl.innerHTML = kpis.map(([lbl, val]) => `<div style="padding:6px 8px;border-radius:8px;background:rgba(148,163,184,.06)"><div style="font-size:.66rem;opacity:.68">${esc(lbl)}</div><div class="mono" style="font-size:.82rem;font-weight:600">${esc(val)}</div></div>`).join("");
+    }
+    if (tbody) {
+      const allocs = Array.isArray(payload.allocations) ? payload.allocations : [];
+      if (!allocs.length) {
+        tbody.innerHTML = '<tr><td colspan="6" style="padding:8px;opacity:.6">Ağırlık tahsisi bulunamadı.</td></tr>';
+      } else {
+        tbody.innerHTML = allocs.map((a) => {
+          const wPct = num(a.weight_pct, 0);
+          const rcPct = num(a.risk_contribution_pct, 0);
+          return `<tr style="border-top:1px solid rgba(148,163,184,.12)"><td style="padding:4px;font-weight:600">${esc(a.symbol)}</td><td style="padding:4px;opacity:.8">${esc(a.sector || "Diğer")}</td><td class="mono" style="padding:4px">${fmtNum(wPct, 2)}%</td><td class="mono" style="padding:4px">${fmtNum(rcPct, 2)}%</td><td class="mono" style="padding:4px">${fmtNum(a.annual_vol_pct, 2)}%</td><td class="mono ${chgClass(a.posterior_return_pct)}" style="padding:4px">${a.posterior_return_pct !== null && a.posterior_return_pct !== undefined ? fmtPct(a.posterior_return_pct) : "—"}</td></tr>`;
+        }).join("");
+      }
+    }
+  }
+
+  async function loadConvexOptimization(isCompare = false, silent = true) {
+    const panel = ensureConvexOptimizerPanel();
+    if (!panel) return;
+    const method = isCompare ? "compare" : (panel.querySelector('[data-opt="method"]')?.value || "hrp");
+    const covMethod = panel.querySelector('[data-opt="cov-method"]')?.value || "ledoit_wolf_ewma";
+    const universe = panel.querySelector('[data-opt="universe"]')?.value || "bist30";
+    const maxW = Math.max(0.05, Math.min(1.0, (num(panel.querySelector('[data-opt="max-weight"]')?.value, 25)) / 100));
+    const maxSec = Math.max(0.10, Math.min(1.0, (num(panel.querySelector('[data-opt="max-sector"]')?.value, 35)) / 100));
+    const cashPct = Math.max(0.0, Math.min(0.95, (num(panel.querySelector('[data-opt="cash"]')?.value, 0)) / 100));
+    try {
+      const resp = await fetch("/api/portfolio/optimize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          universe,
+          period: "1y",
+          method,
+          cov_method: covMethod,
+          max_weight: maxW,
+          max_sector_weight: maxSec,
+          target_cash_pct: cashPct,
+          demo: false
+        })
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      renderConvexOptimization(data, isCompare);
+      if (!silent) toast(isCompare ? "Optimizasyon yöntemleri karşılaştırıldı" : "Konveks portföy optimizasyonu güncellendi", "success");
+    } catch (err) {
+      if (!silent) toast(`Optimizasyon hatası: ${err.message}`, "error");
+    }
+  }
+
+  function initConvexOptimizer() {
+    const panel = ensureConvexOptimizerPanel();
+    if (!panel) return;
+    panel.querySelector('[data-opt="run-btn"]')?.addEventListener("click", () => loadConvexOptimization(false, false));
+    panel.querySelector('[data-opt="compare-btn"]')?.addEventListener("click", () => loadConvexOptimization(true, false));
+    loadConvexOptimization(false, true);
+  }
+
   function initAttributionAndIcDecay() {
     $("#btn-refresh-brinson")?.addEventListener("click", () => loadBrinsonAttribution(false));
     $("#btn-refresh-ic-decay")?.addEventListener("click", () => loadFactorIcDecay(false));
@@ -5305,7 +5456,7 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v7.49";
+    if (hdrVer) hdrVer.textContent = "v7.50";
     const tgScheme = tg?.initData ? tg?.colorScheme : null;
     const savedTheme = localStorage.getItem("bistq_theme") || tgScheme || "dark";
     applyTheme(savedTheme);
@@ -5332,6 +5483,7 @@
     initMicrostructureRadar();
     initSentimentRadar();
     initAttributionAndIcDecay();
+    initConvexOptimizer();
 
     const cached = readMarketCache();
     if (cached) {

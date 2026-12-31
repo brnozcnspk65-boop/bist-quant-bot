@@ -94,13 +94,15 @@ class PortfolioOptimizationConfig:
         return cm if cm in self.supported_cov_methods else "ledoit_wolf_ewma"
 
     def to_dict(self) -> dict[str, object]:
+        eff_max_w = min(1.0, max(0.05, float(self.max_weight)))
+        eff_min_w = min(eff_max_w, min(0.5, max(0.0, float(self.min_weight))))
         return {
             "default_method": self.normalized_method(),
             "cov_method": self.normalized_cov_method(),
             "ewma_span": max(2, int(self.ewma_span)),
             "ewma_blend": min(1.0, max(0.0, float(self.ewma_blend))),
-            "min_weight": min(0.5, max(0.0, float(self.min_weight))),
-            "max_weight": min(1.0, max(0.05, float(self.max_weight))),
+            "min_weight": eff_min_w,
+            "max_weight": eff_max_w,
             "max_sector_weight": min(1.0, max(0.10, float(self.max_sector_weight))),
             "turnover_limit": min(1.0, max(0.01, float(self.turnover_limit))),
             "cvar_alpha": min(0.999, max(0.50, float(self.cvar_alpha))),

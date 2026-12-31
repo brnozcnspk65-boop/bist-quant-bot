@@ -387,6 +387,92 @@ def test_config_and_schedule_matrix_diagnostics() -> None:
     assert bt_bl.portfolio_optimization["matrix_diagnostics"]["n_assets"] == len(rets.columns)
 
 
+def test_equal_weight_schedule_true_risk_contributions() -> None:
+    rng = np.random.default_rng(2026)
+    dates = pd.bdate_range("2024-01-02", periods=120)
+    rets = pd.DataFrame(
+        {
+            "LOW_VOL": rng.normal(0.0003, 0.004, size=120),
+            "HIGH_VOL": rng.normal(0.0003, 0.035, size=120),
+        },
+        index=dates,
+    )
+    sched = compute_rebalance_weight_schedule(
+        rets,
+        sector_map={"LOW_VOL": "Savunma", "HIGH_VOL": "Ulaştırma"},
+        method="equal",
+        cov_method="ledoit_wolf_ewma",
+    )
+    assert sched["method_label_tr"] == "Eşit Ağırlık (1/N)"
+    assert math.isclose(sched["latest_weights_pct"]["LOW_VOL"], 50.0, abs_tol=0.1)
+    assert math.isclose(sched["latest_weights_pct"]["HIGH_VOL"], 50.0, abs_tol=0.1)
+    rc = sched["latest_risk_contributions_pct"]
+    assert math.isclose(sum(rc.values()), 100.0, abs_tol=0.5)
+    assert rc["HIGH_VOL"] > rc["LOW_VOL"] + 40.0
+    assert math.isclose(sum(sched["latest_sector_weights_pct"].values()), 100.0, abs_tol=0.5)
+
+
+def test_config_min_max_weight_consistency_clamp() -> None:
+    cfg_bad = PortfolioOptimizationConfig(min_weight=0.40, max_weight=0.20)
+    d = cfg_bad.to_dict()
+    assert float(d["min_weight"]) <= float(d["max_weight"])
+    assert math.isclose(float(d["max_weight"]), 0.20, abs_tol=1e-6)
+    assert math.isclose(float(d["min_weight"]), 0.20, abs_tol=1e-6)
+
+
+def test_web_ui_convex_optimizer_contract_and_dom_ids() -> None:
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    app_js = (root / "bist_bot" / "web" / "app.js").read_text(encoding="utf-8")
+    for marker in (
+        "ensureConvexOptimizerPanel",
+        "renderConvexOptimization",
+        "loadConvexOptimization",
+        "initConvexOptimizer",
+        "/api/portfolio/optimize",
+        "black_litterman",
+        "min_cvar",
+        "risk_parity",
+        "ledoit_wolf_ewma",
+    ):
+        assert marker in app_js
+    id_refs = set(re.findall(r'\$\(["\"]#([a-zA-Z0-9_-]+)["\"]\)', app_js))
+    assert "convex-optimizer-panel" not in id_refs
+    assert "view-backtest" not in id_refs
+
+
+def test_api_portfolio_optimize_and_backtest_routes_contract() -> None:
+    from bist_bot.api.app import PortfolioBacktestRequest, PortfolioOptimizeRequest
+
+    opt_fields = set(PortfolioOptimizeRequest.model_fields.keys())
+    assert {
+        "method",
+        "cov_method",
+        "ewma_span",
+        "min_weight",
+        "max_weight",
+        "max_sector_weight",
+        "turnover_limit",
+        "cvar_alpha",
+        "risk_aversion",
+        "target_cash_pct",
+        "views",
+    }.issubset(opt_fields)
+    bt_fields = set(PortfolioBacktestRequest.model_fields.keys())
+    assert {
+        "allocation_method",
+        "rebalance_freq_days",
+        "turnover_limit",
+        "cvar_alpha",
+        "risk_aversion",
+        "cov_method",
+    }.issubset(bt_fields)
+    req = PortfolioOptimizeRequest(method="black_litterman", cov_method="ledoit_wolf_ewma", demo=True)
+    assert req.method == "black_litterman"
+
+
 def test_covariance_estimate_diagnostics_health_classification() -> None:
     from bist_bot.risk.optimizer import CovarianceEstimate
 
