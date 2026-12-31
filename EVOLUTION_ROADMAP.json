@@ -321,10 +321,10 @@
         "bist_bot/config.py",
         "bist_bot/api/app.py"
       ],
-      "status": "IN_PROGRESS",
+      "status": "COMPLETED",
       "priority": 23,
       "auto_generated": true,
-      "last_version": "7.49"
+      "last_version": "7.50"
     },
     {
       "id": "EPIC-24",
@@ -370,22 +370,6 @@
     }
   ],
   "history": [
-    {
-      "version": "7.10",
-      "date": "2026-12-14",
-      "tier": "MAJOR",
-      "goal": "v7.10 Küresel Makro Şeridi ve Kurumsal Tarama Presetleri — BIST Quant terminale canlı küresel makro şeridi (BIST100, USD/TRY, S&P500, VIX, DXY, Altın, Brent) ve risk iştahı rozeti eklendi. Tek tıkla Akıllı Para, Düşük Ri",
-      "files": [
-        "bist_bot/api/app.py",
-        "bist_bot/strategy/regime.py",
-        "bist_bot/web/app.js",
-        "bist_bot/web/index.html",
-        "bist_bot/web/styles.css",
-        "tests/test_bist_bot.py"
-      ],
-      "outcome": "MERGED",
-      "epic_id": "EPIC-10"
-    },
     {
       "version": "7.11",
       "date": "2026-12-14",
@@ -982,6 +966,20 @@
         "bist_bot/backtest/portfolio_engine.py",
         "bist_bot/paper/portfolio.py",
         "bist_bot/risk/optimizer.py",
+        "bist_bot/web/app.js",
+        "tests/test_portfolio_optimizer.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-23"
+    },
+    {
+      "version": "7.50",
+      "date": "2026-12-31",
+      "tier": "MAJOR",
+      "goal": "EPIC-23: Konveks Optimizasyon Paneli ve Risk Katki Tamamlama — Esit agirlikli (1/N) yeniden dengeleme takviminde gercek kovaryans tabanli risk katki hesabi ve konfigurasyon agirlik sinir dogrulamasi eklendi. Web Terminal",
+      "files": [
+        "bist_bot/backtest/portfolio_engine.py",
+        "bist_bot/config.py",
         "bist_bot/web/app.js",
         "tests/test_portfolio_optimizer.py"
       ],
