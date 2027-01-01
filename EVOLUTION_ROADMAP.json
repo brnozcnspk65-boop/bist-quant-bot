@@ -336,10 +336,10 @@
         "bist_bot/data/fundamentals.py",
         "bist_bot/data/yahoo_provider.py"
       ],
-      "status": "IN_PROGRESS",
+      "status": "COMPLETED",
       "priority": 24,
       "auto_generated": true,
-      "last_version": "7.52"
+      "last_version": "7.53"
     },
     {
       "id": "EPIC-25",
@@ -371,17 +371,6 @@
     }
   ],
   "history": [
-    {
-      "version": "7.13",
-      "date": "2026-12-15",
-      "tier": "MAJOR",
-      "goal": "AI Portföy Doktoru & Dengeleme Motoru Tamamlandı — Portföy dengeleme motoru lot yuvarlama, nakit tampon koruması ve korelasyon çifti önceliklendirmesiyle güçlendirildi; tek tıkla veya seçili lot azaltma uygulaması API, W",
-      "files": [
-        "bist_bot/risk/portfolio_risk.py"
-      ],
-      "outcome": "MERGED",
-      "epic_id": "EPIC-3"
-    },
     {
       "version": "7.14",
       "date": "2026-12-15",
@@ -991,6 +980,20 @@
         "bist_bot/data/point_in_time.py",
         "bist_bot/data/yahoo_provider.py",
         "bist_bot/db.py",
+        "tests/test_point_in_time.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-24"
+    },
+    {
+      "version": "7.53",
+      "date": "2027-01-01",
+      "tier": "MAJOR",
+      "goal": "EPIC-24: PIT API Uç Noktaları, UI Teşhis Kartı ve Uçtan Uca Doğrulama — Point-in-Time (Bi-Temporal) veri ambarı, kurumsal işlemler, delisted hisse takibi ve bilanço revizyonları /api/pit/* REST uç noktalarıyla API katman",
+      "files": [
+        "bist_bot/api/app.py",
+        "bist_bot/web/app.js",
+        "bist_bot/web/index.html",
         "tests/test_point_in_time.py"
       ],
       "outcome": "MERGED",

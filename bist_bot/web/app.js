@@ -5,7 +5,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v752";
+  const CACHE_KEY = "bistq_mkt_v753";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
 
   let _bootDismissed = false;
@@ -3782,7 +3782,91 @@
     if (e.target && e.target.closest && e.target.closest("#btn-run-stress")) {
       runStressTestUI();
     }
+    if (e.target && e.target.closest && e.target.closest("#btn-run-pit-diag")) {
+      runPitDiagnosis("single");
+    }
+    if (e.target && e.target.closest && e.target.closest("#btn-run-pit-port")) {
+      runPitDiagnosis("portfolio");
+    }
   });
+
+  function renderPitComparisonChart(pitRet, naiveRet, biasDelta) {
+    const el = $("#pit-diag-chart");
+    if (!el) return;
+    const maxAbs = Math.max(Math.abs(pitRet), Math.abs(naiveRet), 10);
+    const wPit = Math.min(100, Math.round((Math.abs(pitRet) / maxAbs) * 100));
+    const wNaive = Math.min(100, Math.round((Math.abs(naiveRet) / maxAbs) * 100));
+    const pitColor = pitRet >= 0 ? "#10b981" : "#ff4558";
+    const naiveColor = naiveRet >= 0 ? "#4da3ff" : "#f59e0b";
+    el.innerHTML = `
+      <svg viewBox="0 0 360 72" style="width:100%;height:72px;display:block" aria-label="PIT vs Non-PIT Getiri Grafiği">
+        <text x="4" y="18" fill="currentColor" font-size="11" opacity="0.8">PIT (${esc(fmtPct(pitRet))})</text>
+        <rect x="125" y="8" width="${Math.max(4, Math.round(wPit * 2.1))}" height="14" rx="4" fill="${pitColor}" />
+        <text x="4" y="42" fill="currentColor" font-size="11" opacity="0.8">Non-PIT (${esc(fmtPct(naiveRet))})</text>
+        <rect x="125" y="32" width="${Math.max(4, Math.round(wNaive * 2.1))}" height="14" rx="4" fill="${naiveColor}" />
+        <text x="4" y="64" fill="currentColor" font-size="11" opacity="0.75">Look-Ahead / Hayatta Kalma Yanlılık Farkı: ${esc(fmtPct(biasDelta))}</text>
+      </svg>`;
+  }
+
+  async function runPitDiagnosis(mode = "single") {
+    const statusEl = $("#pit-diag-status");
+    const kpisEl = $("#pit-diag-kpis");
+    const univEl = $("#pit-universe-summary");
+    const sym = ($("#pit-symbol")?.value || state.activeSymbol || "THYAO").trim().toUpperCase();
+    const asOfRaw = $("#pit-as-of-date")?.value || "";
+    const univ = ($("#pit-universe")?.value || "bist30").trim();
+    if (statusEl) statusEl.textContent = "Bi-temporal PIT teşhisi hesaplanıyor…";
+    try {
+      if (mode === "portfolio") {
+        const diag = await api("/api/pit/portfolio-diagnose", {
+          method: "POST",
+          body: JSON.stringify({
+            universe: univ,
+            as_of_date: asOfRaw || null
+          })
+        });
+        const uInfo = await api(`/api/pit/universe?as_of=${encodeURIComponent(diag.as_of_date)}&index_name=${encodeURIComponent(univ)}`);
+        if (kpisEl) {
+          kpisEl.innerHTML = `
+            <div class="kpi-tile"><span>PIT Portföy Getiri</span><strong class="${chgClass(diag.pit_total_return_pct)}">${esc(fmtPct(diag.pit_total_return_pct))}</strong></div>
+            <div class="kpi-tile"><span>Non-PIT Getiri</span><strong class="${chgClass(diag.naive_total_return_pct)}">${esc(fmtPct(diag.naive_total_return_pct))}</strong></div>
+            <div class="kpi-tile"><span>Hayatta Kalma Yanlılığı</span><strong class="${chgClass(-diag.survivorship_lookahead_bias_pct)}">${esc(fmtPct(diag.survivorship_lookahead_bias_pct))}</strong></div>
+            <div class="kpi-tile"><span>PIT / Naive Hisse</span><strong>${fmtInt(diag.pit_symbols_tested)} / ${fmtInt(diag.naive_symbols_tested)}</strong></div>
+            <div class="kpi-tile"><span>PIT Sharpe</span><strong>${fmtNum(diag.pit_sharpe, 2)}</strong></div>
+            <div class="kpi-tile"><span>Delisted Dahil</span><strong>${fmtInt((diag.pit_diagnostics?.delisted_included || []).length)}</strong></div>`;
+        }
+        renderPitComparisonChart(num(diag.pit_total_return_pct, 0), num(diag.naive_total_return_pct, 0), num(diag.survivorship_lookahead_bias_pct, 0));
+        if (univEl) {
+          univEl.textContent = `As-Of ${diag.as_of_date} | Kayıtlı PIT Evren: ${fmtInt(uInfo.count)} hisse | Delisted: ${fmtInt(uInfo.delisted_count)}`;
+        }
+        if (statusEl) statusEl.textContent = `Portföy PIT teşhisi tamamlandı (${diag.as_of_date}).`;
+      } else {
+        const cmp = await api("/api/pit/compare", {
+          method: "POST",
+          body: JSON.stringify({
+            symbol: sym,
+            as_of_date: asOfRaw || null
+          })
+        });
+        if (kpisEl) {
+          kpisEl.innerHTML = `
+            <div class="kpi-tile"><span>PIT Getiri (${esc(cmp.symbol)})</span><strong class="${chgClass(cmp.pit_total_return_pct)}">${esc(fmtPct(cmp.pit_total_return_pct))}</strong></div>
+            <div class="kpi-tile"><span>Non-PIT Getiri</span><strong class="${chgClass(cmp.naive_total_return_pct)}">${esc(fmtPct(cmp.naive_total_return_pct))}</strong></div>
+            <div class="kpi-tile"><span>Look-Ahead Yanlılığı</span><strong class="${chgClass(-cmp.lookahead_bias_delta_pct)}">${esc(fmtPct(cmp.lookahead_bias_delta_pct))}</strong></div>
+            <div class="kpi-tile"><span>PIT / Naive Sharpe</span><strong>${fmtNum(cmp.pit_sharpe, 2)} / ${fmtNum(cmp.naive_sharpe, 2)}</strong></div>
+            <div class="kpi-tile"><span>Kesilen Bar</span><strong>${fmtInt(cmp.pit_diagnostics?.bars_truncated || 0)}</strong></div>
+            <div class="kpi-tile"><span>Kurumsal İşlem</span><strong>${fmtInt(cmp.pit_diagnostics?.actions_applied || 0)}</strong></div>`;
+        }
+        renderPitComparisonChart(num(cmp.pit_total_return_pct, 0), num(cmp.naive_total_return_pct, 0), num(cmp.lookahead_bias_delta_pct, 0));
+        if (univEl) {
+          univEl.textContent = `As-Of ${cmp.as_of_date} | Delisted: ${cmp.is_delisted_at ? "Evet" : "Hayır"} | PIT Bar: ${fmtInt(cmp.pit_bars)} vs Naive: ${fmtInt(cmp.naive_bars)}`;
+        }
+        if (statusEl) statusEl.textContent = `${cmp.symbol} PIT vs Non-PIT karşılaştırması tamamlandı (${cmp.as_of_date}).`;
+      }
+    } catch (err) {
+      if (statusEl) statusEl.textContent = `PIT teşhis hatası: ${err.message || err}`;
+    }
+  }
 
   function renderBacktestOutput(res, label) {
     const m = res?.backtest || res?.portfolio_backtest || res?.walk_forward || res?.metrics || res?.summary || res || {};
@@ -3812,7 +3896,10 @@
           <div class="kpi-tile"><span>İşlem Sayısı</span><strong>${trades !== null ? fmtInt(trades) : "—"}</strong></div>
           <div class="kpi-tile"><span>${ppf ? "Nakit PPF Getirisi" : "Bitiş Sermayesi"}</span><strong>${ppf ? esc(fmtMoney(ppf)) : (fin !== null ? esc(fmtMoney(fin)) : "—")}</strong></div>
           ${m.var_95 !== undefined ? `<div class="kpi-tile"><span>VaR %95 / %99</span><strong class="neg">-%${fmtNum(m.var_95, 2)} / -%${fmtNum(m.var_99, 2)}</strong></div>` : ""}
-          ${m.es_95 !== undefined ? `<div class="kpi-tile"><span>ES (CVaR) %95 / %99</span><strong class="neg">-%${fmtNum(m.es_95, 2)} / -%${fmtNum(m.es_99, 2)}</strong></div>` : ""}`;
+          ${m.es_95 !== undefined ? `<div class="kpi-tile"><span>ES (CVaR) %95 / %99</span><strong class="neg">-%${fmtNum(m.es_95, 2)} / -%${fmtNum(m.es_99, 2)}</strong></div>` : ""}
+          ${m.pit_enabled ? `<div class="kpi-tile"><span>PIT İzolasyonu</span><strong class="pos">${esc(m.pit_as_of_date || "Aktif")} (${fmtInt(m.pit_diagnostics?.actions_applied || 0)} aksiyon)</strong></div>` : ""}
+          ${m.pit_diagnostics?.bars_truncated ? `<div class="kpi-tile"><span>Kesilen Gelecek Bar</span><strong>${fmtInt(m.pit_diagnostics.bars_truncated)}</strong></div>` : ""}
+          ${Array.isArray(m.pit_diagnostics?.delisted_included) && m.pit_diagnostics.delisted_included.length ? `<div class="kpi-tile"><span>Delisted Dahil</span><strong>${fmtInt(m.pit_diagnostics.delisted_included.length)} hisse</strong></div>` : ""}`;
       }
     }
 
@@ -5456,7 +5543,7 @@
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v7.52";
+    if (hdrVer) hdrVer.textContent = "v7.53";
     const tgScheme = tg?.initData ? tg?.colorScheme : null;
     const savedTheme = localStorage.getItem("bistq_theme") || tgScheme || "dark";
     applyTheme(savedTheme);

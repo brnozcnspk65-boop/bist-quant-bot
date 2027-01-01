@@ -36,7 +36,7 @@ from bist_bot.analytics.explainability import (
 )
 from bist_bot.analytics.real_return import BISTCostSchedule, compute_tms29_normalization
 from bist_bot.audit_trail import AuditTrailStore
-from bist_bot.backtest.engine import run_backtest
+from bist_bot.backtest.engine import compare_pit_vs_non_pit, run_backtest
 from bist_bot.backtest.market_impact import (
     compare_execution_algorithms,
     get_bist_tick_size,
@@ -44,7 +44,11 @@ from bist_bot.backtest.market_impact import (
     simulate_order_execution,
 )
 from bist_bot.backtest.bayesian_optimizer import run_dynamic_walk_forward
-from bist_bot.backtest.portfolio_engine import run_portfolio_backtest, run_walk_forward
+from bist_bot.backtest.portfolio_engine import (
+    diagnose_portfolio_pit_bias,
+    run_portfolio_backtest,
+    run_walk_forward,
+)
 from bist_bot.brokers import (
     OrderManagementSystem,
     OrderRequest,
@@ -62,6 +66,7 @@ from bist_bot.data.fundamentals import (
     detect_inflation_value_trap,
 )
 from bist_bot.data.kap_news import KAPNewsMonitor
+from bist_bot.data.point_in_time import PITManager
 from bist_bot.data.yahoo_provider import YahooFinanceProvider, _is_bist_session_open
 from bist_bot.db import get_db_backend_label, is_postgres_active, warmup_db_connection
 from bist_bot.indicators.technical import compute_indicators, detect_chart_markers
@@ -113,6 +118,8 @@ class BacktestRequest(BaseModel):
     use_market_impact: bool = False
     algo_mode: str = Field("INSTANT", pattern="^(INSTANT|TWAP|VWAP|instant|twap|vwap)$")
     num_slices: int = Field(8, ge=1, le=32)
+    use_pit: bool = False
+    as_of_date: str | None = None
     demo: bool = False
 
 
@@ -135,6 +142,60 @@ class PortfolioBacktestRequest(BaseModel):
     cvar_alpha: float = Field(0.95, gt=0.5, lt=0.999)
     risk_aversion: float = Field(2.5, gt=0.1, le=20.0)
     cov_method: str = Field("ledoit_wolf_ewma", pattern="^(ledoit_wolf_ewma|ledoit_wolf|ewma|sample)$")
+    use_pit: bool = False
+    as_of_date: str | None = None
+    demo: bool = False
+
+
+class PITUniverseRecordRequest(BaseModel):
+    symbol: str = Field(..., examples=["THYAO"])
+    index_name: str = Field("BIST30")
+    entry_date: str = Field(..., examples=["2020-01-01"])
+    exit_date: str | None = None
+    is_delisted: bool = False
+    delisted_date: str | None = None
+    disclosed_at: str | None = None
+
+
+class PITCorporateActionRequest(BaseModel):
+    symbol: str = Field(..., examples=["SASA"])
+    ex_date: str = Field(..., examples=["2024-01-04"])
+    action_type: str = Field(..., examples=["SPLIT"])
+    ratio: float = Field(1.0, gt=0.0)
+    amount: float = Field(0.0, ge=0.0)
+    subscription_price: float = Field(0.0, ge=0.0)
+    disclosed_at: str | None = None
+    notes: str = ""
+
+
+class PITFundamentalRecordRequest(BaseModel):
+    symbol: str = Field(..., examples=["EREGL"])
+    effective_date: str = Field(..., examples=["2023-12-31"])
+    disclosed_at: str = Field(..., examples=["2024-02-15"])
+    restatement_version: int = Field(1, ge=1, le=50)
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class PITCompareRequest(BaseModel):
+    symbol: str = Field("THYAO")
+    as_of_date: str | None = None
+    timeframe: str = Field("1d", pattern="^(1d|4h|1wk)$")
+    period: str = Field("2y")
+    initial_capital: float = Field(250_000.0, gt=1000)
+    buy_threshold: float = Field(35.0, ge=0, le=90)
+    sell_threshold: float = Field(-30.0, ge=-90, le=0)
+    use_regime_filter: bool = True
+    demo: bool = False
+
+
+class PITPortfolioDiagnoseRequest(BaseModel):
+    universe: str = Field("bist30")
+    as_of_date: str | None = None
+    period: str = Field("2y")
+    initial_capital: float = Field(250_000.0, gt=1000)
+    max_positions: int = Field(6, ge=2, le=15)
+    max_sector_pct: float = Field(30.0, ge=10.0, le=100.0)
+    buy_threshold: float = Field(42.0, ge=10.0, le=80.0)
     demo: bool = False
 
 
@@ -749,7 +810,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.52",
+            "ui_version": "7.53",
         }
 
     @app.get("/api/health")
@@ -760,7 +821,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.52",
+            "ui_version": "7.53",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -1003,6 +1064,187 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
                 config=cfg,
             )
             return wf.to_dict()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/pit/universe")
+    def api_pit_universe(
+        as_of: str = Query(..., description="Point-in-time as-of tarihi (YYYY-MM-DD)"),
+        index_name: str = Query("BIST30"),
+        include_delisted: bool = Query(True),
+    ) -> dict[str, Any]:
+        pit = PITManager(str(cfg.cache_db_path))
+        symbols = pit.get_universe_at(as_of=as_of, index_name=index_name, include_delisted=include_delisted)
+        delisted = pit.get_delisted_symbols_at(as_of=as_of, index_name=index_name)
+        return {
+            "as_of": str(as_of)[:10],
+            "index_name": str(index_name).strip().upper(),
+            "include_delisted": bool(include_delisted),
+            "count": len(symbols),
+            "symbols": symbols,
+            "delisted_count": len(delisted),
+            "delisted_symbols": delisted,
+        }
+
+    @app.post("/api/pit/universe")
+    def api_pit_universe_record(req: PITUniverseRecordRequest) -> dict[str, Any]:
+        pit = PITManager(str(cfg.cache_db_path))
+        clean = normalize_symbol(req.symbol)
+        pit.record_universe_membership(
+            symbol=clean,
+            index_name=req.index_name,
+            entry_date=req.entry_date,
+            exit_date=req.exit_date,
+            is_delisted=req.is_delisted,
+            delisted_date=req.delisted_date,
+            disclosed_at=req.disclosed_at,
+        )
+        return {
+            "status": "ok",
+            "symbol": clean,
+            "index_name": str(req.index_name).strip().upper(),
+            "entry_date": str(req.entry_date)[:10],
+            "exit_date": str(req.exit_date)[:10] if req.exit_date else None,
+            "is_delisted": bool(req.is_delisted),
+            "delisted_date": str(req.delisted_date)[:10] if req.delisted_date else None,
+        }
+
+    @app.get("/api/pit/corporate-actions")
+    def api_pit_corporate_actions(
+        symbol: str = Query(...),
+        as_of: str | None = Query(None),
+    ) -> dict[str, Any]:
+        pit = PITManager(str(cfg.cache_db_path))
+        clean = normalize_symbol(symbol)
+        actions = pit.get_corporate_actions(clean, as_of=as_of)
+        return {
+            "symbol": clean,
+            "as_of": str(as_of)[:10] if as_of else None,
+            "count": len(actions),
+            "actions": actions,
+        }
+
+    @app.post("/api/pit/corporate-actions")
+    def api_pit_corporate_actions_record(req: PITCorporateActionRequest) -> dict[str, Any]:
+        pit = PITManager(str(cfg.cache_db_path))
+        clean = normalize_symbol(req.symbol)
+        pit.record_corporate_action(
+            symbol=clean,
+            ex_date=req.ex_date,
+            action_type=req.action_type,
+            ratio=req.ratio,
+            amount=req.amount,
+            disclosed_at=req.disclosed_at,
+            subscription_price=req.subscription_price,
+            notes=req.notes,
+        )
+        return {
+            "status": "ok",
+            "symbol": clean,
+            "ex_date": str(req.ex_date)[:10],
+            "action_type": str(req.action_type).strip().upper(),
+        }
+
+    @app.get("/api/pit/fundamentals")
+    def api_pit_fundamentals(
+        symbol: str = Query(...),
+        as_of: str = Query(...),
+        include_history: bool = Query(False),
+    ) -> dict[str, Any]:
+        pit = PITManager(str(cfg.cache_db_path))
+        clean = normalize_symbol(symbol)
+        record = pit.get_fundamental_record_at(clean, as_of=as_of)
+        history = pit.get_fundamental_history(clean, as_of=as_of) if include_history else []
+        return {
+            "symbol": clean,
+            "as_of": str(as_of)[:10],
+            "found": record is not None,
+            "record": record,
+            "history": history,
+        }
+
+    @app.post("/api/pit/fundamentals")
+    def api_pit_fundamentals_record(req: PITFundamentalRecordRequest) -> dict[str, Any]:
+        pit = PITManager(str(cfg.cache_db_path))
+        clean = normalize_symbol(req.symbol)
+        pit.record_fundamental_snapshot(
+            symbol=clean,
+            effective_date=req.effective_date,
+            disclosed_at=req.disclosed_at,
+            payload=req.payload,
+            restatement_version=req.restatement_version,
+        )
+        return {
+            "status": "ok",
+            "symbol": clean,
+            "effective_date": str(req.effective_date)[:10],
+            "disclosed_at": str(req.disclosed_at)[:10],
+            "restatement_version": req.restatement_version,
+        }
+
+    @app.post("/api/pit/compare")
+    def api_pit_compare(req: PITCompareRequest) -> dict[str, Any]:
+        prov = _get_provider(req.demo)
+        clean = normalize_symbol(req.symbol)
+        ohlcv = prov.get_ohlcv(clean, timeframe=req.timeframe, period=req.period)
+        if ohlcv is None or ohlcv.df.empty:
+            raise HTTPException(status_code=404, detail=f"{clean} için geçmiş veri alınamadı.")
+        bench = prov.get_benchmark(timeframe=req.timeframe, period=req.period) if req.use_regime_filter else None
+        eff_as_of = str(req.as_of_date)[:10] if req.as_of_date else str(ohlcv.df.index[max(70, int(len(ohlcv.df) * 0.8))])[:10]
+        try:
+            cmp_res = compare_pit_vs_non_pit(
+                symbol=clean,
+                df=ohlcv.df,
+                as_of_date=eff_as_of,
+                benchmark_df=bench.df if bench is not None and not bench.df.empty else None,
+                config=cfg,
+                timeframe=req.timeframe,
+                initial_capital=req.initial_capital,
+                buy_threshold=req.buy_threshold,
+                sell_threshold=req.sell_threshold,
+                use_regime_filter=req.use_regime_filter,
+            )
+            pit = PITManager(str(cfg.cache_db_path))
+            cmp_res["is_delisted_at"] = pit.is_delisted_at(clean, eff_as_of)
+            cmp_res["corporate_actions_count"] = len(pit.get_corporate_actions(clean, as_of=eff_as_of))
+            return cmp_res
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/pit/portfolio-diagnose")
+    def api_pit_portfolio_diagnose(req: PITPortfolioDiagnoseRequest) -> dict[str, Any]:
+        prov = _get_provider(req.demo)
+        bench = prov.get_benchmark(timeframe="1d", period=req.period)
+        if bench is None or bench.df.empty:
+            raise HTTPException(status_code=404, detail="Benchmark verisi alınamadı.")
+        eff_as_of = str(req.as_of_date)[:10] if req.as_of_date else str(bench.df.index[max(70, int(len(bench.df) * 0.8))])[:10]
+        pit = PITManager(str(cfg.cache_db_path))
+        pit_syms = pit.get_universe_at(eff_as_of, index_name=req.universe, include_delisted=True)
+        raw_univ = get_universe(req.universe)
+        base_syms = [
+            normalize_symbol(item.symbol if hasattr(item, "symbol") else str(item))
+            for item in (raw_univ or [])
+        ]
+        target_syms = list(dict.fromkeys(pit_syms + base_syms))[:25]
+        ohlcv_map: dict[str, Any] = {}
+        for sym in target_syms:
+            res = prov.get_ohlcv(sym, timeframe="1d", period=req.period)
+            if res is not None and not res.df.empty:
+                ohlcv_map[sym] = res.df
+        if not ohlcv_map:
+            raise HTTPException(status_code=404, detail="Portföy PIT teşhisi için geçmiş veri alınamadı.")
+        try:
+            return diagnose_portfolio_pit_bias(
+                ohlcv_map=ohlcv_map,
+                benchmark_df=bench.df,
+                as_of_date=eff_as_of,
+                universe_name=req.universe,
+                config=cfg,
+                initial_capital=req.initial_capital,
+                max_positions=req.max_positions,
+                max_sector_pct=req.max_sector_pct,
+                buy_threshold=req.buy_threshold,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
