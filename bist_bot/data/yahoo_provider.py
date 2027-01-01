@@ -98,7 +98,12 @@ def _resample_to_4h(df_1h: pd.DataFrame) -> pd.DataFrame:
     return resampled
 
 
-def _fetch_yahoo_v8_http(yahoo_sym: str, timeframe: str, period: str) -> tuple[pd.DataFrame, bool]:
+def _fetch_yahoo_v8_http(
+    yahoo_sym: str,
+    timeframe: str,
+    period: str,
+    adjusted: bool = True,
+) -> tuple[pd.DataFrame, bool]:
     """Fetch OHLCV directly from Yahoo v8 JSON chart API; returns (df, definitive_404)."""
     yf_interval = "60m" if timeframe in ("4h", "1h") else timeframe
     valid_ranges = {"1d", "5d", "1mo", "3mo", "6mo", "1y", "2y", "5y", "10y", "ytd", "max"}
@@ -145,7 +150,7 @@ def _fetch_yahoo_v8_http(yahoo_sym: str, timeframe: str, period: str) -> tuple[p
                 l = float(lows[idx]) if idx < len(lows) and lows[idx] is not None else min(o, c)
                 v = int(vols[idx] or 0) if idx < len(vols) else 0
 
-                if adj_list and timeframe in ("1d", "1wk") and idx < len(adj_list) and adj_list[idx] is not None:
+                if adjusted and adj_list and timeframe in ("1d", "1wk") and idx < len(adj_list) and adj_list[idx] is not None:
                     adj_c = float(adj_list[idx])
                     if adj_c > 0 and abs(adj_c - c) / c > 1e-6:
                         ratio = adj_c / c
@@ -261,11 +266,12 @@ class YahooFinanceProvider(MarketDataProvider):
         timeframe: str = "1d",
         period: str | None = None,
         force_refresh: bool = False,
+        adjusted: bool = True,
     ) -> OHLCVResult:
         clean = normalize_symbol(symbol)
         yahoo_sym = to_yahoo_symbol(symbol)
         eff_period = period or _default_period_for_timeframe(timeframe)
-        cache_key = f"{clean}:{timeframe}:{eff_period}"
+        cache_key = f"{clean}:{timeframe}:{eff_period}" if adjusted else f"{clean}:{timeframe}:{eff_period}:raw"
 
         if not force_refresh:
             cached = self._read_cache(cache_key, self._ttl_seconds(timeframe))
@@ -279,7 +285,7 @@ class YahooFinanceProvider(MarketDataProvider):
                 )
 
         # Primary: Direct Yahoo Finance v8 HTTP JSON Chart API (fast 3.5s timeout)
-        df, skip_yf = _fetch_yahoo_v8_http(yahoo_sym, timeframe=timeframe, period=eff_period)
+        df, skip_yf = _fetch_yahoo_v8_http(yahoo_sym, timeframe=timeframe, period=eff_period, adjusted=adjusted)
         if not df.empty:
             self._write_cache(cache_key, df)
             return OHLCVResult(
@@ -310,7 +316,7 @@ class YahooFinanceProvider(MarketDataProvider):
                     period=eff_period,
                     interval=yf_interval,
                     progress=False,
-                    auto_adjust=True,
+                    auto_adjust=adjusted,
                     threads=False,
                     timeout=4,
                 )
@@ -339,6 +345,53 @@ class YahooFinanceProvider(MarketDataProvider):
             source="empty",
             from_cache=False,
         )
+
+    def get_pit_ohlcv(
+        self,
+        symbol: str,
+        as_of: str,
+        timeframe: str = "1d",
+        adjusted: bool = True,
+        period: str | None = None,
+    ) -> OHLCVResult:
+        """EPIC-24: Fetch bi-temporal OHLCV truncated at 'as_of' with optional PIT corporate action normalization."""
+        from bist_bot.data.point_in_time import PITManager
+
+        clean = normalize_symbol(symbol)
+        eff_period = period or ("5y" if timeframe in ("1d", "1wk") else _default_period_for_timeframe(timeframe))
+        res = self.get_ohlcv(clean, timeframe=timeframe, period=eff_period, adjusted=adjusted)
+        if res.df is None or res.df.empty:
+            return res
+        pit = PITManager(str(self._cache_path))
+        pit_df = pit.apply_pit_adjustments(res.df, clean, as_of=as_of, adjusted=adjusted)
+        return OHLCVResult(
+            symbol=clean,
+            timeframe=timeframe,
+            df=pit_df,
+            source=f"{res.source}_pit" + ("_raw" if not adjusted else ""),
+            from_cache=res.from_cache,
+        )
+
+    def get_pit_universe(
+        self,
+        as_of: str,
+        index_name: str = "BIST100",
+        include_delisted: bool = True,
+    ) -> list[str]:
+        from bist_bot.data.point_in_time import PITManager
+
+        pit = PITManager(str(self._cache_path))
+        return pit.get_universe_at(as_of=as_of, index_name=index_name, include_delisted=include_delisted)
+
+    def get_corporate_actions(
+        self,
+        symbol: str,
+        as_of: str | None = None,
+    ) -> list[dict]:
+        from bist_bot.data.point_in_time import PITManager
+
+        pit = PITManager(str(self._cache_path))
+        return pit.get_corporate_actions(symbol, as_of=as_of)
 
     def get_many_ohlcv(
         self,

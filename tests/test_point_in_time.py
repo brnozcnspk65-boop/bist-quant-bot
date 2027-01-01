@@ -30,3 +30,191 @@ def test_pit_fundamental_storage(tmp_path):
     with sqlite3.connect(db_path) as conn:
         row = conn.execute("SELECT payload FROM pit_fundamentals WHERE symbol='THYAO'").fetchone()
         assert "pe" in row[0]
+
+
+def _make_synthetic_ohlcv(start: str = "2023-01-02", periods: int = 160, base: float = 100.0) -> pd.DataFrame:
+    import numpy as np
+
+    idx = pd.bdate_range(start=start, periods=periods)
+    t = np.arange(periods, dtype=float)
+    close = base * (1.0 + 0.0015 * t + 0.03 * np.sin(t / 5.0))
+    open_p = close * 0.995
+    high_p = close * 1.015
+    low_p = close * 0.985
+    vol = np.full(periods, 2_000_000.0)
+    return pd.DataFrame(
+        {"Open": open_p, "High": high_p, "Low": low_p, "Close": close, "Volume": vol},
+        index=idx,
+    )
+
+
+def test_pit_delisting_and_lookahead_universe(tmp_path):
+    pit = PITManager(str(tmp_path / "pit_univ.db"))
+    pit.record_universe_membership(
+        "KOZAA", "BIST30", "2020-01-01", exit_date="2022-06-01", is_delisted=True, delisted_date="2022-06-01", disclosed_at="2020-01-01"
+    )
+    pit.record_universe_membership("ASTOR", "BIST30", "2023-02-01", disclosed_at="2023-02-01")
+
+    u_2021 = pit.get_universe_at("2021-06-01", "BIST30", include_delisted=True)
+    assert "KOZAA" in u_2021
+    assert "ASTOR" not in u_2021
+
+    assert pit.is_delisted_at("KOZAA", "2022-06-01") is True
+    assert pit.is_delisted_at("KOZAA", "2021-06-01") is False
+    assert "KOZAA" in pit.get_delisted_symbols_at("2022-06-01", "BIST30")
+
+
+def test_pit_fundamental_restatement_and_zero_lookahead(tmp_path):
+    pit = PITManager(str(tmp_path / "pit_restatement.db"))
+    pit.record_fundamental_snapshot("EREGL", "2023-12-31", "2024-02-15", {"pe_ratio": 8.5, "roe_pct": 18.0}, restatement_version=1)
+    pit.record_fundamental_snapshot("EREGL", "2023-12-31", "2024-04-10", {"pe_ratio": 9.8, "roe_pct": 15.2}, restatement_version=2)
+    pit.record_fundamental_snapshot("EREGL", "2024-03-31", "2024-05-05", {"pe_ratio": 7.1, "roe_pct": 21.0}, restatement_version=1)
+
+    assert pit.get_fundamentals_at("EREGL", as_of="2024-02-01") is None
+
+    rec_mar = pit.get_fundamental_record_at("EREGL", as_of="2024-03-01")
+    assert rec_mar is not None
+    assert rec_mar["restatement_version"] == 1
+    assert rec_mar["payload"]["pe_ratio"] == 8.5
+
+    rec_apr = pit.get_fundamental_record_at("EREGL", as_of="2024-04-15")
+    assert rec_apr is not None
+    assert rec_apr["restatement_version"] == 2
+    assert rec_apr["payload"]["pe_ratio"] == 9.8
+
+    hist_apr = pit.get_fundamental_history("EREGL", as_of="2024-04-15")
+    assert len(hist_apr) == 2
+
+
+def test_pit_corporate_actions_split_bonus_dividend_rights(tmp_path):
+    pit = PITManager(str(tmp_path / "pit_ca.db"))
+    dates = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"])
+    df = pd.DataFrame(
+        {
+            "Open": [100.0, 100.0, 50.0, 51.0],
+            "High": [102.0, 102.0, 52.0, 53.0],
+            "Low": [98.0, 98.0, 49.0, 50.0],
+            "Close": [100.0, 100.0, 50.0, 52.0],
+            "Volume": [1000.0, 1000.0, 2000.0, 2100.0],
+        },
+        index=dates,
+    )
+    pit.record_corporate_action("SASA", "2024-01-04", "BEDELSIZ", ratio=2.0, disclosed_at="2024-01-03")
+    pit.record_corporate_action("SASA", "2024-01-05", "DIVIDEND", amount=5.0, disclosed_at="2024-01-05")
+
+    adj_04, meta_04 = pit.apply_pit_adjustments_with_meta(df, "SASA", as_of="2024-01-04", adjusted=True)
+    assert len(adj_04) == 3
+    assert len(meta_04) == 1
+    assert adj_04.loc[dates[0], "Close"] == pytest.approx(50.0, rel=1e-4)
+    assert adj_04.loc[dates[0], "Volume"] == pytest.approx(2000.0, rel=1e-4)
+    assert adj_04.loc[dates[2], "Close"] == pytest.approx(50.0, rel=1e-4)
+
+    raw_04 = pit.apply_pit_adjustments(df, "SASA", as_of="2024-01-04", adjusted=False)
+    assert raw_04.loc[dates[0], "Close"] == pytest.approx(100.0, rel=1e-4)
+
+    adj_05, meta_05 = pit.apply_pit_adjustments_with_meta(df, "SASA", as_of="2024-01-05", adjusted=True)
+    assert len(meta_05) == 2
+    assert adj_05.loc[dates[2], "Close"] == pytest.approx(45.0, rel=1e-4)
+
+    pit_rights = PITManager(str(tmp_path / "pit_rights.db"))
+    pit_rights.record_corporate_action("TEST", "2024-01-04", "BEDELLI", ratio=2.0, subscription_price=10.0, disclosed_at="2024-01-03")
+    adj_r, _ = pit_rights.apply_pit_adjustments_with_meta(df, "TEST", as_of="2024-01-04", adjusted=True)
+    # TERP = (100 + 1*10) / 2 = 55 -> factor = 0.55
+    assert adj_r.loc[dates[0], "Close"] == pytest.approx(55.0, rel=1e-4)
+
+
+def test_yahoo_and_fundamental_provider_pit(tmp_path, monkeypatch):
+    from bist_bot.config import BotConfig
+    from bist_bot.data.base import OHLCVResult
+    from bist_bot.data.fundamentals import FundamentalProvider
+    from bist_bot.data.yahoo_provider import YahooFinanceProvider
+
+    cfg = BotConfig()
+    cfg.cache_db_path = tmp_path / "cache.db"
+    yp = YahooFinanceProvider(config=cfg, allow_demo_fallback=False)
+    pit = PITManager(str(cfg.cache_db_path))
+    pit.record_corporate_action("AKBNK", "2023-04-03", "SPLIT", ratio=2.0, disclosed_at="2023-03-30")
+    pit.record_universe_membership("AKBNK", "BIST30", "2020-01-01", disclosed_at="2020-01-01")
+
+    synth = _make_synthetic_ohlcv("2023-01-02", periods=100, base=40.0)
+    monkeypatch.setattr(
+        yp,
+        "get_ohlcv",
+        lambda sym, timeframe="1d", period=None, force_refresh=False, adjusted=True: OHLCVResult(
+            symbol="AKBNK", timeframe=timeframe, df=synth, source="mock"
+        ),
+    )
+    pit_res = yp.get_pit_ohlcv("AKBNK", as_of="2023-04-10", adjusted=True)
+    assert not pit_res.df.empty
+    assert str(pit_res.df.index.max())[:10] <= "2023-04-10"
+    assert "pit" in pit_res.source
+    assert "AKBNK" in yp.get_pit_universe("2023-04-10", "BIST30")
+    assert len(yp.get_corporate_actions("AKBNK", as_of="2023-04-10")) == 1
+
+    fp = FundamentalProvider(config=cfg)
+    fp.record_pit_fundamental("AKBNK", "2023-12-31", "2024-02-10", {"pe_ratio": 6.0, "roe_pct": 32.0}, restatement_version=1)
+    fp.record_pit_fundamental("AKBNK", "2023-12-31", "2024-03-20", {"pe_ratio": 7.5, "roe_pct": 28.0}, restatement_version=2)
+    p_feb = fp.get_pit_fundamental("AKBNK", as_of="2024-02-15")
+    assert p_feb is not None and p_feb.pe_ratio == 6.0
+    p_apr = fp.get_pit_fundamental("AKBNK", as_of="2024-04-01")
+    assert p_apr is not None and p_apr.pe_ratio == 7.5
+
+
+def test_backtest_and_portfolio_pit_isolation(tmp_path):
+    from bist_bot.backtest.engine import compare_pit_vs_non_pit, run_backtest
+    from bist_bot.backtest.portfolio_engine import diagnose_portfolio_pit_bias, run_portfolio_backtest
+    from bist_bot.config import BotConfig
+
+    cfg = BotConfig()
+    cfg.cache_db_path = tmp_path / "bt_pit.db"
+    pit = PITManager(str(cfg.cache_db_path))
+
+    bench = _make_synthetic_ohlcv("2023-01-02", periods=170, base=5000.0)
+    df_a = _make_synthetic_ohlcv("2023-01-02", periods=170, base=100.0)
+    df_delisted = _make_synthetic_ohlcv("2023-01-02", periods=140, base=50.0)
+    df_future = _make_synthetic_ohlcv("2023-01-02", periods=170, base=200.0)
+
+    as_of = str(bench.index[120])[:10]
+    pit.record_universe_membership("THYAO", "BIST30", "2020-01-01", disclosed_at="2020-01-01")
+    pit.record_universe_membership("KOZAA", "BIST30", "2020-01-01", exit_date=as_of, is_delisted=True, delisted_date=as_of, disclosed_at="2020-01-01")
+    pit.record_universe_membership("FUTURE", "BIST30", "2025-01-01", disclosed_at="2025-01-01")
+
+    bt_res = run_backtest("THYAO", df_a, benchmark_df=bench, config=cfg, as_of_date=as_of, use_pit=True)
+    assert bt_res.pit_enabled is True
+    assert bt_res.end_date <= as_of
+    assert bt_res.pit_diagnostics["lookahead_isolated"] is True
+
+    cmp_res = compare_pit_vs_non_pit("THYAO", df_a, as_of_date=as_of, benchmark_df=bench, config=cfg)
+    assert cmp_res["pit_bars"] < cmp_res["naive_bars"]
+
+    ohlcv_map = {"THYAO": df_a, "KOZAA": df_delisted, "FUTURE": df_future}
+    p_res = run_portfolio_backtest(
+        ohlcv_map=ohlcv_map,
+        benchmark_df=bench,
+        universe_name="BIST30",
+        config=cfg,
+        as_of_date=as_of,
+        use_pit=True,
+    )
+    assert p_res.pit_enabled is True
+    assert "FUTURE" in p_res.pit_diagnostics["universe_filtered_out"]
+    assert "KOZAA" in p_res.pit_diagnostics["delisted_included"]
+    assert p_res.end_date <= as_of
+
+    bias_diag = diagnose_portfolio_pit_bias(ohlcv_map, bench, as_of_date=as_of, universe_name="BIST30", config=cfg)
+    assert bias_diag["pit_symbols_tested"] == 2
+    assert bias_diag["naive_symbols_tested"] == 3
+
+
+def test_unified_db_pit_schema_and_pg_translation(tmp_path):
+    from bist_bot.db import UnifiedDB, _translate_sql_to_pg
+
+    db = UnifiedDB(tmp_path / "unified.db", use_env_postgres=False)
+    db.init_pit_schema()
+    tables = {
+        r["name"]
+        for r in db.fetchall("SELECT name FROM sqlite_master WHERE type='table'")
+    }
+    assert {"pit_universe_membership", "pit_corporate_actions", "pit_fundamental_revisions"}.issubset(tables)
+    pg_sql = _translate_sql_to_pg("SELECT * FROM pit_universe_membership WHERE symbol = ?")
+    assert "%s" in pg_sql

@@ -557,6 +557,8 @@ class FundamentalProvider:
         self._init_cache()
 
     def _init_cache(self) -> None:
+        from bist_bot.data.point_in_time import PITManager
+
         self.cache_path.parent.mkdir(parents=True, exist_ok=True)
         with sqlite3.connect(self.cache_path) as conn:
             conn.execute(
@@ -568,11 +570,47 @@ class FundamentalProvider:
                 )
                 """
             )
-            # EPIC-24: PIT Tables
-            conn.execute("CREATE TABLE IF NOT EXISTS pit_universe_history (symbol TEXT, index_name TEXT, entry_date TEXT, exit_date TEXT, disclosed_at TEXT, PRIMARY KEY(symbol, index_name, entry_date))")
-            conn.execute("CREATE TABLE IF NOT EXISTS corporate_actions (symbol TEXT, ex_date TEXT, action_type TEXT, ratio REAL, amount REAL, disclosed_at TEXT, PRIMARY KEY(symbol, ex_date, action_type))")
-            conn.execute("CREATE TABLE IF NOT EXISTS pit_fundamentals (symbol TEXT, effective_date TEXT, disclosed_at TEXT, payload TEXT, PRIMARY KEY(symbol, effective_date, disclosed_at))")
             conn.commit()
+        self._pit = PITManager(self.cache_path)
+
+    def record_pit_fundamental(
+        self,
+        symbol: str,
+        effective_date: str,
+        disclosed_at: str,
+        profile_or_payload: FundamentalProfile | dict[str, Any],
+        ingested_at: str | None = None,
+        restatement_version: int | None = None,
+    ) -> int:
+        """Persist a bi-temporal fundamental snapshot for zero-lookahead backtesting."""
+        payload = profile_or_payload.to_dict() if isinstance(profile_or_payload, FundamentalProfile) else dict(profile_or_payload)
+        return self._pit.record_fundamental_snapshot(
+            symbol=symbol,
+            effective_date=effective_date,
+            disclosed_at=disclosed_at,
+            payload=payload,
+            ingested_at=ingested_at,
+            restatement_version=restatement_version,
+        )
+
+    def get_pit_fundamental(
+        self,
+        symbol: str,
+        as_of: str,
+        effective_date: str | None = None,
+    ) -> FundamentalProfile | None:
+        """Fetch the latest fundamental profile disclosed on or before 'as_of'."""
+        clean = normalize_symbol(symbol)
+        rec = self._pit.get_fundamental_record_at(clean, as_of=as_of, effective_date=effective_date)
+        if not rec:
+            return None
+        raw = dict(rec["payload"])
+        valid_keys = set(FundamentalProfile.__dataclass_fields__.keys())
+        filtered = {k: v for k, v in raw.items() if k in valid_keys}
+        filtered["symbol"] = clean
+        filtered["source"] = f"pit_v{rec.get('restatement_version', 1)}"
+        profile = FundamentalProfile(**filtered)
+        return self._score_profile(profile)
 
     def _score_profile(self, p: FundamentalProfile) -> FundamentalProfile:
         score = 50.0

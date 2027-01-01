@@ -339,7 +339,7 @@
       "status": "IN_PROGRESS",
       "priority": 24,
       "auto_generated": true,
-      "last_version": "7.51"
+      "last_version": "7.52"
     },
     {
       "id": "EPIC-25",
@@ -371,19 +371,6 @@
     }
   ],
   "history": [
-    {
-      "version": "7.12",
-      "date": "2026-12-15",
-      "tier": "MAJOR",
-      "goal": "v7.12: AI Portföy Doktoru Dengeleme & Korelasyon Entegrasyonu — Portföy Doktoru'na sektör yoğunlaşması ve yüksek korelasyonlu hisseler için somut lot azaltma planı eklendi; Web terminalinden tek tıkla dengeleme aksiyonu ",
-      "files": [
-        "bist_bot/api/app.py",
-        "bist_bot/paper/portfolio.py",
-        "bist_bot/web/app.js"
-      ],
-      "outcome": "MERGED",
-      "epic_id": "EPIC-3"
-    },
     {
       "version": "7.13",
       "date": "2026-12-15",
@@ -985,6 +972,24 @@
         "bist_bot/data/base.py",
         "bist_bot/data/fundamentals.py",
         "bist_bot/data/point_in_time.py",
+        "bist_bot/db.py",
+        "tests/test_point_in_time.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-24"
+    },
+    {
+      "version": "7.52",
+      "date": "2027-01-01",
+      "tier": "MAJOR",
+      "goal": "EPIC-24 Bi-Temporal PIT, Kurumsal İşlemler ve Backtest Entegrasyonu — SQLite ve PostgreSQL uyumlu bi-temporal Point-in-Time (PIT) veri ambarı, temettü/bedelli/bedelsiz/bölünme düzeltme faktörleri, kottan çıkan (delisted)",
+      "files": [
+        "bist_bot/backtest/engine.py",
+        "bist_bot/backtest/portfolio_engine.py",
+        "bist_bot/data/base.py",
+        "bist_bot/data/fundamentals.py",
+        "bist_bot/data/point_in_time.py",
+        "bist_bot/data/yahoo_provider.py",
         "bist_bot/db.py",
         "tests/test_point_in_time.py"
       ],
