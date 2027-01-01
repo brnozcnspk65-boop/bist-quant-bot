@@ -907,3 +907,94 @@ def compute_time_series_factor_ic_decay(
             "best_abs_ic_ir": round(best_abs_ir, 4) if best_abs_ir >= 0 else None,
         },
     }
+
+
+def compute_holding_network_attribution(
+    positions: Sequence[dict[str, Any]],
+) -> dict[str, Any]:
+    """Decompose portfolio-level Holding NAV arbitrage, Lead-Lag spillover, and contagion risk drag.
+
+    Each position dict accepts:
+      - symbol: str
+      - weight: float (decimal portfolio weight, e.g. 0.25)
+      - nav_discount_pct: float | None (positive = discount to NAV)
+      - lead_lag_alpha: float | None (percentage points predicted spillover)
+      - contagion_risk: float | None (0..100 systemic contagion score)
+    Only observed non-null metrics contribute (zero fabricated inputs).
+    """
+    rows: list[dict[str, Any]] = []
+    tot_nav = 0.0
+    tot_ll = 0.0
+    tot_contagion_drag = 0.0
+    total_weight = 0.0
+
+    for pos in positions:
+        sym = str(pos.get("symbol") or "").upper().strip()
+        if not sym:
+            continue
+        try:
+            w = float(pos.get("weight") or 0.0)
+        except (TypeError, ValueError):
+            w = 0.0
+        if not math.isfinite(w) or w <= 0.0:
+            continue
+        total_weight += w
+
+        nav_disc = pos.get("nav_discount_pct")
+        nav_contrib = 0.0
+        if nav_disc is not None:
+            try:
+                nd = float(nav_disc)
+                if math.isfinite(nd):
+                    nav_contrib = w * (nd * 0.15)
+            except (TypeError, ValueError):
+                nav_contrib = 0.0
+
+        ll_raw = pos.get("lead_lag_alpha")
+        ll_contrib = 0.0
+        if ll_raw is not None:
+            try:
+                ll = float(ll_raw)
+                if math.isfinite(ll):
+                    ll_contrib = w * ll
+            except (TypeError, ValueError):
+                ll_contrib = 0.0
+
+        cont_raw = pos.get("contagion_risk")
+        cont_drag = 0.0
+        if cont_raw is not None:
+            try:
+                cr = max(0.0, min(100.0, float(cont_raw)))
+                if cr >= 60.0:
+                    cont_drag = -w * ((cr - 50.0) * 0.05)
+            except (TypeError, ValueError):
+                cont_drag = 0.0
+
+        net_c = nav_contrib + ll_contrib + cont_drag
+        tot_nav += nav_contrib
+        tot_ll += ll_contrib
+        tot_contagion_drag += cont_drag
+        rows.append(
+            {
+                "symbol": sym,
+                "weight_pct": round(w * 100.0, 2),
+                "nav_arbitrage_contrib_pct": round(nav_contrib, 4),
+                "lead_lag_contrib_pct": round(ll_contrib, 4),
+                "contagion_risk_drag_pct": round(cont_drag, 4),
+                "net_network_contrib_pct": round(net_c, 4),
+            }
+        )
+
+    net_total = tot_nav + tot_ll + tot_contagion_drag
+    rows.sort(key=lambda r: abs(r["net_network_contrib_pct"]), reverse=True)
+    return {
+        "methodology": "holding_nav_lead_lag_contagion_attribution",
+        "positions_count": len(rows),
+        "total_weight_pct": round(total_weight * 100.0, 2),
+        "nav_arbitrage_effect_pct": round(tot_nav, 4),
+        "lead_lag_effect_pct": round(tot_ll, 4),
+        "contagion_risk_drag_pct": round(tot_contagion_drag, 4),
+        "net_network_alpha_pct": round(net_total, 4),
+        "reconciliation_error_pct": round((tot_nav + tot_ll + tot_contagion_drag) - net_total, 10),
+        "positions": rows,
+    }

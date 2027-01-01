@@ -351,9 +351,10 @@
         "bist_bot/alpha_engine.py",
         "bist_bot/analytics/attribution.py"
       ],
-      "status": "PENDING",
+      "status": "IN_PROGRESS",
       "priority": 25,
-      "auto_generated": true
+      "auto_generated": true,
+      "last_version": "7.54"
     },
     {
       "id": "EPIC-26",
@@ -371,20 +372,6 @@
     }
   ],
   "history": [
-    {
-      "version": "7.14",
-      "date": "2026-12-15",
-      "tier": "STANDARD",
-      "goal": "AI Portföy Doktoru Somut Lot Azaltma & Dengeleme Motoru — AI Portföy Doktoru'na sektör yoğunlaşması (>%30) ve yüksek korelasyonlu hisse çiftleri (>0.75) için somut lot azaltma, hedef ağırlık ve serbest kalacak nakit hesa",
-      "files": [
-        "bist_bot/ai_analyst.py",
-        "bist_bot/paper/portfolio.py",
-        "bist_bot/risk/portfolio_risk.py",
-        "tests/test_bist_bot.py"
-      ],
-      "outcome": "MERGED",
-      "epic_id": "EPIC-3"
-    },
     {
       "version": "7.15",
       "date": "2026-12-15",
@@ -998,6 +985,25 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-24"
+    },
+    {
+      "version": "7.54",
+      "date": "2027-01-01",
+      "tier": "MAJOR",
+      "goal": "EPIC-25: Holding NAV, Lead-Lag ve Sistemik Bulaşma Motoru — BIST holdingleri (KCHOL, SAHOL, DOHOL, ISCTR, AGHOL, TKFEN, ALARK, GSDHO, VERUS) için doğrudan halka açık iştirak pay sahipliği matrisi, canlı piyasa değeri ve ",
+      "files": [
+        "bist_bot/alpha_engine.py",
+        "bist_bot/analytics/attribution.py",
+        "bist_bot/analytics/holding_network.py",
+        "bist_bot/api/app.py",
+        "bist_bot/data/bist_screener.py",
+        "bist_bot/data/fundamentals.py",
+        "bist_bot/web/app.js",
+        "bist_bot/web/index.html",
+        "tests/test_holding_network_nav.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-25"
     }
   ]
 }

@@ -224,7 +224,48 @@ def _classify_stage1_candidate(
     if kap_sc >= 18.0 or arb_sc >= 68.0 or drift_mom == "BULLISH_DRIFT":
         catalyst_bonus += 4.5
         best_notes.append(f"KAP Katalizör & Arbitraj Gücü (Skor {kap_sc:+.0f}, Arb {arb_sc:.0f})")
-    raw_s1 = best_val + tier_bonus + catalyst_bonus - chase_penalty - illusion_penalty
+    # EPIC-25: Holding NAV arbitrage, Lead-Lag spillover, and systemic contagion guard
+    nav_disc_raw = it.get("nav_discount_pct")
+    if nav_disc_raw is not None:
+        try:
+            nav_disc = float(nav_disc_raw)
+            if nav_disc >= 20.0:
+                nav_bonus = min(8.0, (nav_disc - 15.0) * 0.25)
+                catalyst_bonus += nav_bonus
+                best_notes.append(f"🏛️ Holding NAV İskonto Arbitrajı (%{nav_disc:.1f} iskonto)")
+            elif nav_disc <= -15.0:
+                nav_pen = min(6.0, abs(nav_disc + 10.0) * 0.2)
+                catalyst_bonus -= nav_pen
+                best_notes.append(f"⚠️ Holding NAV Primi (%{abs(nav_disc):.1f} prim)")
+        except (TypeError, ValueError):
+            pass
+    ll_raw = it.get("lead_lag_alpha")
+    if ll_raw is not None:
+        try:
+            ll_val = float(ll_raw)
+            if abs(ll_val) >= 0.05:
+                ll_adj = max(-5.0, min(5.0, ll_val * 3.0))
+                catalyst_bonus += ll_adj
+                if ll_adj > 0:
+                    best_notes.append(f"🔗 Lead-Lag Yayılım Desteği ({ll_val:+.2f}%)")
+                else:
+                    best_notes.append(f"⚠️ Negatif Lead-Lag Baskısı ({ll_val:+.2f}%)")
+        except (TypeError, ValueError):
+            pass
+    contagion_mult = 1.0
+    cont_raw = it.get("contagion_risk")
+    if cont_raw is not None:
+        try:
+            cont_risk = float(cont_raw)
+            if cont_risk >= 75.0:
+                contagion_mult = 0.90
+                best_notes.append(f"⚠️ Yüksek Sistemik Bulaşma Riski ({cont_risk:.0f}/100, 0.90x)")
+            elif cont_risk >= 60.0:
+                contagion_mult = 0.95
+                best_notes.append(f"⚠️ Sistemik Bulaşma Uyarısı ({cont_risk:.0f}/100, 0.95x)")
+        except (TypeError, ValueError):
+            pass
+    raw_s1 = (best_val + tier_bonus + catalyst_bonus - chase_penalty - illusion_penalty) * contagion_mult
     cross_alpha = it.get("cross_alpha_score")
     zscores = it.get("cross_alpha_zscores") or {}
     if cross_alpha is not None:
@@ -1080,7 +1121,7 @@ def format_alpha_telegram_html(alpha_data: dict[str, Any]) -> str:
     reg = alpha_data.get("regime") or {}
     cal = alpha_data.get("calibration") or {}
     lines = [
-        "💎 <b>BIST QUANT v7.53 — AI ALTIN FIRSATLAR</b>",
+        "💎 <b>BIST QUANT v7.54 — AI ALTIN FIRSATLAR</b>",
         f"🏛️ Rejim: <b>{reg.get('label_tr', 'Temkinli')}</b> | 649 → 7 → <b>En İyi {len(picks)}</b>",
         f"🧭 <i>{alpha_data.get('ai_council_note', '')}</i>",
         "",

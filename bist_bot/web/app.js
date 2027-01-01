@@ -5,7 +5,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
-  const CACHE_KEY = "bistq_mkt_v753";
+  const CACHE_KEY = "bistq_mkt_v754";
   const FAV_STORAGE_KEY = "bistq_favs_v40";
 
   let _bootDismissed = false;
@@ -5540,10 +5540,82 @@
     loadMicrostructureRadar(state.activeSymbol || "THYAO", true);
   }
 
+  function renderHoldingNetworkPanel(navData, llData, contData) {
+    const sumEl = $("#hn-summary");
+    const kpiEl = $("#hn-nav-kpis");
+    const tblEl = $("#hn-nav-table");
+    const contEl = $("#hn-contagion-box");
+    if (!sumEl) return;
+    const holdings = Array.isArray(navData?.holdings) ? navData.holdings : [];
+    const validH = holdings.filter((h) => h.nav_discount_pct !== null && h.nav_discount_pct !== undefined);
+    const bestDisc = validH.length ? validH.reduce((a, b) => (b.nav_discount_pct > a.nav_discount_pct ? b : a), validH[0]) : null;
+    const sysIdx = num(contData?.systemic_risk_index, null);
+    const edgeCount = num(llData?.summary?.edge_count, 0);
+    if (kpiEl) {
+      kpiEl.innerHTML = [
+        `<div class="kpi-card"><span class="kpi-lbl">Kapsanan Holding</span><strong class="kpi-val mono">${fmtInt(validH.length)} / ${fmtInt(holdings.length)}</strong></div>`,
+        `<div class="kpi-card"><span class="kpi-lbl">En Yüksek İskonto</span><strong class="kpi-val mono">${bestDisc ? `${esc(bestDisc.symbol)} %${fmtNum(bestDisc.nav_discount_pct, 1)}` : "—"}</strong></div>`,
+        `<div class="kpi-card"><span class="kpi-lbl">Lead-Lag Bağlantı</span><strong class="kpi-val mono">${fmtInt(edgeCount)}</strong></div>`,
+        `<div class="kpi-card"><span class="kpi-lbl">Sistemik Risk</span><strong class="kpi-val mono">${sysIdx !== null ? `${fmtNum(sysIdx, 1)}/100` : "—"}</strong></div>`
+      ].join("");
+    }
+    if (tblEl) {
+      if (!holdings.length) {
+        tblEl.innerHTML = `<div class="card-sub">Holding NAV verisi bulunamadı.</div>`;
+      } else {
+        const rows = holdings.slice(0, 9).map((h) => {
+          const disc = h.nav_discount_pct !== null && h.nav_discount_pct !== undefined ? `%${fmtNum(h.nav_discount_pct, 1)}` : "Veri yok";
+          const z = h.nav_discount_zscore !== null && h.nav_discount_zscore !== undefined ? fmtNum(h.nav_discount_zscore, 2) : "—";
+          const cov = h.coverage_pct !== null && h.coverage_pct !== undefined ? `%${fmtNum(h.coverage_pct, 0)}` : "—";
+          return `<tr><td class="mono"><strong>${esc(h.symbol)}</strong></td><td class="mono">${disc}</td><td class="mono">${z}</td><td class="mono">${cov}</td><td>${esc(h.signal_tr || "—")}</td></tr>`;
+        }).join("");
+        tblEl.innerHTML = `<div style="overflow-x:auto"><table class="mini-table" style="width:100%;font-size:12px"><thead><tr><th>Holding</th><th>NAV İsk.</th><th>Z-Skor</th><th>Kapsam</th><th>Durum</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+      }
+    }
+    if (contEl) {
+      const sim = contData?.shock_simulation || null;
+      if (sim && Array.isArray(sim.impacted_nodes) && sim.impacted_nodes.length) {
+        const topImp = sim.impacted_nodes.slice(0, 4).map((n) => `${n.symbol}: -%${fmtNum(Math.abs(n.loss_pct), 1)}`).join(" · ");
+        contEl.textContent = `Şok (${sim.origin_symbol} ${fmtNum(sim.shock_pct, 1)}%) → DebtRank: ${fmtNum(sim.debtrank_score_pct, 1)} · Etki: ${topImp}`;
+      } else {
+        contEl.textContent = "Sistemik bulaşma simülasyonu için şok kaynağı seçin.";
+      }
+    }
+    sumEl.textContent = `Veri kaynağı: ${navData?.source || "—"} · Sıfır uydurma veri kuralı aktif.`;
+  }
+
+  async function loadHoldingNetworkPanel(silent = true) {
+    const card = $("#holding-network-card");
+    if (!card) return;
+    const shockSym = $("#hn-shock-sym")?.value || "KCHOL";
+    const shockPct = Number($("#hn-shock-pct")?.value || -10);
+    try {
+      const [navData, llData, contData] = await Promise.all([
+        api("/api/analytics/holding-nav"),
+        api("/api/analytics/lead-lag?max_lag=2"),
+        api(`/api/analytics/contagion?shock_symbol=${encodeURIComponent(shockSym)}&shock_pct=${encodeURIComponent(String(shockPct))}`)
+      ]);
+      renderHoldingNetworkPanel(navData, llData, contData);
+      if (!silent) toast("Holding NAV ve ağ bulaşma analizi güncellendi", "success");
+    } catch (err) {
+      const sumEl = $("#hn-summary");
+      if (sumEl) sumEl.textContent = `Holding NAV yükleme hatası: ${err.message}`;
+      if (!silent) toast(`Holding ağ hatası: ${err.message}`, "error");
+    }
+  }
+
+  function initHoldingNetworkPanel() {
+    const btn = $("#btn-refresh-holding-nav");
+    if (!btn) return;
+    btn.addEventListener("click", () => loadHoldingNetworkPanel(false));
+    $("#hn-shock-sym")?.addEventListener("change", () => loadHoldingNetworkPanel(true));
+    loadHoldingNetworkPanel(true);
+  }
+
   function init() {
     const tg = initTelegram();
     const hdrVer = $("#hdr-ver");
-    if (hdrVer) hdrVer.textContent = "v7.53";
+    if (hdrVer) hdrVer.textContent = "v7.54";
     const tgScheme = tg?.initData ? tg?.colorScheme : null;
     const savedTheme = localStorage.getItem("bistq_theme") || tgScheme || "dark";
     applyTheme(savedTheme);
@@ -5571,6 +5643,7 @@
     initSentimentRadar();
     initAttributionAndIcDecay();
     initConvexOptimizer();
+    initHoldingNetworkPanel();
 
     const cached = readMarketCache();
     if (cached) {
