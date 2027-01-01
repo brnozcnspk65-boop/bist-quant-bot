@@ -139,6 +139,13 @@ def run_backtest(
         if tp2_r_multiple is not None:
             cfg.risk.tp2_r_multiple = max(cfg.risk.tp1_r_multiple + 0.25, float(tp2_r_multiple))
     eff_trail_mult = max(1.0, float(trail_atr_multiplier))
+
+    # EPIC-24: Point-in-Time Adjustment
+    if config and getattr(config, "use_pit", False):
+        from bist_bot.data.point_in_time import PITManager
+        pit = PITManager(str(cfg.cache_db_path))
+        df = pit.apply_pit_adjustments(df, symbol, as_of=str(df.index[-1]))
+
     ind = precomputed_ind if precomputed_ind is not None else compute_indicators(df, benchmark_df=benchmark_df)
 
     # Pre-compute benchmark EMA50/EMA200 for zero-lookahead daily regime gating

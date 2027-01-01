@@ -435,6 +435,15 @@ def run_portfolio_backtest(
     rt = settings or RuntimeSettings()
     risk_cfg = deepcopy(rt.to_risk_config(cfg.risk) if settings else cfg.risk)
     weights = deepcopy(rt.to_strategy_weights() if settings else cfg.weights)
+
+    # EPIC-24: Survivorship-bias-free Universe Filtering
+    if config and getattr(config, "use_pit", False):
+        from bist_bot.data.point_in_time import PITManager
+        pit = PITManager(str(cfg.cache_db_path))
+        valid_symbols = pit.get_universe_at(as_of=str(benchmark_df.index[0]), index_name=universe_name)
+        if valid_symbols:
+            ohlcv_map = {s: v for s, v in ohlcv_map.items() if s in valid_symbols}
+
     if atr_stop_multiplier is not None:
         risk_cfg.atr_stop_multiplier = max(0.5, float(atr_stop_multiplier))
     if tp1_r_multiple is not None:

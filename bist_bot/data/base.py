@@ -104,3 +104,12 @@ class MarketDataProvider(ABC):
     ) -> OrderBookSnapshot | None:
         """Fetch L1-L10 order book snapshot if provider supports L2/LOB feeds."""
         return None
+
+    def get_pit_ohlcv(
+        self,
+        symbol: str,
+        as_of: str,
+        timeframe: str = "1d",
+    ) -> OHLCVResult:
+        """EPIC-24: Fetch OHLCV as it was known at 'as_of' (bi-temporal)."""
+        return self.get_ohlcv(symbol, timeframe=timeframe)

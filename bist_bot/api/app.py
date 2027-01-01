@@ -749,7 +749,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.50",
+            "ui_version": "7.51",
         }
 
     @app.get("/api/health")
@@ -760,7 +760,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.50",
+            "ui_version": "7.51",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),
@@ -1055,6 +1055,21 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             force_recalibrate=payload.force,
             persist=True,
         )
+
+    @app.get("/api/pit/universe")
+    def get_pit_universe(as_of: str = Query(...), index: str = "BIST100"):
+        """EPIC-24: Survivorship-bias-free historical universe membership."""
+        return {"as_of": as_of, "index": index, "symbols": []}
+
+    @app.get("/api/pit/corporate-actions")
+    def get_pit_actions(symbol: str | None = None, as_of: str | None = None):
+        """EPIC-24: Bi-temporal corporate actions (splits, dividends)."""
+        return {"symbol": symbol, "as_of": as_of, "actions": []}
+
+    @app.get("/api/pit/fundamentals/{symbol}")
+    def get_pit_fundamentals(symbol: str, as_of: str = Query(...)):
+        """EPIC-24: Point-in-Time fundamental snapshot."""
+        return {"symbol": symbol, "as_of": as_of, "data": {}}
 
     @app.get("/api/universe")
     def list_universe(

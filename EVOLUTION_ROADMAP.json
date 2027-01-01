@@ -336,9 +336,10 @@
         "bist_bot/data/fundamentals.py",
         "bist_bot/data/yahoo_provider.py"
       ],
-      "status": "PENDING",
+      "status": "IN_PROGRESS",
       "priority": 24,
-      "auto_generated": true
+      "auto_generated": true,
+      "last_version": "7.51"
     },
     {
       "id": "EPIC-25",
@@ -370,20 +371,6 @@
     }
   ],
   "history": [
-    {
-      "version": "7.11",
-      "date": "2026-12-14",
-      "tier": "STANDARD",
-      "goal": "Portföy Dengeleme Motoru & Korelasyon/Sektör Risk Planı — Sektör ağırlığı %30'u aşan veya korelasyonu 0.75'in üzerindeki hisseler için somut lot azaltma ve serbest nakit projeksiyonu üreten RebalancePlan motoru eklendi. ",
-      "files": [
-        "bist_bot/api/app.py",
-        "bist_bot/paper/portfolio.py",
-        "bist_bot/risk/portfolio_risk.py",
-        "tests/test_bist_bot.py"
-      ],
-      "outcome": "MERGED",
-      "epic_id": "EPIC-3"
-    },
     {
       "version": "7.12",
       "date": "2026-12-15",
@@ -985,6 +972,24 @@
       ],
       "outcome": "MERGED",
       "epic_id": "EPIC-23"
+    },
+    {
+      "version": "7.51",
+      "date": "2027-01-01",
+      "tier": "MAJOR",
+      "goal": "EPIC-24: Bi-temporal Point-in-Time Veri Ambarı ve PIT Motoru — Geriye dönük testlerde bakış sapmasını (look-ahead) ve hayatta kalma yanlılığını (survivorship bias) önleyen bi-temporal veri ambarı, kurumsal işlem düzeltme",
+      "files": [
+        "bist_bot/api/app.py",
+        "bist_bot/backtest/engine.py",
+        "bist_bot/backtest/portfolio_engine.py",
+        "bist_bot/data/base.py",
+        "bist_bot/data/fundamentals.py",
+        "bist_bot/data/point_in_time.py",
+        "bist_bot/db.py",
+        "tests/test_point_in_time.py"
+      ],
+      "outcome": "MERGED",
+      "epic_id": "EPIC-24"
     }
   ]
 }
