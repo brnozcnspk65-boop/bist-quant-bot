@@ -110,6 +110,37 @@ class MarketDataProvider(ABC):
         symbol: str,
         as_of: str,
         timeframe: str = "1d",
+        adjusted: bool = True,
     ) -> OHLCVResult:
-        """EPIC-24: Fetch OHLCV as it was known at 'as_of' (bi-temporal)."""
-        return self.get_ohlcv(symbol, timeframe=timeframe)
+        """EPIC-24: Fetch OHLCV as it was known at 'as_of' (bi-temporal, raw or PIT-adjusted)."""
+        res = self.get_ohlcv(symbol, timeframe=timeframe)
+        if res.df is not None and not res.df.empty and as_of:
+            as_of_date = str(as_of)[:10]
+            df = res.df.copy()
+            if isinstance(df.index, pd.DatetimeIndex):
+                df = df.loc[df.index.strftime("%Y-%m-%d") <= as_of_date].copy()
+            return OHLCVResult(
+                symbol=res.symbol,
+                timeframe=res.timeframe,
+                df=df,
+                source=f"{res.source}_pit" + ("_raw" if not adjusted else ""),
+                from_cache=res.from_cache,
+            )
+        return res
+
+    def get_pit_universe(
+        self,
+        as_of: str,
+        index_name: str = "BIST100",
+        include_delisted: bool = True,
+    ) -> list[str]:
+        """EPIC-24: Return index constituent symbols as of 'as_of'."""
+        return []
+
+    def get_corporate_actions(
+        self,
+        symbol: str,
+        as_of: str | None = None,
+    ) -> list[dict]:
+        """EPIC-24: Return corporate actions (split, bonus, dividend, rights) up to 'as_of'."""
+        return []

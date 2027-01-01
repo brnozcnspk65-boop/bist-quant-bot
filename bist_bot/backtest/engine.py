@@ -95,6 +95,9 @@ class BacktestResult:
     tms29_adjusted_cagr_pct: float | None = None
     gold_real_return_pct: float | None = None
     real_return_metrics: dict[str, Any] = field(default_factory=dict)
+    pit_enabled: bool = False
+    pit_as_of_date: str | None = None
+    pit_diagnostics: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -125,6 +128,8 @@ def run_backtest(
     gold_return_pct: float | None = None,
     dividend_yield_pct: float = 0.0,
     cost_schedule: BISTCostSchedule | None = None,
+    as_of_date: str | None = None,
+    use_pit: bool | None = None,
 ) -> BacktestResult:
     """Execute an event-driven bar-by-bar backtest on a single BIST stock."""
     cfg = config or DEFAULT_CONFIG
@@ -140,11 +145,36 @@ def run_backtest(
             cfg.risk.tp2_r_multiple = max(cfg.risk.tp1_r_multiple + 0.25, float(tp2_r_multiple))
     eff_trail_mult = max(1.0, float(trail_atr_multiplier))
 
-    # EPIC-24: Point-in-Time Adjustment
-    if config and getattr(config, "use_pit", False):
+    # EPIC-24: Point-in-Time Adjustment & As-Of Look-Ahead Isolation
+    eff_use_pit = bool(use_pit) if use_pit is not None else bool(config and getattr(config, "use_pit", False))
+    eff_as_of = str(as_of_date)[:10] if as_of_date else (str(df.index[-1])[:10] if len(df) > 0 else "")
+    pit_diag: dict[str, Any] = {
+        "pit_enabled": eff_use_pit,
+        "as_of_date": eff_as_of,
+        "actions_applied": 0,
+        "actions": [],
+        "bars_truncated": 0,
+        "lookahead_isolated": False,
+    }
+    if eff_use_pit and len(df) > 0:
         from bist_bot.data.point_in_time import PITManager
+
         pit = PITManager(str(cfg.cache_db_path))
-        df = pit.apply_pit_adjustments(df, symbol, as_of=str(df.index[-1]))
+        orig_bars = len(df)
+        df, actions_meta = pit.apply_pit_adjustments_with_meta(df, symbol, as_of=eff_as_of)
+        if benchmark_df is not None and len(benchmark_df) > 0 and eff_as_of:
+            b_dates = pd.to_datetime(benchmark_df.index).strftime("%Y-%m-%d")
+            benchmark_df = benchmark_df.loc[b_dates <= eff_as_of].copy()
+        pit_diag = {
+            "pit_enabled": True,
+            "as_of_date": eff_as_of,
+            "actions_applied": len(actions_meta),
+            "actions": actions_meta,
+            "bars_truncated": max(0, orig_bars - len(df)),
+            "lookahead_isolated": True,
+        }
+        if precomputed_ind is not None and (len(actions_meta) > 0 or pit_diag["bars_truncated"] > 0):
+            precomputed_ind = None
 
     ind = precomputed_ind if precomputed_ind is not None else compute_indicators(df, benchmark_df=benchmark_df)
 
@@ -526,4 +556,48 @@ def run_backtest(
         tms29_adjusted_cagr_pct=rr.tms29_adjusted_cagr_pct,
         gold_real_return_pct=rr.gold_real_return_pct,
         real_return_metrics=rr.to_dict(),
+        pit_enabled=eff_use_pit,
+        pit_as_of_date=eff_as_of or None,
+        pit_diagnostics=pit_diag,
     )
+
+
+def compare_pit_vs_non_pit(
+    symbol: str,
+    df: pd.DataFrame,
+    as_of_date: str,
+    benchmark_df: pd.DataFrame | None = None,
+    config: BotConfig | None = None,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """EPIC-24: Quantify look-ahead & corporate-action adjustment bias between naive and PIT backtest."""
+    pit_res = run_backtest(
+        symbol=symbol,
+        df=df,
+        benchmark_df=benchmark_df,
+        config=config,
+        as_of_date=as_of_date,
+        use_pit=True,
+        **kwargs,
+    )
+    naive_res = run_backtest(
+        symbol=symbol,
+        df=df,
+        benchmark_df=benchmark_df,
+        config=config,
+        as_of_date=None,
+        use_pit=False,
+        **kwargs,
+    )
+    return {
+        "symbol": symbol,
+        "as_of_date": str(as_of_date)[:10],
+        "pit_total_return_pct": pit_res.total_return_pct,
+        "naive_total_return_pct": naive_res.total_return_pct,
+        "lookahead_bias_delta_pct": round(naive_res.total_return_pct - pit_res.total_return_pct, 2),
+        "pit_sharpe": pit_res.sharpe_ratio,
+        "naive_sharpe": naive_res.sharpe_ratio,
+        "pit_bars": pit_res.bars_tested,
+        "naive_bars": naive_res.bars_tested,
+        "pit_diagnostics": pit_res.pit_diagnostics,
+    }

@@ -197,10 +197,16 @@ class UnifiedDB:
             return int(cur.lastrowid or 0)
 
     def init_pit_schema(self) -> None:
-        """Create bi-temporal Point-in-Time tables for EPIC-24."""
+        """Create bi-temporal Point-in-Time tables for EPIC-24 (SQLite & PostgreSQL compatible)."""
         stmts = [
             "CREATE TABLE IF NOT EXISTS pit_universe_history (symbol TEXT, index_name TEXT, entry_date TEXT, exit_date TEXT, disclosed_at TEXT, PRIMARY KEY(symbol, index_name, entry_date))",
+            "CREATE TABLE IF NOT EXISTS pit_universe_membership (symbol TEXT, index_name TEXT, entry_date TEXT, exit_date TEXT, is_delisted INTEGER DEFAULT 0, delisted_date TEXT, disclosed_at TEXT, ingested_at TEXT, PRIMARY KEY(symbol, index_name, entry_date))",
             "CREATE TABLE IF NOT EXISTS corporate_actions (symbol TEXT, ex_date TEXT, action_type TEXT, ratio REAL, amount REAL, disclosed_at TEXT, PRIMARY KEY(symbol, ex_date, action_type))",
-            "CREATE TABLE IF NOT EXISTS pit_fundamentals (symbol TEXT, effective_date TEXT, disclosed_at TEXT, payload TEXT, PRIMARY KEY(symbol, effective_date, disclosed_at))"
+            "CREATE TABLE IF NOT EXISTS pit_corporate_actions (symbol TEXT, ex_date TEXT, action_type TEXT, ratio REAL DEFAULT 1.0, amount REAL DEFAULT 0.0, subscription_price REAL DEFAULT 0.0, disclosed_at TEXT, ingested_at TEXT, notes TEXT, PRIMARY KEY(symbol, ex_date, action_type))",
+            "CREATE TABLE IF NOT EXISTS pit_fundamentals (symbol TEXT, effective_date TEXT, disclosed_at TEXT, payload TEXT, PRIMARY KEY(symbol, effective_date, disclosed_at))",
+            "CREATE TABLE IF NOT EXISTS pit_fundamental_revisions (symbol TEXT, effective_date TEXT, disclosed_at TEXT, ingested_at TEXT, restatement_version INTEGER DEFAULT 1, payload TEXT, PRIMARY KEY(symbol, effective_date, disclosed_at, restatement_version))",
+            "CREATE INDEX IF NOT EXISTS idx_pit_univ_mem_lookup ON pit_universe_membership (index_name, entry_date, exit_date)",
+            "CREATE INDEX IF NOT EXISTS idx_pit_ca_lookup ON pit_corporate_actions (symbol, ex_date, disclosed_at)",
+            "CREATE INDEX IF NOT EXISTS idx_pit_fund_rev_lookup ON pit_fundamental_revisions (symbol, effective_date, disclosed_at)",
         ]
         self.execute_script(stmts)

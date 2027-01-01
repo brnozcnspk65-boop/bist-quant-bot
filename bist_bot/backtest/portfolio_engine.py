@@ -94,6 +94,9 @@ class PortfolioBacktestResult:
     rebalance_freq_days: int = 20
     avg_turnover_pct: float = 0.0
     portfolio_optimization: dict[str, Any] = field(default_factory=dict)
+    pit_enabled: bool = False
+    pit_as_of_date: str | None = None
+    pit_diagnostics: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -425,8 +428,139 @@ def run_portfolio_backtest(
     cvar_alpha: float = 0.95,
     risk_aversion: float = 2.5,
     cov_method: str = "ledoit_wolf_ewma",
+    as_of_date: str | None = None,
+    use_pit: bool | None = None,
 ) -> PortfolioBacktestResult:
     """Run synchronized dual-strategy BIST portfolio simulation with Cash PPF yield & correlation guard."""
+    eff_use_pit = bool(use_pit) if use_pit is not None else bool(config and getattr(config, "use_pit", False))
+    eff_as_of = str(as_of_date)[:10] if as_of_date else (str(benchmark_df.index[-1])[:10] if len(benchmark_df) > 0 else "")
+    pit_diag: dict[str, Any] = {
+        "pit_enabled": eff_use_pit,
+        "as_of_date": eff_as_of,
+        "universe_filtered_out": [],
+        "delisted_included": [],
+        "actions_applied": 0,
+        "survivorship_free": False,
+    }
+    res = _run_portfolio_backtest_impl(
+        ohlcv_map=ohlcv_map,
+        benchmark_df=benchmark_df,
+        universe_name=universe_name,
+        initial_capital=initial_capital,
+        max_positions=max_positions,
+        max_sector_pct=max_sector_pct,
+        buy_threshold=buy_threshold,
+        annual_ppf_rate_pct=annual_ppf_rate_pct,
+        enable_mean_reversion=enable_mean_reversion,
+        max_correlation=max_correlation,
+        config=config,
+        settings=settings,
+        use_market_impact=use_market_impact,
+        algo_mode=algo_mode,
+        num_slices=num_slices,
+        atr_stop_multiplier=atr_stop_multiplier,
+        tp1_r_multiple=tp1_r_multiple,
+        tp2_r_multiple=tp2_r_multiple,
+        strategy_weights_override=strategy_weights_override,
+        usdtry_df=usdtry_df,
+        annual_cpi_pct=annual_cpi_pct,
+        gold_df=gold_df,
+        gold_return_pct=gold_return_pct,
+        dividend_yield_pct=dividend_yield_pct,
+        cost_schedule=cost_schedule,
+        allocation_method=allocation_method,
+        rebalance_freq_days=rebalance_freq_days,
+        turnover_limit=turnover_limit,
+        cvar_alpha=cvar_alpha,
+        risk_aversion=risk_aversion,
+        cov_method=cov_method,
+        as_of_date=as_of_date,
+        use_pit=use_pit,
+        _pit_diag_out=pit_diag,
+    )
+    res.pit_enabled = eff_use_pit
+    res.pit_as_of_date = eff_as_of or None
+    res.pit_diagnostics = pit_diag
+    return res
+
+
+def diagnose_portfolio_pit_bias(
+    ohlcv_map: dict[str, pd.DataFrame],
+    benchmark_df: pd.DataFrame,
+    as_of_date: str,
+    universe_name: str = "bist30",
+    config: BotConfig | None = None,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """EPIC-24: Measure survivorship & look-ahead bias between naive and PIT portfolio backtests."""
+    pit_res = run_portfolio_backtest(
+        ohlcv_map=ohlcv_map,
+        benchmark_df=benchmark_df,
+        universe_name=universe_name,
+        config=config,
+        as_of_date=as_of_date,
+        use_pit=True,
+        **kwargs,
+    )
+    naive_res = run_portfolio_backtest(
+        ohlcv_map=ohlcv_map,
+        benchmark_df=benchmark_df,
+        universe_name=universe_name,
+        config=config,
+        as_of_date=None,
+        use_pit=False,
+        **kwargs,
+    )
+    return {
+        "universe_name": universe_name,
+        "as_of_date": str(as_of_date)[:10],
+        "pit_total_return_pct": pit_res.total_return_pct,
+        "naive_total_return_pct": naive_res.total_return_pct,
+        "survivorship_lookahead_bias_pct": round(naive_res.total_return_pct - pit_res.total_return_pct, 2),
+        "pit_symbols_tested": pit_res.symbols_tested,
+        "naive_symbols_tested": naive_res.symbols_tested,
+        "pit_sharpe": pit_res.sharpe_ratio,
+        "naive_sharpe": naive_res.sharpe_ratio,
+        "pit_diagnostics": pit_res.pit_diagnostics,
+    }
+
+
+def _run_portfolio_backtest_impl(
+    ohlcv_map: dict[str, pd.DataFrame],
+    benchmark_df: pd.DataFrame,
+    universe_name: str = "bist30",
+    initial_capital: float = 250_000.0,
+    max_positions: int = 6,
+    max_sector_pct: float = 30.0,
+    buy_threshold: float = 42.0,
+    annual_ppf_rate_pct: float = 42.0,
+    enable_mean_reversion: bool = True,
+    max_correlation: float = 0.78,
+    config: BotConfig | None = None,
+    settings: RuntimeSettings | None = None,
+    use_market_impact: bool = False,
+    algo_mode: str = "INSTANT",
+    num_slices: int = 8,
+    atr_stop_multiplier: float | None = None,
+    tp1_r_multiple: float | None = None,
+    tp2_r_multiple: float | None = None,
+    strategy_weights_override: dict[str, float] | None = None,
+    usdtry_df: pd.DataFrame | None = None,
+    annual_cpi_pct: float | None = None,
+    gold_df: pd.DataFrame | None = None,
+    gold_return_pct: float | None = None,
+    dividend_yield_pct: float = 0.0,
+    cost_schedule: BISTCostSchedule | None = None,
+    allocation_method: str = "equal",
+    rebalance_freq_days: int = 20,
+    turnover_limit: float | None = None,
+    cvar_alpha: float = 0.95,
+    risk_aversion: float = 2.5,
+    cov_method: str = "ledoit_wolf_ewma",
+    as_of_date: str | None = None,
+    use_pit: bool | None = None,
+    _pit_diag_out: dict[str, Any] | None = None,
+) -> PortfolioBacktestResult:
     from copy import deepcopy
 
     from bist_bot.config import StrategyWeights
@@ -436,13 +570,46 @@ def run_portfolio_backtest(
     risk_cfg = deepcopy(rt.to_risk_config(cfg.risk) if settings else cfg.risk)
     weights = deepcopy(rt.to_strategy_weights() if settings else cfg.weights)
 
-    # EPIC-24: Survivorship-bias-free Universe Filtering
-    if config and getattr(config, "use_pit", False):
+    # EPIC-24: Survivorship-bias-free Universe Filtering & As-Of Isolation
+    eff_use_pit = bool(use_pit) if use_pit is not None else bool(config and getattr(config, "use_pit", False))
+    if eff_use_pit:
         from bist_bot.data.point_in_time import PITManager
+
         pit = PITManager(str(cfg.cache_db_path))
-        valid_symbols = pit.get_universe_at(as_of=str(benchmark_df.index[0]), index_name=universe_name)
-        if valid_symbols:
-            ohlcv_map = {s: v for s, v in ohlcv_map.items() if s in valid_symbols}
+        eff_as_of = str(as_of_date)[:10] if as_of_date else (str(benchmark_df.index[-1])[:10] if len(benchmark_df) > 0 else "")
+        start_as_of = str(benchmark_df.index[0])[:10] if len(benchmark_df) > 0 else eff_as_of
+        if eff_as_of and len(benchmark_df) > 0:
+            b_dates = pd.to_datetime(benchmark_df.index).strftime("%Y-%m-%d")
+            benchmark_df = benchmark_df.loc[b_dates <= eff_as_of].copy()
+
+        valid_at_end = set(pit.get_universe_at(as_of=eff_as_of, index_name=universe_name, include_delisted=True)) if eff_as_of else set()
+        valid_at_start = set(pit.get_universe_at(as_of=start_as_of, index_name=universe_name, include_delisted=True)) if start_as_of else set()
+        delisted_syms = set(pit.get_delisted_symbols_at(as_of=eff_as_of, index_name=universe_name)) if eff_as_of else set()
+        valid_union = valid_at_end | (valid_at_start & delisted_syms)
+
+        filtered_out: list[str] = []
+        if valid_union:
+            filtered_out = sorted([s for s in ohlcv_map.keys() if s not in valid_union])
+            ohlcv_map = {s: v for s, v in ohlcv_map.items() if s in valid_union}
+
+        actions_total = 0
+        adjusted_map: dict[str, pd.DataFrame] = {}
+        for s, sym_df in ohlcv_map.items():
+            adj_df, act_meta = pit.apply_pit_adjustments_with_meta(sym_df, s, as_of=eff_as_of)
+            actions_total += len(act_meta)
+            if not adj_df.empty:
+                adjusted_map[s] = adj_df
+        ohlcv_map = adjusted_map
+
+        if isinstance(_pit_diag_out, dict):
+            _pit_diag_out.update({
+                "pit_enabled": True,
+                "as_of_date": eff_as_of,
+                "universe_filtered_out": filtered_out,
+                "delisted_included": sorted([s for s in ohlcv_map.keys() if s in delisted_syms]),
+                "actions_applied": actions_total,
+                "survivorship_free": bool(valid_union) or bool(eff_as_of),
+            })
 
     if atr_stop_multiplier is not None:
         risk_cfg.atr_stop_multiplier = max(0.5, float(atr_stop_multiplier))
