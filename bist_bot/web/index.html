@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=7520" />
+  <link rel="stylesheet" href="/static/styles.css?v=7530" />
   <script defer src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -77,7 +77,7 @@
         </span>
         <div class="brand-row">
           <h1 class="brand-title">BIST Quant</h1>
-          <span class="brand-ver mono" id="hdr-ver">v7.52</span>
+          <span class="brand-ver mono" id="hdr-ver">v7.53</span>
         </div>
         <span class="brand-count mono" id="hdr-count" title="Aktif BIST enstrümanı">649</span>
       </div>
@@ -795,7 +795,7 @@
       <div id="tool-settings" class="tool-pane tool-stack hidden">
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">Sistem Altyapısı &amp; Mobil Uygulama (v7.52)</h3>
+            <h3 class="card-title">Sistem Altyapısı &amp; Mobil Uygulama (v7.53)</h3>
             <button id="btn-pwa-install" class="btn btn-buy btn-sm hidden" type="button">Telefona Kur</button>
           </div>
           <div class="sys-strip">
@@ -1148,6 +1148,29 @@
           </div>
         </div>
 
+        <div id="pit-diag-card" class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Point-in-Time (PIT) &amp; Hayatta Kalma Yanlılığı Arındırma</h3>
+              <span class="card-sub">Bi-temporal as-of tarih izolasyonu, kurumsal işlemler ve delisted hisse teşhisi</span>
+            </div>
+            <div class="inline-row" style="gap:6px">
+              <button id="btn-run-pit-diag" class="btn btn-primary btn-sm" type="button">PIT vs Non-PIT</button>
+              <button id="btn-run-pit-port" class="btn btn-secondary btn-sm" type="button">Evren Teşhisi</button>
+            </div>
+          </div>
+          <div class="form-grid">
+            <label class="field"><span>Sembol</span><input id="pit-symbol" type="text" value="THYAO" class="mono" /></label>
+            <label class="field"><span>As-Of Tarihi</span><input id="pit-as-of-date" type="date" class="mono" /></label>
+            <label class="field"><span>Evren</span><select id="pit-universe"><option value="bist30">BIST 30</option><option value="bist100">BIST 100</option></select></label>
+            <label class="field"><span>PIT İzolasyonu</span><input id="pit-enable-chk" type="checkbox" checked /></label>
+          </div>
+          <div id="pit-diag-status" class="card-sub" style="margin-top:8px">As-Of tarihi seçip PIT vs Non-PIT karşılaştırması çalıştırın.</div>
+          <div id="pit-diag-kpis" class="kpi-grid" style="margin-top:10px"></div>
+          <div id="pit-diag-chart" style="margin-top:10px"></div>
+          <div id="pit-universe-summary" class="card-sub mono" style="margin-top:8px"></div>
+        </div>
+
         <div class="card">
           <div class="card-header">
             <h3 class="card-title">Risk &amp; Strateji Ayarları</h3>
@@ -1203,6 +1226,6 @@
     </button>
   </nav>
 
-  <script defer src="/static/app.js?v=7520"></script>
+  <script defer src="/static/app.js?v=7530"></script>
 </body>
 </html>
