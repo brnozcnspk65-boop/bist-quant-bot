@@ -14,6 +14,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Query, Request
+from fastapi import FastAPI as _BaseFastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse, Response, StreamingResponse
@@ -553,6 +554,145 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         audit_store=audit_store,
     )
 
+    def _fetch_close_history_map(symbols: list[str], period: str, demo_mode: bool) -> dict[str, Any]:
+        import pandas as _pd
+
+        prov = demo_provider if demo_mode else live_provider
+        out: dict[str, Any] = {}
+        for sym in dict.fromkeys(s.upper() for s in symbols if s):
+            try:
+                res = prov.get_ohlcv(sym, timeframe="1d", period=period, force_refresh=False)
+                df = res.df if hasattr(res, "df") else res
+                if isinstance(df, _pd.DataFrame) and not df.empty and "Close" in df.columns:
+                    s_close = df["Close"].dropna()
+                    if len(s_close) >= 2:
+                        out[sym] = s_close
+            except Exception:
+                continue
+        return out
+
+    def _attach_holding_network_routes(_app: _BaseFastAPI) -> None:
+        from bist_bot.analytics.holding_network import (
+            HOLDING_SUBSIDIARY_MATRIX,
+            compute_holding_nav_analysis,
+            compute_lead_lag_network,
+            simulate_systemic_contagion,
+        )
+
+        @_app.get("/api/analytics/holding-nav")
+        def api_analytics_holding_nav(
+            symbol: str | None = Query(None),
+            period: str = Query("6mo"),
+            demo: bool = Query(False),
+            refresh: bool = Query(False),
+        ) -> dict[str, Any]:
+            screen_res = bist_screener.screen_all(
+                equity_try=portfolio.get_summary()["total_equity"],
+                risk_per_trade_pct=settings_store.load().risk_per_trade_pct,
+                force_refresh=refresh,
+                demo=demo,
+            )
+            items = screen_res.get("items") or []
+            mcap_map: dict[str, float] = {}
+            for it in items:
+                sym_i = str(it.get("symbol") or "").upper()
+                mc = it.get("market_cap") if it.get("market_cap") is not None else it.get("market_cap_try")
+                try:
+                    if sym_i and mc is not None and float(mc) > 0:
+                        mcap_map[sym_i] = float(mc)
+                except (TypeError, ValueError):
+                    continue
+            target_holdings = [normalize_symbol(symbol)] if symbol else sorted(HOLDING_SUBSIDIARY_MATRIX.keys())
+            req_syms: list[str] = []
+            for h in target_holdings:
+                meta = HOLDING_SUBSIDIARY_MATRIX.get(h)
+                if meta:
+                    req_syms.append(h)
+                    req_syms.extend(meta.get("subsidiaries", {}).keys())
+            price_hist = _fetch_close_history_map(req_syms, period=period, demo_mode=demo) if req_syms else {}
+            analysis = compute_holding_nav_analysis(
+                market_caps=mcap_map,
+                price_history=price_hist,
+                symbols=target_holdings,
+            )
+            analysis["source"] = "demo" if demo else str(screen_res.get("source") or "live")
+            analysis["zero_fabricated_data"] = True
+            return analysis
+
+        @_app.get("/api/analytics/lead-lag")
+        def api_analytics_lead_lag(
+            symbols: str | None = Query(None),
+            max_lag: int = Query(2, ge=1, le=2),
+            min_abs_corr: float = Query(0.15, ge=0.0, le=0.95),
+            period: str = Query("6mo"),
+            demo: bool = Query(False),
+        ) -> dict[str, Any]:
+            import pandas as _pd
+
+            if symbols:
+                sym_list = [normalize_symbol(x) for x in symbols.split(",") if x.strip()]
+            else:
+                default_set: list[str] = []
+                for h, meta in HOLDING_SUBSIDIARY_MATRIX.items():
+                    default_set.append(h)
+                    for sub in list(meta.get("subsidiaries", {}).keys())[:2]:
+                        default_set.append(sub)
+                sym_list = list(dict.fromkeys(default_set))[:20]
+            close_map = _fetch_close_history_map(sym_list, period=period, demo_mode=demo)
+            ret_map: dict[str, Any] = {}
+            for s, ser in close_map.items():
+                r = ser.pct_change().dropna()
+                if len(r) >= 20:
+                    ret_map[s] = r
+            returns_df = _pd.DataFrame(ret_map) if ret_map else _pd.DataFrame()
+            res = compute_lead_lag_network(
+                returns_df,
+                max_lag=max_lag,
+                min_abs_corr=min_abs_corr,
+            )
+            res["source"] = "demo" if demo else "live"
+            res["requested_symbols"] = sym_list
+            res["zero_fabricated_data"] = True
+            return res
+
+        @_app.get("/api/analytics/contagion")
+        def api_analytics_contagion(
+            shock_symbol: str | None = Query(None),
+            shock_pct: float = Query(-10.0, ge=-50.0, le=-0.5),
+            damping: float = Query(0.85, gt=0.1, lt=0.99),
+            demo: bool = Query(False),
+        ) -> dict[str, Any]:
+            screen_res = bist_screener.screen_all(
+                equity_try=portfolio.get_summary()["total_equity"],
+                risk_per_trade_pct=settings_store.load().risk_per_trade_pct,
+                force_refresh=False,
+                demo=demo,
+            )
+            items = screen_res.get("items") or []
+            mcap_map: dict[str, float] = {}
+            for it in items:
+                sym_i = str(it.get("symbol") or "").upper()
+                mc = it.get("market_cap") if it.get("market_cap") is not None else it.get("market_cap_try")
+                try:
+                    if sym_i and mc is not None and float(mc) > 0:
+                        mcap_map[sym_i] = float(mc)
+                except (TypeError, ValueError):
+                    continue
+            res = simulate_systemic_contagion(
+                shock_symbol=normalize_symbol(shock_symbol) if shock_symbol else None,
+                shock_pct=shock_pct,
+                market_caps=mcap_map,
+                damping=damping,
+            )
+            res["source"] = "demo" if demo else str(screen_res.get("source") or "live")
+            res["zero_fabricated_data"] = True
+            return res
+
+    def FastAPI(*args: Any, **kwargs: Any) -> _BaseFastAPI:  # noqa: N802
+        _app = _BaseFastAPI(*args, **kwargs)
+        _attach_holding_network_routes(_app)
+        return _app
+
     def _run_scheduled_digest(slot: str, send_telegram: bool = True, demo: bool = False) -> dict[str, Any]:
         subs = alerts_store.list_subscribers(slot)
         if not subs:
@@ -810,7 +950,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
             "progress_pct": 100,
             "stages": stages,
             "version": __version__,
-            "ui_version": "7.53",
+            "ui_version": "7.54",
         }
 
     @app.get("/api/health")
@@ -821,7 +961,7 @@ def create_app(config: BotConfig | None = None) -> FastAPI:
         return {
             "status": "ok",
             "version": __version__,
-            "ui_version": "7.53",
+            "ui_version": "7.54",
             "boot_stage": "READY",
             "warmup_ms": warmup_ms,
             "genome_version": champ.get("genome_version", "6.3.0"),

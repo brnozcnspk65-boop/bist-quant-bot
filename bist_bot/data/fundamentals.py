@@ -49,6 +49,7 @@ class FundamentalProfile:
     upcoming_ex_dividend_date: str | None = None # Yaklaşan Temettü Tarihi
     corporate_event_profile: dict[str, Any] = field(default_factory=dict)
     tms29_profile: dict[str, Any] = field(default_factory=dict)
+    holding_nav_profile: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -682,6 +683,17 @@ class FundamentalProvider:
                 1,
             ),
         }
+        try:
+            from bist_bot.analytics.holding_network import get_holding_ownership_summary
+
+            nav_summary = get_holding_ownership_summary(p.symbol)
+            if nav_summary:
+                p.holding_nav_profile = {
+                    **nav_summary,
+                    "holding_market_cap_try": p.market_cap_try,
+                }
+        except Exception:
+            p.holding_nav_profile = {}
         p.highlights = notes[:4]
         return p
 

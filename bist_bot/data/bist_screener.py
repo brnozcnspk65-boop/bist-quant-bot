@@ -677,6 +677,9 @@ def _score_row(
             "tp2_gain_pct": tp2_pct,
             "suggested_shares": suggested_shares,
         },
+        "nav_discount_pct": _fnum(row.get("nav_discount_pct")),
+        "lead_lag_alpha": _fnum(row.get("lead_lag_alpha")),
+        "contagion_risk": _fnum(row.get("contagion_risk")),
         "reasons": reasons[:4],
         "warnings": warnings[:4],
     }
