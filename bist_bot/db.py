@@ -195,3 +195,12 @@ class UnifiedDB:
         with self.connect() as conn:
             cur = conn.execute(sql, params)
             return int(cur.lastrowid or 0)
+
+    def init_pit_schema(self) -> None:
+        """Create bi-temporal Point-in-Time tables for EPIC-24."""
+        stmts = [
+            "CREATE TABLE IF NOT EXISTS pit_universe_history (symbol TEXT, index_name TEXT, entry_date TEXT, exit_date TEXT, disclosed_at TEXT, PRIMARY KEY(symbol, index_name, entry_date))",
+            "CREATE TABLE IF NOT EXISTS corporate_actions (symbol TEXT, ex_date TEXT, action_type TEXT, ratio REAL, amount REAL, disclosed_at TEXT, PRIMARY KEY(symbol, ex_date, action_type))",
+            "CREATE TABLE IF NOT EXISTS pit_fundamentals (symbol TEXT, effective_date TEXT, disclosed_at TEXT, payload TEXT, PRIMARY KEY(symbol, effective_date, disclosed_at))"
+        ]
+        self.execute_script(stmts)

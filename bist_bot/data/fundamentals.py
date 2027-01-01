@@ -568,6 +568,10 @@ class FundamentalProvider:
                 )
                 """
             )
+            # EPIC-24: PIT Tables
+            conn.execute("CREATE TABLE IF NOT EXISTS pit_universe_history (symbol TEXT, index_name TEXT, entry_date TEXT, exit_date TEXT, disclosed_at TEXT, PRIMARY KEY(symbol, index_name, entry_date))")
+            conn.execute("CREATE TABLE IF NOT EXISTS corporate_actions (symbol TEXT, ex_date TEXT, action_type TEXT, ratio REAL, amount REAL, disclosed_at TEXT, PRIMARY KEY(symbol, ex_date, action_type))")
+            conn.execute("CREATE TABLE IF NOT EXISTS pit_fundamentals (symbol TEXT, effective_date TEXT, disclosed_at TEXT, payload TEXT, PRIMARY KEY(symbol, effective_date, disclosed_at))")
             conn.commit()
 
     def _score_profile(self, p: FundamentalProfile) -> FundamentalProfile:
@@ -642,6 +646,21 @@ class FundamentalProvider:
         }
         p.highlights = notes[:4]
         return p
+
+    def get_pit_fundamentals(self, symbol: str, as_of: str) -> FundamentalProfile | None:
+        """EPIC-24: Fetch fundamental snapshot as it was known on 'as_of' date."""
+        clean = normalize_symbol(symbol)
+        with sqlite3.connect(self.cache_path) as conn:
+            row = conn.execute(
+                "SELECT payload FROM pit_fundamentals WHERE symbol = ? AND effective_date <= ? ORDER BY effective_date DESC, disclosed_at DESC LIMIT 1",
+                (clean, as_of),
+            ).fetchone()
+        if row:
+            try:
+                return FundamentalProfile(**json.loads(row[0]))
+            except Exception:
+                return None
+        return None
 
     def get_fundamentals(self, symbol: str, force_refresh: bool = False) -> FundamentalProfile:
         clean = normalize_symbol(symbol)
